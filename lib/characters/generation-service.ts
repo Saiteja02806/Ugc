@@ -73,6 +73,7 @@ export function characterRequestFingerprint(request: CharacterGenerateRequest) {
     version: CHARACTER_VERSION,
     mode: request.mode,
     model: request.model,
+    ...(request.aspectRatio && request.aspectRatio !== "9:16" ? { aspectRatio: request.aspectRatio } : {}),
     prompt: request.prompt ?? null,
     ...(request.negativePrompt ? { negativePrompt: request.negativePrompt } : {}),
     ...(request.selection ? { selection: request.selection } : {}),
@@ -103,10 +104,17 @@ export function isCharacterGenerationJob(job: BackgroundJobRecord) {
 }
 
 function uploadedReferenceUrl(asset: MediaAssetRow | null, assetId: string, userId: string) {
+  const isGeneratedImage = asset?.source_type === "generated_image";
+  const validCollection = isGeneratedImage
+    ? asset.collection === "image" || asset.collection === "influencer"
+    : asset?.collection === "image";
+  const validFileSize = isGeneratedImage
+    ? asset.file_size_bytes === null || (asset.file_size_bytes > 0 && asset.file_size_bytes <= MAX_REFERENCE_IMAGE_BYTES)
+    : Boolean(asset?.file_size_bytes && asset.file_size_bytes > 0 && asset.file_size_bytes <= MAX_REFERENCE_IMAGE_BYTES);
   if (!asset || asset.id !== assetId || asset.user_id !== userId || asset.status !== "ready" ||
-      asset.deleted_at !== null || asset.collection !== "image" ||
+      asset.deleted_at !== null || !validCollection ||
       !["image/png", "image/jpeg", "image/webp"].includes(asset.mime_type) ||
-      !asset.file_size_bytes || asset.file_size_bytes <= 0 || asset.file_size_bytes > MAX_REFERENCE_IMAGE_BYTES || !asset.storage_key) {
+      !validFileSize || !asset.storage_key) {
     throw new CharacterGenerationError("REFERENCE_NOT_FOUND", "This reference image is no longer available. Upload it again or remove it before generating.", 404);
   }
   let trusted = false;
@@ -206,7 +214,7 @@ export async function generateCharacterBatch(userId: string, rawRequest: unknown
     }
     const referenceImageUrl = referenceImageUrls[0] ?? null;
     const inputs = Array.from({ length: access.count }, (_, index): Record<string, Json | undefined> => ({
-      aspectRatio: "9:16",
+      aspectRatio: request.aspectRatio ?? "9:16",
       batchId,
       batchIndex: index + 1,
       batchSize: access.count,
@@ -219,7 +227,7 @@ export async function generateCharacterBatch(userId: string, rawRequest: unknown
       generationId: dependencies.createId ? dependencies.createId() : crypto.randomUUID(),
       mode: request.mode,
       model: request.model,
-      ...(request.model === "seedream_5_pro" || request.model === "gemini_3_pro" ? { provider: "openrouter" } : {}),
+      ...(["seedream_5_pro", "seedream_5_5", "gemini_3_pro", "nano_banana_2"].includes(request.model) ? { provider: "openrouter" } : {}),
       prompt: composeCharacterPrompt(studio?.prompt ?? appendCharacterNegativePrompt(request.prompt, request.negativePrompt), skills),
       ...(studio?.negativePrompt || request.negativePrompt ? { negativePrompt: studio?.negativePrompt ?? request.negativePrompt } : {}),
       ...(request.selection ? { selection: request.selection as unknown as Json } : {}),

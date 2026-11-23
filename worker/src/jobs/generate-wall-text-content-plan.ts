@@ -204,7 +204,7 @@ export async function runGenerateWallTextContentPlanJob(
         userId: plan.user_id,
       });
     }
-    throw error;
+    throw toWallTextContentPlanRetry(error);
   }
 }
 
@@ -272,6 +272,16 @@ function describePlannerFailure(error: unknown) {
   } else if (status === 429 || name === "RateLimitError") {
     errorCode = "wall_text_provider_rate_limited";
     retryable = true;
+  } else if (
+    providerCode === "57014" ||
+    providerCode === "40P01" ||
+    /statement timeout|canceling statement due to statement timeout|gateway timeout|deadlock detected/i.test(
+      normalizedMessage,
+    )
+  ) {
+    errorCode = "wall_text_provider_transient";
+    retryable = true;
+    stage = /persist|claim/i.test(normalizedMessage) ? "persistence" : "planner";
   } else if (
     status === 408 ||
     (status !== null && status >= 500) ||

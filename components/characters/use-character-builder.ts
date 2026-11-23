@@ -224,7 +224,14 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
     id: historyImage.jobId, model: historyImage.model, status: "completed" as const, isTerminal: true, error: null, checkError: null,
     prompt: historyImage.prompt, batchId: historyImage.jobId,
     displayPrompt: historyImage.displayPrompt, skills: historyImage.skills,
-    output: { url: historyImage.url, mediaAssetId: historyImage.mediaAssetId, generationId: historyImage.generationId, width: null, height: null, ratio: "9:16" },
+    output: {
+      url: historyImage.url,
+      mediaAssetId: historyImage.mediaAssetId,
+      generationId: historyImage.generationId,
+      width: historyImage.width ?? null,
+      height: historyImage.height ?? null,
+      ratio: historyImage.ratio ?? (historyImage.width && historyImage.height && historyImage.width > historyImage.height ? "16:9" : "9:16"),
+    },
   }] : jobs.data;
   const resetSelection = select.reset;
   const resetGeneration = generate.reset;

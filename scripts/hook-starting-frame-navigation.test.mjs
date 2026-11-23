@@ -42,16 +42,28 @@ function harness(overrides = {}) {
   return { state, actions: exports.actions, params: () => new URLSearchParams(state.search) };
 }
 
-test("Hook Recreate opens focused preview and does not declare a source-video edit", () => {
+test("Public Hook Recreate goes directly to 1-click Motion Control controls without opening the starting-frame popup", () => {
   const h = harness(); h.actions.selectReference(reference);
-  assert.equal(h.state.pane, "preview"); assert.equal(h.params().get("hookFrameDraft"), draftId);
-  assert.equal(h.params().get("hookRecreation"), "starting_image");
-  for (const key of ["sourceUrl", "refType", "exploreRecreate"]) assert.equal(h.params().has(key), false);
+  assert.equal(h.state.pane, "controls");
+  assert.equal(h.state.hookPreparation, null);
+  assert.equal(h.state.startingFrame, null);
+  assert.equal(h.params().get("refId"), reference.id);
+  assert.equal(h.params().get("videoSource"), "generate");
+  for (const key of ["sourceUrl", "refType", "exploreRecreate", "hookRecreation", "hookFrameDraft"]) assert.equal(h.params().has(key), false);
 });
-test("Local Hook preview uses the same starting-frame route instead of attaching the source video", () => {
-  const h = harness({ localPreview: true }); h.actions.selectReference(reference);
-  assert.equal(h.state.pane, "preview"); assert.equal(h.params().get("hookRecreation"), "starting_image");
-  for (const key of ["sourceUrl", "refType", "exploreRecreate"]) assert.equal(h.params().has(key), false);
+test("Wall of Text and private creator-account Hooks keep focused starting-frame preparation on Recreate", () => {
+  const wall = harness({ format: "wall_text" });
+  wall.actions.selectReference({ ...reference, format: "wall_text" });
+  assert.equal(wall.state.pane, "preview");
+  assert.equal(wall.params().get("hookRecreation"), "starting_image");
+  for (const key of ["sourceUrl", "refType", "exploreRecreate"]) assert.equal(wall.params().has(key), false);
+
+  const creatorRef = { ...reference, id: "creator-account-pilot-1" };
+  const creator = harness();
+  creator.actions.selectReference(creatorRef);
+  assert.equal(creator.state.pane, "preview");
+  assert.equal(creator.params().get("hookRecreation"), "starting_image");
+  for (const key of ["sourceUrl", "refType", "exploreRecreate"]) assert.equal(creator.params().has(key), false);
 });
 test("Back preserves preparation identity, removes old video declarations and focuses Recreate", () => {
   const h = harness(); h.actions.closeHookPreparation();

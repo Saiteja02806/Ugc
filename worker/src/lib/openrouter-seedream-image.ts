@@ -3,6 +3,10 @@ import { AI_STUDIO_IMAGE_RATIOS, type AIStudioImageRatio } from "./image-output.
 import { getRequiredProviderEnv } from "./provider-env.js";
 
 export const OPENROUTER_SEEDREAM_IMAGE_MODEL = "bytedance-seed/seedream-5-0-pro";
+export const OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL = "bytedance-seed/seedream-5-5";
+export type OpenRouterSeedreamImageModel =
+  | typeof OPENROUTER_SEEDREAM_IMAGE_MODEL
+  | typeof OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL;
 const API_ROOT = "https://openrouter.ai/api/v1";
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 48 * 1024 * 1024;
@@ -10,6 +14,8 @@ const MAX_RESPONSE_BYTES = 48 * 1024 * 1024;
 type SeedreamInput = {
   prompt: string;
   aspectRatio: AIStudioImageRatio;
+  model?: OpenRouterSeedreamImageModel;
+  resolution?: "1K" | "1.5K" | "2K";
   referenceImageUrl?: string;
   referenceImageUrls?: string[];
 };
@@ -18,6 +24,14 @@ export function buildOpenRouterSeedreamImageRequest(input: SeedreamInput) {
   const prompt = input.prompt.trim();
   if (!prompt || prompt.length > 4_000 || !AI_STUDIO_IMAGE_RATIOS.includes(input.aspectRatio)) {
     throw new ProviderRequestNotSubmittedError("Seedream requires a description of up to 4,000 characters and a supported aspect ratio.");
+  }
+  const model = input.model ?? OPENROUTER_SEEDREAM_IMAGE_MODEL;
+  const resolution = input.resolution ?? "1K";
+  if (model !== OPENROUTER_SEEDREAM_IMAGE_MODEL && model !== OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL) {
+    throw new ProviderRequestNotSubmittedError("Unsupported Seedream image model.");
+  }
+  if (!["1K", "1.5K", "2K"].includes(resolution)) {
+    throw new ProviderRequestNotSubmittedError("Unsupported Seedream image resolution.");
   }
   const references = input.referenceImageUrls ?? (input.referenceImageUrl ? [input.referenceImageUrl] : []);
   if (references.length > 10 || new Set(references).size !== references.length ||
@@ -33,9 +47,9 @@ export function buildOpenRouterSeedreamImageRequest(input: SeedreamInput) {
     }
   }
   return {
-    model: OPENROUTER_SEEDREAM_IMAGE_MODEL,
+    model,
     prompt,
-    resolution: "1K",
+    resolution,
     aspect_ratio: input.aspectRatio,
     n: 1,
     ...(references.length ? { input_references: references.map(url => ({ type: "image_url", image_url: { url } })) } : {}),
@@ -103,7 +117,7 @@ export async function generateOpenRouterSeedreamImage(input: SeedreamInput, opti
   }
   const usage = asRecord(body.usage);
   return {
-    buffer, model: OPENROUTER_SEEDREAM_IMAGE_MODEL,
+    buffer, model: request.model,
     requestId: response.headers.get("x-request-id") ?? undefined,
     ...(typeof usage?.cost === "number" && Number.isFinite(usage.cost) && usage.cost >= 0 ? { costUsd: usage.cost } : {}),
   };

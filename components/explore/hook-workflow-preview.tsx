@@ -3,6 +3,15 @@
 import { useTalkingHeadReference } from "./use-talking-head-reference";
 import { TalkingHeadReferences } from "./talking-head-references";
 import { TalkingHeadScriptSection } from "./talking-head-script-section";
+import { TalkingHeadAutoComposer } from "./talking-head-auto-composer";
+import { useRecentInfluencerPhotos } from "./use-recent-influencer-photos";
+import {
+  getDefaultTalkingHeadAutoModel,
+  isTalkingHeadAutoModel,
+  recommendTalkingHeadAutoDuration,
+  TALKING_HEAD_AUTO_MAX_PHOTOS,
+} from "@/lib/explore/talking-head-auto-scene";
+import { getWorkflowVideoModels } from "@/lib/explore/workflow-generation-settings";
 import { estimateTalkingHeadSpeechSeconds, hasTalkingHeadRemixDurationLimit, TALKING_HEAD_REMIX_MAX_SECONDS } from "@/lib/explore/talking-head-script-remix";
 import { StartingFrameAnimationReferences } from "./starting-frame-animation-references";
 import type { AIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
@@ -100,6 +109,9 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
   useEffect(() => { restoreSelection.current(); }, []); // Owner/recovery changes remount this verified session.
   const [audioMode, setAudioMode] = useState<"voice" | "recording">("voice");
   const [instructions, setLocalInstructions] = useState(recovery.session.instructions);
+  const [autoReferenceId, setAutoReferenceId] = useState<string | null>(recovery.session.talkingHeadAutoReferenceId ?? null);
+  const [autoSound, setAutoSound] = useState<boolean>(recovery.session.talkingHeadAutoSound ?? true);
+  const [autoDeliveryStyle, setAutoDeliveryStyle] = useState<string>(recovery.session.talkingHeadDeliveryStyle ?? "");
   const [scriptMode, setScriptMode] = useState(recovery.session.talkingHeadScriptMode === true);
   const [scriptReviewed, setScriptReviewed] = useState(recovery.session.talkingHeadScriptReviewed === true);
   const [generationSettings, setGenerationSettings] = useState(recovery.session.generationSettings);
@@ -152,9 +164,156 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
   const [showGenerationResults, setShowGenerationResults] = useState(Boolean(searchParams.get("hookJob") && !recovery.session.generatedAssetId));
   const overviewActive = section === "edit" || section === "create" && createView === "videos" && !showGenerationResults;
   const hookAudio = useLocalWorkflowMedia("audio");
-  const creator = useLocalWorkflowImages(getVideoReferencePolicy(generation.settings.model).maxImages);
+  const autoReference = !startingFrame && autoReferenceId ? references.query.data?.find(item => item.id === autoReferenceId) ?? null : null;
+  const autoReferencePending = Boolean(!startingFrame && autoReferenceId && !autoReference && references.query.isPending);
+  const autoReferenceError = !startingFrame && autoReferenceId && !autoReference && !references.query.isPending
+    ? references.query.isError
+      ? "Could not restore your selected Talking Head reference. Retry or clear it before generating."
+      : "Your saved Talking Head reference is no longer available. Choose another reference."
+    : null;
+  const autoReferenceAspectRatio: "9:16" | "16:9" =
+    autoReference?.slides[0] && autoReference.slides[0].width > autoReference.slides[0].height
+      ? "16:9"
+      : "9:16";
+  const creator = useLocalWorkflowImages(
+    autoReferenceId && !startingFrame
+      ? TALKING_HEAD_AUTO_MAX_PHOTOS
+      : getVideoReferencePolicy(generation.settings.model).maxImages,
+  );
+  const userEditedCreatorRef = useRef(false);
+  const recentInfluencer = useRecentInfluencerPhotos(
+    ownerId,
+    Boolean(generationEnabled && autoReference && !startingFrame),
+    creator.assets.length > 0,
+    (photos) => {
+      creator.restoreOwnedAssets?.(photos.map((photo) => photo.asset));
+    },
+  );
+  const rememberRecentInfluencer = recentInfluencer.remember;
+  useEffect(() => {
+    if (!userEditedCreatorRef.current) return;
+    const owned = creator.assets
+      .filter((asset) => Boolean(asset.assetId))
+      .map((asset) => ({ kind: "image" as const, asset: { id: asset.assetId! } as MediaAsset }));
+    rememberRecentInfluencer(owned);
+  }, [creator.assets, rememberRecentInfluencer]);
+  const trackedCreator = {
+    ...creator,
+    chooseFiles: (files: File[]) => { userEditedCreatorRef.current = true; return creator.chooseFiles(files); },
+    chooseSavedImage: creator.chooseSavedImage
+      ? (asset: MediaAsset, owner: string) => { userEditedCreatorRef.current = true; return creator.chooseSavedImage!(asset, owner); }
+      : undefined,
+    chooseInfluencerImage: creator.chooseInfluencerImage
+      ? (assetId: string, owner: string) => { userEditedCreatorRef.current = true; return creator.chooseInfluencerImage!(assetId, owner); }
+      : undefined,
+    chooseLibraryImage: (image: { name: string; url: string }) => { userEditedCreatorRef.current = true; creator.chooseLibraryImage(image); },
+    removeImage: (url: string) => { userEditedCreatorRef.current = true; creator.removeImage(url); },
+    remove: () => { userEditedCreatorRef.current = true; creator.remove(); },
+  };
+  function selectAutoTalkingHeadReference(reference: TalkingHeadReference) {
+    const sameRef = autoReferenceId === reference.id;
+    frameSelection.setFrame(null);
+    setFacePhotoSelection({ key: null, photos: [] });
+    setFaceError(null);
+    videoReference.remove();
+    setReferenceReview(false);
+    videoSelection.setMode("generate");
+    setShowGenerationResults(false);
+    setAutoReferenceId(reference.id);
+    setAutoSound(true);
+    setScriptMode(false);
+    setScriptReviewed(false);
+    if (!sameRef) setLocalInstructions("");
+    const availableModels = getWorkflowVideoModels().map((item) => item.value);
+    const nextModel = isTalkingHeadAutoModel(generation.settings.model)
+      ? generation.settings.model
+      : getDefaultTalkingHeadAutoModel(availableModels);
+    const nextRatio: "9:16" | "16:9" =
+      reference.slides[0] && reference.slides[0].width > reference.slides[0].height
+        ? "16:9"
+        : "9:16";
+    const nextDuration = recommendTalkingHeadAutoDuration(
+      nextModel,
+      sameRef ? instructions : "",
+      reference.durationSeconds,
+      { preferTargetOnOverflow: 15 },
+    );
+    const nextSettings = normalizeWorkflowGenerationSettings({
+      ...generation.settings,
+      model: nextModel,
+      duration: nextDuration as WorkflowGenerationSettings["duration"],
+      aspectRatio: nextRatio,
+    });
+    if (!sameRef) setAutoDeliveryStyle("");
+    setGenerationSettings(nextSettings);
+    updateSession((previous) => ({
+      ...previous,
+      talkingHeadAutoReferenceId: reference.id,
+      talkingHeadAutoSound: true,
+      talkingHeadDeliveryStyle: sameRef ? previous.talkingHeadDeliveryStyle : "",
+      talkingHeadScriptMode: false,
+      talkingHeadScriptReviewed: false,
+      instructions: sameRef ? previous.instructions : "",
+      generationSettings: nextSettings,
+    }));
+  }
+  function clearAutoTalkingHeadReference() {
+    setAutoReferenceId(null);
+    updateSession((previous) => ({
+      ...previous,
+      talkingHeadAutoReferenceId: null,
+    }));
+  }
+  function changeAutoSound(enabled: boolean) {
+    setAutoSound(enabled);
+    updateSession((previous) => ({
+      ...previous,
+      talkingHeadAutoSound: enabled,
+    }));
+  }
+  function changeAutoDeliveryStyle(value: string) {
+    setAutoDeliveryStyle(value);
+    updateSession((previous) => ({
+      ...previous,
+      talkingHeadDeliveryStyle: value,
+    }));
+  }
+  function handleAutoScriptChange(
+    value: string,
+    options?: { autoFill?: boolean; recommendDuration?: boolean },
+  ) {
+    setLocalInstructions(value);
+    if (options?.recommendDuration && autoReference) {
+      const availableModels = getWorkflowVideoModels().map((item) => item.value);
+      const activeModel = isTalkingHeadAutoModel(generation.settings.model)
+        ? generation.settings.model
+        : getDefaultTalkingHeadAutoModel(availableModels);
+      const recommended = recommendTalkingHeadAutoDuration(
+        activeModel,
+        value,
+        autoReference.durationSeconds,
+        options.autoFill ? { preferTargetOnOverflow: 15 } : undefined,
+      );
+      const nextSettings = normalizeWorkflowGenerationSettings({
+        ...generation.settings,
+        model: activeModel,
+        duration: recommended as WorkflowGenerationSettings["duration"],
+        aspectRatio: autoReferenceAspectRatio,
+      });
+      setGenerationSettings(nextSettings);
+      updateSession((previous) => ({
+        ...previous,
+        instructions: value,
+        generationSettings: nextSettings,
+      }));
+      return;
+    }
+    updateSession((previous) => ({ ...previous, instructions: value }));
+  }
   function selectStartingFrame(frame: StartingFrameSelection) {
     if (frame.ownerId !== ownerId || !frameSelection.setFrame({ ...frame, generateAudio: true })) return false;
+    setAutoReferenceId(null);
+    updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null }));
     setFaceError(null); videoReference.remove(); creator.remove(); setReferenceReview(false); videoSelection.setMode("generate");
     const model = isHookStartingFrameVideoModel(generation.settings.model) ? generation.settings.model : "google_omni";
     generation.changeSettings({ model, duration: hookStartingFrameSourceDuration(model, frame.sourceDurationSeconds, frame.durationSeconds) as WorkflowGenerationSettings["duration"],
@@ -165,6 +324,7 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
     if (!preparation || frame.ownerId !== ownerId || frame.referenceId !== preparation.reference.id || frame.draftId !== preparation.draftId) return;
     if (preparation.duration !== undefined && !preparationDurations.includes(preparation.duration)) return;
     if (!frameSelection.setFrame({ ...frame, generateAudio: true })) return;
+    setAutoReferenceId(null);
     setFaceError(null);
     videoReference.remove(); creator.remove();
     setReferenceReview(false);
@@ -172,12 +332,14 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
     const script = preparation.script ?? (preparation.reference.durationSeconds > 4 ? "" : undefined);
     if (script !== undefined) {
       setLocalInstructions(script); setScriptMode(true); setScriptReviewed(preparation.reviewed === true);
-      updateSession(previous => ({ ...previous, instructions: script, talkingHeadScriptMode: true, talkingHeadScriptReviewed: preparation.reviewed === true,
+      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, instructions: script, talkingHeadScriptMode: true, talkingHeadScriptReviewed: preparation.reviewed === true,
         talkingHeadScriptSource: `${frame.referenceId}:${frame.sourceSha256}`,
         talkingHeadRemixDirections: preparation.directions ? { frameAssetId: frame.assetId, text: preparation.directions } : undefined }));
     } else if (scriptMode) {
       setLocalInstructions(""); setScriptMode(false); setScriptReviewed(false);
-      updateSession(previous => ({ ...previous, instructions: "", talkingHeadScriptMode: false, talkingHeadScriptReviewed: false, talkingHeadScriptSource: undefined }));
+      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, instructions: "", talkingHeadScriptMode: false, talkingHeadScriptReviewed: false, talkingHeadScriptSource: undefined }));
+    } else {
+      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null }));
     }
     const duration = preparation.duration ?? (script !== undefined ? preparationDurations.find(value => value >= estimateTalkingHeadSpeechSeconds(script)) ?? preparationDurations.at(-1)! : hookStartingFrameDefaultDuration(preparationModel));
     generation.changeSettings({ model: preparationModel, duration: duration as WorkflowGenerationSettings["duration"], aspectRatio: frame.width > frame.height ? "16:9" : "9:16" });
@@ -202,7 +364,7 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
     else frameSelection.setFrame({ ...startingFrame, motionInstructions: text });
   }
   const [referenceReview, setReferenceReview] = useState(recovery.session.localReferences);
-  const hasLocalReferences = Boolean(creator.asset || videoReference.asset && !references.selectedId || hookAudio.asset || facePhotos.length);
+  const hasLocalReferences = Boolean(creator.assets.some(image => !image.assetId) || videoReference.asset && !references.selectedId || hookAudio.asset || facePhotos.length);
   useEffect(() => {
     if (!referenceReview) updateSession(previous => ({ ...previous, localReferences: hasLocalReferences }));
   }, [referenceReview, hasLocalReferences, updateSession]);
@@ -261,7 +423,7 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
       else updateSession(previous => ({ ...previous, sourceMode: mode, ...(mode !== "generate" ? { sourceAssetId: null } : {}), pendingSource: false }));
       clearProblem("source");
     },
-    chooseUpload: async (file: File) => { markPending("source"); const accepted = await selection.chooseUpload(file); if (accepted) { setCreateView("videos"); setShowGenerationResults(false); } return accepted; },
+    chooseUpload: async (file: File, onReject?: (reason: string | null) => void) => { markPending("source"); const accepted = await selection.chooseUpload(file, onReject); if (accepted) { setCreateView("videos"); setShowGenerationResults(false); } return accepted; },
     selectAsset: (asset: MediaAsset) => { const accepted = selection.selectAsset(asset); if (accepted) { setCreateView("videos"); setShowGenerationResults(false); } return accepted; },
     removeUpload: () => { selection.removeUpload(); clearMedia("source"); },
     clearUploadError: () => { selection.clearUploadError(); updateSession(previous => ({ ...previous, pendingSource: false })); clearProblem("source"); },
@@ -322,11 +484,13 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
     if (selection.busy || openingReplacementPending) return false;
     setReplacementError(null); setOpeningReplacementPending(true);
     // Retain the mounted generated/imported clip until its replacement is accepted.
-    const accepted = await selection.chooseUpload(file);
+    let rejectedReason: string | null = null;
+    const accepted = await selection.chooseUpload(file, reason => { rejectedReason = reason; });
     if (!active.current) return false;
     setOpeningReplacementPending(false);
     if (accepted) selection.setMode("upload");
-    else setReplacementError("The replacement could not be added. Your previous hook is kept. Try another video.");
+    // Name the actual rejection reason (for example the size limit) instead of a generic failure.
+    else setReplacementError(rejectedReason ?? "The replacement could not be added. Your previous hook is kept. Try another video.");
     return accepted;
   }
 
@@ -347,7 +511,15 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
 
   const directIdentityFrame = Boolean(startingFrame && generation.settings.model === "google_omni" &&
     (activeFacePhotos.length > 0 || directIdentityFrameId === startingFrame.assetId));
-  return <WorkflowGenerationBoundary enabled={generationEnabled} ownerId={ownerId} draftId={draftId} restoredSelection={selection.mode === "generate" ? { assetId: recovery.session.generatedAssetId, asset: recovery.assets.source, ready: recovery.loaded && !recovery.session.pendingSource, allowAutomaticSelection: !recovery.session.generatedSelectionCleared } : undefined} onSelectionChange={rememberGenerated} draft={{ kind: "hook", workflow: "talking_head", instructions, ...(startingFrame && scriptMode ? { talkingHeadScript: instructions, talkingHeadScriptReviewed: scriptReviewed && scriptMatchesSource } : {}), referenceInstructions: frameDirections ?? references.instructions, settings: generation.settings, ...(directIdentityFrame ? { startingFrameMode: "first_frame_with_identity" as const } : {}), startingFrame, startingFramePhotos: activeFacePhotos.map(photo => ({ name: photo.asset.title, url: photo.asset.url, assetId: photo.asset.id })), creator: creator.asset, referenceImages: creator.assets, videoReference: videoReference.asset, audioReference: hookAudio.asset, referencesPending: framePhotos.pending || facePending || Boolean(preparation) || !frameSelection.ready || creator.loading || videoReference.loading || hookAudio.loading, referencesError: framePhotos.error || faceError || frameSelection.error || creator.error || videoReference.error || hookAudio.error || (referenceReview ? "Review your generation references. Browser files must be chosen again after returning to this workflow." : null) }}>{(run) => {
+  const talkingHeadAutoDraft = autoReference ? {
+    referenceId: autoReference.id,
+    sourceSha256: autoReference.sourceSha256,
+    aspectRatio: autoReferenceAspectRatio,
+    generateAudio: autoSound,
+    posterUrl: autoReference.posterUrl,
+    ...(autoDeliveryStyle.trim() ? { deliveryStyle: autoDeliveryStyle.trim() } : {}),
+  } : null;
+  return <WorkflowGenerationBoundary enabled={generationEnabled} ownerId={ownerId} draftId={draftId} restoredSelection={selection.mode === "generate" ? { assetId: recovery.session.generatedAssetId, asset: recovery.assets.source, ready: recovery.loaded && !recovery.session.pendingSource, allowAutomaticSelection: !recovery.session.generatedSelectionCleared } : undefined} onSelectionChange={rememberGenerated} draft={{ kind: "hook", workflow: "talking_head", instructions, ...(talkingHeadAutoDraft ? { talkingHeadAutoReference: talkingHeadAutoDraft, talkingHeadScript: instructions, talkingHeadScriptReviewed: true } : startingFrame && scriptMode ? { talkingHeadScript: instructions, talkingHeadScriptReviewed: scriptReviewed && scriptMatchesSource } : {}), referenceInstructions: talkingHeadAutoDraft ? undefined : frameDirections ?? references.instructions, settings: generation.settings, ...(directIdentityFrame ? { startingFrameMode: "first_frame_with_identity" as const } : {}), startingFrame, startingFramePhotos: activeFacePhotos.map(photo => ({ name: photo.asset.title, url: photo.asset.url, assetId: photo.asset.id })), creator: creator.asset, referenceImages: creator.assets, videoReference: talkingHeadAutoDraft ? null : videoReference.asset, audioReference: hookAudio.asset, referencesPending: recentInfluencer.pending || autoReferencePending || framePhotos.pending || facePending || Boolean(preparation) || !frameSelection.ready || creator.loading || videoReference.loading || hookAudio.loading, referencesError: autoReferenceError || framePhotos.error || faceError || frameSelection.error || creator.error || videoReference.error || hookAudio.error || (referenceReview ? "Review your generation references. Browser files must be chosen again after returning to this workflow." : null) }}>{(run) => {
     const source = selection.mode === "generate" ? run?.selected ?? null : videoSelection.source;
     const sourcePreview = selection.mode === "generate" ? previewAsset(source) : videoSelection.preview;
     const generationView = run ? { ...run, onGenerate: () => { setCreateView("videos"); setShowGenerationResults(true); run.onGenerate(); } } : null;
@@ -392,6 +564,44 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
           <Tabs.Panel value="create" keepMounted className={creation.sectionPanel}>
             <WorkflowVideoSourceSection kind="hook" label="Talking head video" hideHeading selection={videoSelection} />
             <div className={creation.generationFields} hidden={selection.mode !== "generate"}>
+            {autoReferencePending ? (
+              <p role="status" className="py-4 text-xs text-muted">Restoring your selected Talking Head reference…</p>
+            ) : autoReferenceError ? (
+              <div role="alert" className="space-y-2 rounded-xl border border-border p-3 text-xs">
+                <p className="text-destructive">{autoReferenceError}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => { void references.query.refetch(); }}>Retry</Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={clearAutoTalkingHeadReference}>Clear reference</Button>
+                </div>
+              </div>
+            ) : autoReference ? (
+              <TalkingHeadAutoComposer
+                key={`${ownerId ?? "guest"}:${autoReference.id}`}
+                reference={autoReference}
+                ownerId={ownerId}
+                draftId={draftId}
+                script={instructions}
+                onScriptChange={handleAutoScriptChange}
+                soundOn={autoSound}
+                onSoundChange={changeAutoSound}
+                deliveryStyle={autoDeliveryStyle}
+                onDeliveryStyleChange={changeAutoDeliveryStyle}
+                creator={trackedCreator}
+                audio={hookAudio}
+                audioMode={audioMode}
+                onAudioModeChange={setAudioMode}
+                generationSettings={generation.settings}
+                onGenerationSettingsChange={generation.changeSettings}
+                onChangeReference={() => { setCreateView("references"); setShowGenerationResults(false); }}
+                onClearReference={clearAutoTalkingHeadReference}
+                onCustomizeStartingFrame={startingFrameEnabled ? () => {
+                  const preparationDraftId = draftId ?? preparationDrafts.current.get(autoReference.id) ?? crypto.randomUUID();
+                  preparationDrafts.current.set(autoReference.id, preparationDraftId);
+                  setPreparation({ reference: autoReference, draftId: preparationDraftId });
+                } : undefined}
+                disabled={Boolean(run?.busy)}
+              />
+            ) : (
             <HookWorkflowComposer directIdentityFrame={directIdentityFrame} onDirectIdentityFrameChange={enabled => setDirectIdentityFrameId(enabled && startingFrame ? startingFrame.assetId : null)} onStartingFrameSelect={startingFrameEnabled ? selectStartingFrame : undefined} onStartingFramePendingChange={setFacePending} onStartingFrameErrorChange={setFaceError} ownerId={ownerId} startingFrameMode={Boolean(startingFrame)} startingFrameControl={startingFrame || !frameSelection.ready || frameSelection.error ? <>
               {!frameSelection.ready || frameSelection.error ? <div className="space-y-2" role={frameSelection.error ? "alert" : "status"}><p>{frameSelection.error ?? "Restoring your starting frame…"}</p>{frameSelection.error ? <><Button type="button" variant="outline" onClick={frameSelection.retry}>Retry</Button><Button type="button" variant="ghost" onClick={() => frameSelection.setFrame(null)}>Clear saved starting frame</Button></> : null}</div> : null}
               {startingFrame ? <StartingFrameAnimationReferences compact frame={startingFrame} model={generation.settings.model} photos={facePhotos} onPhotosChange={photos => { framePhotos.remember(photos); setFacePhotoSelection({ key: photoKey, photos }); setFaceError(null); }} ownerId={ownerId ?? undefined} preview={!generationEnabled} active={section === "create"} disabled={Boolean(run?.busy || !frameSelection.ready)} onPendingChange={setFacePending} onErrorChange={setFaceError}
@@ -403,8 +613,9 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
               if (startingFrame && patch.model) { generation.changeSettings({ ...patch, duration: hookStartingFrameDefaultDuration(patch.model) }); }
               else generation.changeSettings(patch);
             }} audioLabel="Talking head audio" audio={hookAudio} audioMode={audioMode} onAudioModeChange={setAudioMode} />
-            {references.selectedId ? <p role="status" className="mt-2 text-xs leading-5 text-muted">Reference: {references.query.data?.find(item => item.id === references.selectedId)?.durationSeconds.toFixed(1) ?? "…"}s · Generation: {generation.settings.duration}s. The selected model’s supported durations apply.</p> : null}
-            {references.selectedId && videoReference.error ? <div className="space-y-2"><p role="alert" className="text-xs text-destructive">{videoReference.error}</p><Button type="button" variant="outline" size="sm" onClick={references.retry}>Retry reference</Button><Button type="button" variant="ghost" size="sm" onClick={videoReference.remove}>Remove reference</Button></div> : null}
+            )}
+            {!autoReference && references.selectedId ? <p role="status" className="mt-2 text-xs leading-5 text-muted">Reference: {references.query.data?.find(item => item.id === references.selectedId)?.durationSeconds.toFixed(1) ?? "…"}s · Generation: {generation.settings.duration}s. The selected model’s supported durations apply.</p> : null}
+            {!autoReference && references.selectedId && videoReference.error ? <div className="space-y-2"><p role="alert" className="text-xs text-destructive">{videoReference.error}</p><Button type="button" variant="outline" size="sm" onClick={references.retry}>Retry reference</Button><Button type="button" variant="ghost" size="sm" onClick={videoReference.remove}>Remove reference</Button></div> : null}
             {referenceReview ? <div className="mt-3 space-y-2"><p role="alert" className="text-xs leading-5 text-muted">Your generation references were local files. Choose them again, then confirm the current references. Your saved video remains available.</p><Button type="button" size="sm" variant="outline" disabled={creator.loading || videoReference.loading || hookAudio.loading} onClick={() => { setReferenceReview(false); updateSession(previous => ({ ...previous, localReferences: hasLocalReferences })); }}>{hasLocalReferences ? "Use current references" : "Continue without references"}</Button></div> : null}
             </div>
           </Tabs.Panel>
@@ -421,9 +632,8 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
           </Tabs.Panel>
           <Tabs.Panel value="schedule" keepMounted className={creation.sectionPanel}>
             <div className={scheduleReview.panel}>
-            <div hidden={Boolean(finish.pendingComposition && !finish.output)}><WorkflowSchedulingPanel ownerId={ownerId} captionEnabled={generationEnabled && section === "schedule" && !finish.schedule.busy} captionScope={draftId ?? "talking-head"} draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone} presentation="review" footerTarget={section === "schedule" && !(finish.pendingComposition && !finish.output) ? scheduleActionsTarget : null} footer={<TalkingHeadScheduleActions action={finish.schedule} preparation={finish.output ? undefined : finish.edit} outputReady={Boolean(finish.output)} prepareDisabled={Boolean(scheduleAccountError) || !clips.source} enabled={generationEnabled} help={finish.output ? undefined : scheduleAccountError ?? (!clips.source ? "Choose or generate a talking-head video first." : finish.edit.busy || finish.edit.processing ? "Preparing your final video. It will be scheduled when ready." : finish.edit.disabled ? finish.edit.message : "Choose your accounts and time, then click Post now.")} onBackToEdit={() => changeSection("edit")} />} accountsControl={<WorkflowConnectedAccounts enabled={generationEnabled} active={section === "schedule"} ownerId={ownerId} platforms={workflowSelectedPlatforms(scheduleDraft)} selectedIds={workflowSelectedAccountIds(scheduleDraft)} onSelect={(platform, id) => setScheduleDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>
             {finish.pendingComposition && !finish.output && ownerId ? <PendingExploreSchedulePanel owner={ownerId} actionsTarget={scheduleActionsTarget} scope={draftId ? `talking-head-demo:${draftId}` : "talking-head-demo"} onScheduled={recovery.complete} composition={finish.pendingComposition}
-              draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone ?? "UTC"} active={section === "schedule"} onBackToEdit={() => changeSection("edit")} /> : null}
+              draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone ?? "UTC"} active={section === "schedule"} onBackToEdit={() => changeSection("edit")} /> : <div><WorkflowSchedulingPanel ownerId={ownerId} captionEnabled={generationEnabled && section === "schedule"} captionDefaultEnabled={generationEnabled && section === "schedule" && !finish.schedule.busy && !finish.schedule.completed} captionScope={draftId ?? "talking-head"} draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone} presentation="review" footerTarget={section === "schedule" && !(finish.pendingComposition && !finish.output) ? scheduleActionsTarget : null} footer={<TalkingHeadScheduleActions action={finish.schedule} preparation={finish.output ? undefined : finish.edit} outputReady={Boolean(finish.output)} prepareDisabled={Boolean(scheduleAccountError) || !clips.source} enabled={generationEnabled} help={finish.output ? undefined : scheduleAccountError ?? (!clips.source ? "Choose or generate a talking-head video first." : finish.edit.busy || finish.edit.processing ? "Preparing your final video. It will be scheduled when ready." : finish.edit.disabled ? finish.edit.message : "Choose your accounts and time, then click Post now.")} onBackToEdit={() => changeSection("edit")} />} accountsControl={<WorkflowConnectedAccounts enabled={generationEnabled} active={section === "schedule"} ownerId={ownerId} platforms={workflowSelectedPlatforms(scheduleDraft)} selectedIds={workflowSelectedAccountIds(scheduleDraft)} onSelect={(platform, id) => setScheduleDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>}
             {!(finish.pendingComposition && !finish.output) ? <TalkingHeadScheduleSummary draft={scheduleDraft} timezone={scheduleDraft.timezone ?? timezone} /> : null}
             </div>
           </Tabs.Panel>
@@ -442,9 +652,13 @@ function RestoredHookWorkflowLayout({ generationEnabled, ownerId, demoFramingEna
             </button>
           </nav>
           <div hidden={section !== "create" || createView !== "references"}>
-            <TalkingHeadReferences startingFrameEnabled={startingFrameEnabled} items={references.query.data ?? []} loading={references.query.isPending && generationEnabled} failed={references.query.isError} selectedId={startingFrame?.referenceId ?? references.selectedId} model={generationSettings.model} disabled={Boolean(run?.busy || videoReference.loading || !frameSelection.ready)} onChoose={id => {
+            <TalkingHeadReferences startingFrameEnabled={startingFrameEnabled} items={references.query.data ?? []} loading={references.query.isPending && generationEnabled} failed={references.query.isError} selectedId={autoReferenceId ?? startingFrame?.referenceId ?? references.selectedId} model={generationSettings.model} disabled={Boolean(run?.busy || videoReference.loading || !frameSelection.ready)} onChoose={id => {
+              const reference = references.query.data?.find(item => item.id === id);
+              if (reference?.sourceSha256) {
+                selectAutoTalkingHeadReference(reference);
+                return;
+              }
               if (!startingFrameEnabled) { void references.choose(id); return; }
-                const reference = references.query.data?.find(item => item.id === id);
               if (reference) {
                 const preparationDraftId = startingFrame?.referenceId === id ? startingFrame.draftId : draftId ?? preparationDrafts.current.get(id) ?? crypto.randomUUID();
                 preparationDrafts.current.set(id, preparationDraftId);

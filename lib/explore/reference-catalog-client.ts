@@ -1,6 +1,6 @@
 "use client";
 
-import type { RecreateReference } from "@/lib/explore/recreate-types";
+import type { RecreateFormat, RecreateReference } from "@/lib/explore/recreate-types";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { withReadDeadline } from "@/lib/http/read-deadline";
 
@@ -8,12 +8,19 @@ type RecreateReferencesResponse =
   | { items: RecreateReference[]; archivedHookItems?: RecreateReference[]; ok: true }
   | { message?: string; ok?: false };
 
-export async function fetchRecreateReferences(signal?: AbortSignal, ownerId?: string): Promise<RecreateReference[]> {
+export async function fetchRecreateReferences(
+  signal?: AbortSignal,
+  ownerId?: string,
+  format?: RecreateFormat,
+): Promise<RecreateReference[]> {
   return withReadDeadline(async bounded => {
     const token = await getCurrentUserIdToken(ownerId);
     bounded.throwIfAborted();
     if (!token) throw new Error("Sign in before opening Recreate.");
-    const response = await fetch("/api/explore/recreate-references", {
+    const url = format
+      ? `/api/explore/recreate-references?format=${encodeURIComponent(format)}`
+      : "/api/explore/recreate-references";
+    const response = await fetch(url, {
       cache: "no-store",
       headers: { Authorization: `Bearer ${token}` },
       signal: bounded,

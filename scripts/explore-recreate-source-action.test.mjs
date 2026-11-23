@@ -43,7 +43,7 @@ function fixture(format, { mode = "generate", preview = false, busy = false, gen
     "@/components/explore/use-creator-accounts": { useCreatorAccounts: () => ({ accounts: [], selectedId: null, references: [], allowed: false, loading: false }) },
     "@/components/explore/use-hook-composer-selection": { useHookComposerSelection: () => ({ frame: null, ready: true, error: null, setFrame() {}, retry() {} }) },
     react, "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
-    "next/dynamic": { __esModule: true, default: loader => loader.toString().match(/module\.(FormatVideoEditor|FormatSlideshowEditor|WallSchedulePreview)/)?.[1] ?? (dynamicIndex++ === 0 ? "ImagePanel" : "VideoPanel") },
+    "next/dynamic": { __esModule: true, default: loader => loader.toString().match(/module\.(FormatVideoEditor|FormatSlideshowEditor|WallSchedulePreview|FormatDemoSection)/)?.[1] ?? (dynamicIndex++ === 0 ? "ImagePanel" : "VideoPanel") },
     "next/link": { __esModule: true, default: "Link" }, "next/navigation": { useSearchParams: () => staleSearchParams ? initialParams : new URLSearchParams(location.search) },
     "@base-ui/react/tabs": { Tabs: { Root: "Tabs.Root", Panel: "Tabs.Panel" } },
     "@tanstack/react-query": { useQuery: query => ({ data: query.queryKey[0] === "recreate-references" ? [reference] : query.queryKey[0] === "explore-edit-restore" && existingOpening && location.search.includes("editVideoId=") ? sourceAsset : undefined, isFetching: false, isError: false }) },

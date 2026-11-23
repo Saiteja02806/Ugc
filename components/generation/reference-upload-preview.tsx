@@ -5,7 +5,7 @@ import {
   FileVideo,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -52,7 +52,7 @@ export function ReferenceUploadPreview({
       )}
       {pending ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/60 text-white" role="status">
-          {queued ? null : <BlocksSpinner className="size-4" aria-hidden="true" />}
+          {queued ? null : <Spinner className="size-4" aria-hidden="true" />}
           <span className="text-[9px] font-medium">{queued ? "Queued" : "Uploading"}</span>
         </div>
       ) : (

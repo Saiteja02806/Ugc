@@ -34,10 +34,14 @@ const provider = async (model, prompt, ratio, reference, nativeAspectRatio = fal
 mock.module(new URL("../../dist/lib/openai-image.js", import.meta.url), { namedExports: {
   SLIDESHOW_IMAGE_MODEL: "gpt-image-2.5-sunburst",
   SLIDESHOW_FLARE_IMAGE_MODEL: "gpt-image-2.5-flare",
+  GPT_IMAGE_2_6_SUNBURST_MODEL: "gpt-image-2.6-sunburst",
+  GPT_IMAGE_2_6_FLARE_MODEL: "gpt-image-2.6-flare",
   generateOpenAiImageBuffer: (prompt, ratio, reference, model, nativeAspectRatio, labels) => { labelCalls.push(labels); return provider(model ?? "gpt_image", prompt, ratio, reference, nativeAspectRatio); },
 } });
 mock.module(new URL("../../dist/lib/gemini-image.js", import.meta.url), { namedExports: {
   GEMINI_3_PRO_IMAGE_MODEL: "gemini-3-pro-image",
+  HOOK_NANO_BANANA_2_1_IMAGE_MODEL: "gemini-nano-banana-2.1",
+  generateNanoBananaStartingFrameStage: async () => assert.fail("Unexpected staged Nano Banana starting frame"),
   generateGeminiImageBuffer: (prompt, ratio, reference, _hook, labels) => { labelCalls.push(labels); return provider("nano_banana_2", prompt, ratio, reference); },
   generateGemini3ProImageBuffer: async params => {
     await provider("gemini_3_pro", params.prompt, params.aspectRatio, params.referenceImageUrls ?? params.referenceImageUrl);
@@ -57,13 +61,18 @@ mock.module(new URL("../../dist/lib/seedream-image.js", import.meta.url), { name
   },
 } });
 mock.module(new URL("../../dist/lib/openrouter-seedream-image.js", import.meta.url), { namedExports: {
+  OPENROUTER_SEEDREAM_IMAGE_MODEL: "bytedance-seed/seedream-5-0-pro",
+  OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL: "bytedance-seed/seedream-5-5",
   generateOpenRouterSeedreamImage: async params => {
     openrouterCalls.push(params);
     if (openrouterError) throw openrouterError;
-    return { buffer: providerBuffer, model: "bytedance-seed/seedream-5-0-pro", requestId: undefined, costUsd: 0.054 };
+    return { buffer: providerBuffer, model: params.model ?? "bytedance-seed/seedream-5-0-pro", requestId: undefined, costUsd: 0.054 };
   },
 } });
 mock.module(new URL("../../dist/lib/openrouter-gemini-image.js", import.meta.url), { namedExports: {
+  OPENROUTER_GEMINI_FLASH_IMAGE_MODEL: "google/gemini-3.1-flash-image",
+  OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL: "google/gemini-nano-banana-2.1",
+  generateHookKeyframeImage: async () => assert.fail("Unexpected staged Nano Banana starting frame"),
   generateOpenRouterGeminiImage: async params => {
     openrouterCalls.push(params);
     if (openrouterError) throw openrouterError;
@@ -886,4 +895,30 @@ test("new Seedream, Nano Banana and GPT starting frames use the same harmonizer;
   } finally {
     providerBuffer = previousProvider;
   }
+});
+
+test("GPT Image 2.6 Sunburst/Flare and Seedream 5.5 route to their exact 2026 provider models", async () => {
+  const recStart = received.length;
+  const orStart = openrouterCalls.length;
+
+  const gpt26 = job("gpt_image_2_6", "Editorial studio character portrait.");
+  await runGenerateImageJob(gpt26, context);
+  assert.equal(received[recStart].model, "gpt-image-2.6-sunburst");
+
+  const gpt26Flare = job("gpt_image_2_6_flare", "Slideshow crisp visual.");
+  delete gpt26Flare.input_json.characterSource;
+  await runGenerateImageJob(gpt26Flare, context);
+  assert.equal(received[recStart + 1].model, "gpt-image-2.6-flare");
+
+  const seedream55 = job("seedream_5_5", "Editorial white-studio character sheet.");
+  seedream55.input_json.provider = "openrouter";
+  seedream55.input_json.aspectRatio = "16:9";
+  await runGenerateImageJob(seedream55, context);
+  assert.deepEqual(openrouterCalls[orStart], {
+    prompt: "Editorial white-studio character sheet.",
+    aspectRatio: "16:9",
+    model: "bytedance-seed/seedream-5-5",
+    resolution: "2K",
+    referenceImageUrl: "https://media.example.test/owned-reference.png",
+  });
 });

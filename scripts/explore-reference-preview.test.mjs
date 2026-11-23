@@ -7,6 +7,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { canOpenReferenceSource } from "../lib/explore/reference-source-access.ts";
 import { getReferenceSource, referenceSourceLabel } from "../lib/explore/reference-source-link.ts";
+import { imagePickerThumbnailUrl } from "../lib/media/image-picker.ts";
 
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree === "object" ? [tree, ...nodes(tree.props?.children)] : [];
 
@@ -56,6 +57,7 @@ function harness(format, reducedMotion = false, canOpenSource = false, showSourc
       return [state[index], value => { state[index] = value; }];
     } },
     "@/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
+    "@/lib/media/image-picker": { imagePickerThumbnailUrl },
     "@/components/billing/use-billing-subscription": { useBillingSubscription: () => subscription },
     "@/lib/explore/reference-source-access": { canOpenReferenceSource },
     "@/lib/explore/reference-source-link": { getReferenceSource, referenceSourceLabel },

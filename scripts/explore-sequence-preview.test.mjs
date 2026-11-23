@@ -27,6 +27,7 @@ function harness(extra = {}) {
       if (name === "react/jsx-runtime") return jsx;
       if (name === "@/lib/explore/sequence-preview") return sequence;
       if (name.endsWith(".module.css")) return { default: {} };
+      if (name === "next/dynamic") return { default: () => "TextOverlay" };
       if (name.endsWith("format-video-text-overlay")) return { FormatVideoTextOverlay: "TextOverlay" };
       if (name === "@/components/ui/button") return { Button: "Button" };
       return new Proxy({}, { get: (_, key) => String(key) });

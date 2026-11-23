@@ -1,0 +1,21 @@
+# Hook Remix content-reference wording — 15 November 2026
+
+The real v14 output is They made a video reference library?😳. The original is They made a YOUTUBE for Your textbook?😳. The earlier real v13 output was They made a library for your app?😳. The new output names video references explicitly, retains the surprised discovery question and emoji, and avoids the programming-library ambiguity. It introduces no SaaS/founder wording or invented usage/history/result claim. Schema and source-relative length validation passed.
+
+One real paid OpenAI writer request used saved Vidmake profilev4, configured gpt-5.6-luna/medium, maximum4,000completiontokens and zeroautomaticretries. Actual usage1,835totaltokens. The companion JSON retains the original, old output, exact new output, provider model/response ID and usage. No generated output was replaced or edited.
+
+Only the resource-type clarification was added to the shared writer instructions. Direct comparison of frozen v13 and v14 provider system strings confirms equality after removing that one new clause. Existing joke/emotion, brand candidate, truth, audience, emoji and length rules are preserved.
+
+Hook Remix wiring is locally verified through the actual handleTextRemix API handler. The targeted integration test reads the selected source, builds the outbound provider request containing the new content/video reference clause, records promptVersion14, returns the provider output and recovers that exact saved result with no second call. Its provider/database transport is mocked. The separate real provider pilot uses the same current builders and validators. The automatic Hook plan freezes that same shared system prompt and version. Existing saved receipts are immutable and may retain older versions.
+
+All88scopedtestsPASS. TypeScript and scopedESLint results are recorded after completion. Scope files are worker/src/lib/hook-remix-source-relative.ts, worker/src/lib/hook-remix-source-relative.test.ts, lib/explore/hook-remix-brand-prompt.test.ts, lib/explore/automatic-hook-text-plan.test.mjs and lib/explore/remix-text-api.test.mjs. Reports and append-only project/global records track UGC-TEXT-20261115-HOOK-AUDIENCE-SPECIFICITY. Rollback is this incremental clarification and version/test updates.
+
+Preflight used AGENTS, protected contracts, relevant project/global history and prior actual output receipts, read-only project preflight and previously loaded Hook library/Hook Intelligence. Applied immutable-contracts, feature-wiring, cross-feature and regression procedures. No layout, owner business profile, source text, historical output, worker route, model, optional-review setting or sibling-format implementation changes. No app build, deployment or production receipt mutation. Hosted prompt activation and repeated stochastic quality remain OPEN.
+
+Final static checks on v14 passed: root TypeScript no-emit, scoped ESLint and scoped diff whitespace. The88testbehaviorrunpassed. Full final v14 eight-case provider sampling was not repeated for this single resource-clause change; one targeted real output is verified.
+
+## Additional approved real generation and exact API payload replay
+
+A fresh additional real generation on15November returned exactly They made a video reference library?😳 again. Samev14systemprompt and Vidmakev4businesspayload as the previous targeted call. Actual usage1,470totaltokens and no automatic retries. The newly captured paid request and raw response were then replayed through the actual handleTextRemix handler with authentication/provider/database infrastructure mocked. One targeted test passed. It asserts byte-equality of the API's generated system and business/user messages against the real paid call, exact model, medium reasoning,4000completiontokenlimit, savedpromptVersion14/businessProfileVersion4, exact returned output and saved-result recovery without another provider invocation. The replay makes no paid calls.
+
+Evidence docs/hook-remix-v14-repeat-verification-2026-11-15.json and .tmp/hook-remix-v14-paid-payload-replay.log. No runtime edits or build/deployment. Hosted activation remains unverified. Existing final static/88-test evidence still applies to unchanged runtime files.

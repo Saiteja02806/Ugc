@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
-import {
-  AIStudioWorkspace,
-  type AIStudioMode,
-} from "@/components/generation/ai-studio-workspace";
+import { AIStudioWorkspace } from "@/components/generation/ai-studio-workspace";
+import { WorkspaceContentLoading } from "@/components/layout/workspace-content-loading";
 
 export const metadata: Metadata = {
   title: "AI Studio",
@@ -11,13 +10,10 @@ export const metadata: Metadata = {
     "Configure images and short-form videos in one focused workspace.",
 };
 
-export default async function AIStudioPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ mode?: string }>;
-}) {
-  const { mode } = await searchParams;
-  const initialMode: AIStudioMode = mode === "videos" ? "videos" : "images";
-
-  return <AIStudioWorkspace initialMode={initialMode} />;
+export default function AIStudioPage() {
+  return (
+    <Suspense fallback={<WorkspaceContentLoading label="Opening AI Studio" />}>
+      <AIStudioWorkspace />
+    </Suspense>
+  );
 }

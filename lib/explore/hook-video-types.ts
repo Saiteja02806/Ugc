@@ -11,6 +11,7 @@ export type ExploreVideoReference = {
   sourcePlatform?: "instagram" | "tiktok";
   previewVideoUrl?: string;
   pairedAudio?: { title: string; url: string; durationSeconds: number };
+  defaultSoundOn?: boolean;
 };
 
 export type ExploreHookVideo = ExploreVideoReference;

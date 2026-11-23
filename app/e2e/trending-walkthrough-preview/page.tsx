@@ -3,7 +3,7 @@ import {
   Pencil,
   SlidersHorizontal,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import { TrendingApplicationDemo } from "@/components/trending/trending-application-demo";
 
@@ -45,7 +45,7 @@ export default function TrendingWalkthroughPreviewPage() {
         <div className="relative flex min-h-0 w-full flex-1 items-center" data-trending-feed-transition>
           <div className="flex min-w-0 flex-1 items-center justify-center">
             <div className="flex max-w-sm flex-col items-center text-center">
-              <BlocksSpinner
+              <Spinner
                 aria-hidden="true"
                 className="size-5 text-primary"
               />

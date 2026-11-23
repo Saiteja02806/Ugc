@@ -122,6 +122,36 @@ test("harmonizeStartingFrameImage adds deterministic grain without resizing", as
   assert.ok(largest < 25);
 });
 
+test("harmonizeStartingFrameImage skips face lightness lift and harmonizes peripheral neck skin chroma toward the face when matchFaceLightness is false", async () => {
+  const width = 80;
+  const height = 120;
+  const pixels = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const offset = (y * width + x) * 3;
+      const face = x >= 24 && x < 56 && y >= 14 && y < 55;
+      const neck = y >= 72 && y < 92 && x >= 28 && x < 52;
+      // Warm brown face [150, 104, 82] vs bright pink unswapped neck [185, 110, 112]
+      const color = face ? [150, 104, 82] : neck ? [185, 110, 112] : [30, 48, 140];
+      pixels[offset] = color[0];
+      pixels[offset + 1] = color[1];
+      pixels[offset + 2] = color[2];
+    }
+  }
+  const inputBuffer = await sharp(pixels, { raw: { width, height, channels: 3 } }).png().toBuffer();
+  const { buffer } = await harmonizeStartingFrameImage(inputBuffer, {
+    grainIntensity: 0,
+    matchFaceLightness: false,
+  });
+  const output = await sharp(buffer).removeAlpha().raw().toBuffer();
+  const face = (40 + 34 * width) * 3;
+  const neck = (40 + 80 * width) * 3;
+  assert.ok(Math.abs(output[face] - pixels[face]) <= 1, `face red ${output[face]} should stay near ${pixels[face]}`);
+  const inputGreenBlueGap = pixels[neck + 1] - pixels[neck + 2];
+  const outputGreenBlueGap = output[neck + 1] - output[neck + 2];
+  assert.ok(outputGreenBlueGap > inputGreenBlueGap + 10, `neck yellow-vs-blue warmth (G-B) ${outputGreenBlueGap} should shift toward warm brown face from pink ${inputGreenBlueGap}`);
+});
+
 test("harmonizeStartingFrameImage rejects an unreadable image", async () => {
   await assert.rejects(() => harmonizeStartingFrameImage(Buffer.from("not-an-image")));
 });

@@ -6,7 +6,7 @@ import {
   ChevronRight,
   Save,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useRef } from "react";
 
 import { WallTextOverlay } from "@/components/trending/wall-text-overlay";
@@ -150,7 +150,7 @@ export function WallTextDetailView({
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-primary-foreground/12">
                     {actionState.status === "scheduling" ? (
-                      <BlocksSpinner
+                      <Spinner
                         className="size-4"
                         aria-hidden="true"
                       />
@@ -183,7 +183,7 @@ export function WallTextDetailView({
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-background/45 text-muted transition-colors group-hover:text-foreground-strong">
                     {actionState.status === "saving" ? (
-                      <BlocksSpinner
+                      <Spinner
                         className="size-4"
                         aria-hidden="true"
                       />

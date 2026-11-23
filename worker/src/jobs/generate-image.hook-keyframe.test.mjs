@@ -1,15 +1,56 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { beforeEach, mock, test } from "node:test";
+import sharp from "sharp";
 import { hookKeyframeGenerationInputKey, hookKeyframePromptSha256, hookKeyframeSnapshotKey } from "../../dist/lib/hook-keyframe-generation-contract.js";
 import { creatorSceneCanonicalUrl, verifyCreatorSceneDelivery } from "../../dist/lib/creator-scene-delivery.js";
 import creatorFrames from "../../dist/lib/creator-source-frames.json" with { type: "json" };
 import { assertImageOutputAspectRatio } from "../../dist/lib/image-output.js";
 const local = file => new URL(file, import.meta.url);
 const calls = [], storedImage = Buffer.from("generated fixture pixels"); let existingOutput;
-mock.method(globalThis, "fetch", async () => assert.fail("No paid providers, database or storage network calls"));
+const googleOutput = await sharp({ create: { width: 90, height: 160, channels: 3, background: "#7c6654" } }).png().toBuffer();
+let stageObjects, allowOpenRouterFixture;
+const sceneFixtureBytes = Buffer.alloc(40);
+Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(sceneFixtureBytes, 0);
+sceneFixtureBytes.write("IHDR", 12, "ascii");
+sceneFixtureBytes.writeUInt32BE(720, 16);
+sceneFixtureBytes.writeUInt32BE(1280, 20);
+const sceneFixtureSha = createHash("sha256").update(sceneFixtureBytes).digest("hex");
+mock.method(globalThis, "fetch", async (url, init) => {
+  assert.ok(allowOpenRouterFixture, "No paid providers, database or storage network calls");
+  assert.equal(url, "https://openrouter.ai/api/v1/chat/completions");
+  assert.equal(init.method, "POST");
+  const request = JSON.parse(init.body);
+  calls.push({ openRouter: request });
+  return Response.json({ id: "openrouter-fixture", model: request.model, choices: [{ message: {
+    images: [{ image_url: { url: `data:image/png;base64,${googleOutput.toString("base64")}` } }],
+  } }] });
+});
 mock.module(local("../../dist/lib/private-media.js"), { namedExports: { resolveOwnedPrivateMediaUrl: async (url, owner) => { calls.push({ resolved: url, owner }); return url; }, workerMediaReadUrl: async () => assert.fail("Unexpected slideshow face swap media read") } });
+mock.module(local("../../dist/lib/reference-image-download.js"), { namedExports: {
+  downloadReferenceImageBytes: async () => assert.fail("Staged images must use the verified reference context"),
+  downloadReferenceImageContext: async urls => urls.map((url, index) => ({ url, buffer: index === 0 ? sceneFixtureBytes : Buffer.from(`person-photo-${index}`), contentType: "image/png" })),
+} });
+const routerImages = await import("../../dist/lib/openrouter-gemini-image.js");
+mock.module(local("../../dist/lib/openrouter-gemini-image.js"), { namedExports: {
+  ...routerImages,
+  generateOpenRouterGeminiHookKeyframe: async params => {
+    if (params.model) return routerImages.generateOpenRouterGeminiHookKeyframe(params);
+    calls.push({ openrouterHookKeyframe: params });
+    return { buffer: storedImage, model: "google/gemini-3-pro-image", requestId: "or-hook-1" };
+  },
+  performOpenRouterFaceSwap: async () => assert.fail("Wrong provider"),
+} });
 mock.module(local("../../dist/lib/openai-image.js"), { namedExports: { SLIDESHOW_IMAGE_MODEL: "gpt-fixture", SLIDESHOW_FLARE_IMAGE_MODEL: "flare-fixture", generateOpenAiImageBuffer: async () => assert.fail("Wrong provider") } });
+mock.module("@google/genai", { namedExports: { GoogleGenAI: class {
+  interactions = { create: async request => {
+    calls.push({ google: request });
+    return { id: "google-test-image", status: "completed", output_image: { data: googleOutput.toString("base64") } };
+  } };
+} } });
+const { generateNanoBananaStartingFrameStage, HOOK_NANO_BANANA_2_1_IMAGE_MODEL } = await import("../../dist/lib/gemini-image.js");
 mock.module(local("../../dist/lib/gemini-image.js"), { namedExports: {
+  generateNanoBananaStartingFrameStage, HOOK_NANO_BANANA_2_1_IMAGE_MODEL,
   GEMINI_3_PRO_IMAGE_MODEL: "gemini-3-pro-image", generateGemini3ProImageBuffer: async input => {
     calls.push({ proPaid: input }); await input.onOperationCreated("pro-operation"); await input.onOperationSucceeded("pro-operation"); return storedImage;
   },
@@ -23,9 +64,18 @@ mock.module(local("../../dist/lib/image-output.js"), { namedExports: {
   prepareAIStudioImageOutput: async (buffer, ratio, options) => { calls.push({ prepare: { ratio, options } }); return buffer; },
 } });
 mock.module(local("../../dist/lib/storage.js"), { namedExports: {
-  getStoredObject: async key => existingOutput ? { key, url: `https://media.test/${key}` } : null,
-  downloadStoredObjectBuffer: async () => storedImage,
-  uploadBufferToStorage: async input => { calls.push({ upload: input.key }); return { key: input.key, url: `https://media.test/${input.key}` }; },
+  getStoredObject: async key => existingOutput || stageObjects?.has(key) ? { key, url: `https://media.test/${key}` } : null,
+  downloadStoredObjectBuffer: async key => stageObjects?.get(key) ?? storedImage,
+  uploadBufferToStorage: async input => {
+    calls.push({ upload: input.key });
+    // Exercise recovery after the paid and CPU stages have been saved.
+    if (stageObjects && /\/(gemini|openrouter)-image-source\.png$/.test(input.key) && !stageObjects.has(input.key)) {
+      stageObjects.set(input.key, input.buffer);
+      throw new Error("Fixture save acknowledgement lost");
+    }
+    stageObjects?.set(input.key, input.buffer);
+    return { key: input.key, url: `https://media.test/${input.key}` };
+  },
 } });
 const { runGenerateImageJob } = await import("../../dist/jobs/generate-image.js");
 const context = { checkpoint: async () => {}, store: {
@@ -45,7 +95,7 @@ function job() {
   } };
 }
 const count = key => calls.filter(call => key in call).length;
-beforeEach(() => { calls.length = 0; existingOutput = false; });
+beforeEach(() => { calls.length = 0; existingOutput = false; stageObjects = undefined; allowOpenRouterFixture = false; });
 test("Hook image stage sends scene/main/support in exact order with only its compiled image instructions", async () => {
   const input = job(), output = await runGenerateImageJob(input, context), received = calls.find(call => call.paid).paid;
   assert.equal(received.prompt, input.input_json.prompt); assert.equal(received.ratio, "9:16"); assert.deepEqual(received.references, input.input_json.referenceImageUrls);
@@ -178,10 +228,231 @@ test("v4 private full recreation signs both opening and clarity before provider 
 });
 
 
-test("new Nano Banana 2.1 starting-image jobs dispatch through Gemini with their model/receipt unchanged",async()=>{
+test("historical Nano Banana 2.1 jobs keep their original direct route and receipt",async()=>{
  calls.length=0;const input=job(),body=input.input_json,r=body.hookKeyframe;
  body.model=r.imageModel="nano_banana_2_1";r.version=5;r.promptVersion=7;
  r.preparationInputKey=JSON.stringify({version:4,ownerId:r.ownerId,draftId:r.draftId,referenceId:r.referenceId,sourceSha256:r.sourceSha256,sourceFrame:r.sourceFrame,imageAssetIds:r.personImageAssetIds,instructions:r.instructions,imageModel:r.imageModel});r.inputKey=hookKeyframeGenerationInputKey(r);
  const output=await runGenerateImageJob(input,context);assert.equal(output.model,"nano_banana_2_1");assert.equal(output.hookKeyframe.imageModel,"nano_banana_2_1");
  assert.ok(calls.some(c=>c.paid));assert.deepEqual(calls.find(c=>c.paid).paid.references,body.referenceImageUrls);
+});
+
+function nanoBananaStage2Job(referenceOptions) {
+  const input = job();
+  const body = input.input_json;
+  const receipt = body.hookKeyframe;
+  Object.assign(body, { model: "nano_banana_2_1", startingFramePipelineVersion: 2, startingFrameTextCleanup: true,
+    startingFrameIdentityPhotos: "full", startingFrameIdentityHairColor: true });
+  Object.assign(receipt, {
+    version: 5, promptVersion: 9, imageModel: body.model, referenceOptions,
+    sourceFrame: { ...receipt.sourceFrame, sha256: sceneFixtureSha },
+    personImageAssetIds: [1, 2, 3, 4, 5].map(index => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`),
+  });
+  receipt.preparationInputKey = JSON.stringify({ version: 4, ownerId: receipt.ownerId, draftId: receipt.draftId,
+    referenceId: receipt.referenceId, sourceSha256: receipt.sourceSha256, sourceFrame: receipt.sourceFrame,
+    imageAssetIds: receipt.personImageAssetIds, instructions: receipt.instructions, referenceOptions, imageModel: body.model });
+  receipt.inputKey = hookKeyframeGenerationInputKey(receipt);
+  body.referenceImageUrl = `https://media.test/${hookKeyframeSnapshotKey(receipt)}`;
+  body.referenceImageUrls = [body.referenceImageUrl, ...receipt.personImageAssetIds.map(id => `https://media.test/${id}.png`)];
+  return input;
+}
+
+test("Nano Banana Stage 2 sends the exact opening plus five whole portraits at 2K and recovers without resubmission", async (t) => {
+  const oldKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "no-network-fixture";
+  t.after(() => { if (oldKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = oldKey; });
+  stageObjects = new Map();
+  const input = nanoBananaStage2Job({ background: "source", outfit: "source", hairstyle: "source" });
+  const reservations = new Map();
+  const recoveryContext = { ...context, store: { ...context.store, reserveGenerationProviderOperation: async params => {
+    calls.push({ reserve: params });
+    const previous = reservations.get(params.operationKey);
+    if (previous) assert.equal(params.requestFingerprint, previous.requestFingerprint);
+    else reservations.set(params.operationKey, params);
+    return { shouldSubmit: !previous, operation: { status: "reserved", metadata: params.metadata } };
+  } } };
+  await assert.rejects(runGenerateImageJob(input, recoveryContext), /completed image stages are saved/);
+  const output = await runGenerateImageJob(input, recoveryContext);
+  assert.equal(count("google"), 1);
+  assert.equal(count("paid") + count("openrouterHookKeyframe"), 0);
+  const request = calls.find(call => call.google).google;
+  assert.equal(request.model, "gemini-nano-banana-2.1");
+  assert.deepEqual(request.response_format, { aspect_ratio: "9:16", image_size: "2K", type: "image" });
+  assert.deepEqual(request.input.filter(part => part.type === "image").map(part => part.data),
+    [sceneFixtureBytes, ...[1, 2, 3, 4, 5].map(index => Buffer.from(`person-photo-${index}`))]
+      .map(bytes => bytes.toString("base64")));
+  const prompt = request.input.at(-1).text;
+  assert.match(prompt, /Image 2 is the influencer's photo, supplied whole and unmodified\. It decides the face/);
+  assert.match(prompt, /Images 3 through 6/);
+  assert.match(prompt, /visible hair color of the main influencer in Image 2/);
+  assert.match(prompt, /Keep Image 1's hairstyle, length, parting, texture, volume/);
+  assert.match(prompt, /Supporting photos do not choose the color/);
+  assert.deepEqual([...reservations.keys()], ["gemini-image", "gemini-image-identity-v1", "gemini-image-harmonize-v1"]);
+  assert.ok([...reservations.values()].every(params => params.provider === "gemini"));
+  assert.deepEqual(output.hookKeyframe, input.input_json.hookKeyframe);
+  assert.equal(output.model, "nano_banana_2_1");
+});
+
+test("new Nano Banana Stage 2 uses OpenRouter, including after recovery", async (t) => {
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "openrouter-test-only";
+  t.after(() => { if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = previousKey; });
+  allowOpenRouterFixture = true;
+  stageObjects = new Map();
+  const input = nanoBananaStage2Job({ background: "source", outfit: "source", hairstyle: "source" });
+  input.input_json.provider = "openrouter";
+  const operations = new Map();
+  const recoveryContext = { ...context, store: { ...context.store, reserveGenerationProviderOperation: async params => {
+    const previous = operations.get(params.operationKey);
+    if (previous) assert.equal(params.requestFingerprint, previous.requestFingerprint);
+    else operations.set(params.operationKey, params);
+    return { shouldSubmit: !previous, operation: { status: "reserved", metadata: params.metadata } };
+  } } };
+  await assert.rejects(runGenerateImageJob(input, recoveryContext), /completed image stages are saved/);
+  const output = await runGenerateImageJob(input, recoveryContext);
+  assert.equal(count("openRouter"), 1);
+  assert.equal(count("google") + count("paid"), 0);
+  const request = calls.find(call => call.openRouter).openRouter;
+  assert.equal(request.model, "google/gemini-nano-banana-2.1");
+  assert.deepEqual(request.image_config, { aspect_ratio: "9:16", image_size: "2K" });
+  const [prompt, ...images] = request.messages[0].content;
+  assert.deepEqual(images.map(part => Buffer.from(part.image_url.url.split(",")[1], "base64")),
+    [sceneFixtureBytes, ...[1, 2, 3, 4, 5].map(index => Buffer.from(`person-photo-${index}`))]);
+  assert.match(prompt.text, /It decides the face/);
+  assert.match(prompt.text, /visible hair color of the main influencer in Image 2/);
+  assert.match(prompt.text, /Keep Image 1's hairstyle, length, parting, texture, volume/);
+  assert.match(prompt.text, /Images 3 through 6/);
+  assert.deepEqual([...operations.keys()], ["openrouter-image", "openrouter-image-identity-v1", "openrouter-image-harmonize-v1"]);
+  assert.ok([...operations.values()].every(params => params.provider === "openrouter"));
+  assert.deepEqual(output.hookKeyframe, input.input_json.hookKeyframe);
+});
+
+test("new Gemini Flash starting frames use OpenRouter with the verified scene and original 1K setting", async (t) => {
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "openrouter-test-only";
+  t.after(() => { if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = previousKey; });
+  allowOpenRouterFixture = true;
+  const input = nanoBananaStage2Job({ background: "source", outfit: "source", hairstyle: "source" });
+  const body = input.input_json, receipt = body.hookKeyframe;
+  body.model = receipt.imageModel = "nano_banana_2";
+  body.provider = "openrouter";
+  delete body.startingFramePipelineVersion;
+  delete body.startingFrameTextCleanup;
+  delete body.startingFrameIdentityPhotos;
+  delete body.startingFrameIdentityHairColor;
+  body.startingFrameHarmonizer = true;
+  receipt.personImageAssetIds.pop();
+  body.referenceImageUrls.pop();
+  receipt.preparationInputKey = JSON.stringify({ ...JSON.parse(receipt.preparationInputKey), imageAssetIds: receipt.personImageAssetIds, imageModel: body.model });
+  receipt.inputKey = hookKeyframeGenerationInputKey(receipt);
+  await runGenerateImageJob(input, context);
+  const request = calls.find(call => call.openRouter).openRouter;
+  assert.equal(count("openRouter"), 1);
+  assert.equal(count("google") + count("paid"), 0);
+  assert.equal(request.model, "google/gemini-3.1-flash-image");
+  assert.deepEqual(request.image_config, { aspect_ratio: "9:16", image_size: "1K" });
+  const [prompt, ...images] = request.messages[0].content;
+  assert.match(prompt.text, /IMAGE INPUT ORDER/);
+  assert.deepEqual(images.map(part => Buffer.from(part.image_url.url.split(",")[1], "base64")),
+    [sceneFixtureBytes, ...[1, 2, 3, 4].map(index => Buffer.from(`person-photo-${index}`))]);
+});
+
+test("ordinary Nano Banana image jobs use OpenRouter at 1K with an optional source image", async (t) => {
+  const previousKey = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "openrouter-test-only";
+  t.after(() => { if (previousKey === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = previousKey; });
+  allowOpenRouterFixture = true;
+  for (const withReference of [false, true]) {
+    const input = job();
+    input.input_json.provider = "openrouter";
+    delete input.input_json.hookKeyframe;
+    delete input.input_json.exploreFormat;
+    delete input.input_json.referenceImageUrls;
+    if (!withReference) delete input.input_json.referenceImageUrl;
+    await runGenerateImageJob(input, context);
+    const request = calls.findLast(call => call.openRouter).openRouter;
+    assert.equal(request.model, "google/gemini-nano-banana-2.1");
+    assert.deepEqual(request.image_config, { aspect_ratio: "9:16", image_size: "1K" });
+    const [prompt, ...images] = request.messages[0].content;
+    assert.equal(prompt.text, input.input_json.prompt);
+    assert.equal(images.length, withReference ? 1 : 0);
+  }
+  assert.equal(count("openRouter"), 2);
+  assert.equal(count("google") + count("paid"), 0);
+});
+
+test("historical direct Nano Banana still honors the explicit full-hairstyle override with two stages", async () => {
+  const input = nanoBananaStage2Job({ background: "source", outfit: "source", hairstyle: "photo" });
+  await runGenerateImageJob(input, context);
+  const [scene, identity] = calls.filter(call => call.google).map(call => call.google);
+  assert.equal(count("google"), 2);
+  assert.match(scene.input.at(-1).text, /HAIRSTYLE: Use Image2's hairstyle, hair color/);
+  assert.doesNotMatch(identity.input.at(-1).text, /Recolor only the existing visible hair/);
+  assert.equal(identity.input[0].data, (await sharp(googleOutput).png().toBuffer()).toString("base64"));
+  assert.ok(calls.some(call => call.reserve?.operationKey === "gemini-image-scene-v1"));
+});
+
+test("the whole-photo identity mode is rejected unless the saved request is a version 2 Gemini starting frame", async () => {
+  const input = job(), body = input.input_json;
+  body.hookKeyframe.version = 5; body.hookKeyframe.imageModel = "gemini_3_pro"; body.hookKeyframe.promptVersion = 9;
+  body.hookKeyframe.preparationInputKey = JSON.stringify({ version: 4, ownerId: body.hookKeyframe.ownerId, draftId: body.hookKeyframe.draftId,
+    referenceId: body.hookKeyframe.referenceId, sourceSha256: body.hookKeyframe.sourceSha256, sourceFrame: body.hookKeyframe.sourceFrame,
+    imageAssetIds: body.hookKeyframe.personImageAssetIds, instructions: body.hookKeyframe.instructions, imageModel: "gemini_3_pro" });
+  body.hookKeyframe.inputKey = hookKeyframeGenerationInputKey(body.hookKeyframe);
+  body.model = "gemini_3_pro"; body.provider = "openrouter"; body.startingFrameIdentityPhotos = "full";
+  await assert.rejects(() => runGenerateImageJob(input, context), error => error.constructor.name === "ProviderRequestNotSubmittedError" && /identity photo mode/.test(error.message));
+  assert.equal(count("paid") + count("proPaid") + count("reserve"), 0);
+  body.startingFramePipelineVersion = 2; body.startingFrameIdentityPhotos = "crops";
+  await assert.rejects(() => runGenerateImageJob(input, context), error => /identity photo mode/.test(error.message));
+  assert.equal(count("paid") + count("proPaid") + count("reserve"), 0);
+});
+
+test("v2 Gemini starting-frame jobs freeze and forward whole-photo and hair-color modes independently", async () => {
+  const makeV2OpenRouterJob = (withFullPhotos, withIdentityHairColor = false) => {
+    const input = job(), body = input.input_json, r = body.hookKeyframe;
+    r.version = 5; r.imageModel = "gemini_3_pro"; r.promptVersion = 9;
+    r.sourceFrame = { index: 0, timeSeconds: 0, width: 720, height: 1280, sha256: sceneFixtureSha };
+    r.preparationInputKey = JSON.stringify({
+      version: 4, ownerId: r.ownerId, draftId: r.draftId, referenceId: r.referenceId,
+      sourceSha256: r.sourceSha256, sourceFrame: r.sourceFrame,
+      imageAssetIds: r.personImageAssetIds, instructions: r.instructions, imageModel: "gemini_3_pro",
+    });
+    r.inputKey = hookKeyframeGenerationInputKey(r);
+    const sceneUrl = `https://media.test/${hookKeyframeSnapshotKey(r)}`;
+    body.referenceImageUrl = sceneUrl;
+    body.referenceImageUrls = [sceneUrl, "https://media.test/main.png", "https://media.test/support.png"];
+    body.model = "gemini_3_pro"; body.provider = "openrouter";
+    body.startingFrameTextCleanup = true; body.startingFramePipelineVersion = 2;
+    if (withFullPhotos) body.startingFrameIdentityPhotos = "full";
+    if (withIdentityHairColor) body.startingFrameIdentityHairColor = true;
+    return input;
+  };
+
+  calls.length = 0;
+  await runGenerateImageJob(makeV2OpenRouterJob(false), context);
+  const legacyCall = calls.find(c => c.openrouterHookKeyframe)?.openrouterHookKeyframe;
+  const legacyFingerprint = calls.find(c => c.reserve)?.reserve.requestFingerprint;
+  assert.ok(legacyCall, "legacy v2 job should call generateOpenRouterGeminiHookKeyframe");
+  assert.equal(legacyCall.identityPhotoMode, undefined);
+  assert.equal(legacyCall.stage2Version, 2);
+
+  calls.length = 0;
+  await runGenerateImageJob(makeV2OpenRouterJob(true), context);
+  const fullCall = calls.find(c => c.openrouterHookKeyframe)?.openrouterHookKeyframe;
+  const fullFingerprint = calls.find(c => c.reserve)?.reserve.requestFingerprint;
+  assert.ok(fullCall, "new v2 whole-photo job should call generateOpenRouterGeminiHookKeyframe");
+  assert.equal(fullCall.identityPhotoMode, "full");
+  assert.equal(fullCall.stage2Version, 2);
+  assert.notEqual(fullFingerprint, legacyFingerprint, "whole-photo mode must produce a distinct durable requestFingerprint");
+  assert.equal(fullCall.identityHairColor, undefined, "Previously admitted whole-photo jobs retain their old prompt");
+
+  calls.length = 0;
+  await runGenerateImageJob(makeV2OpenRouterJob(true, true), context);
+  const hairCall = calls.find(c => c.openrouterHookKeyframe)?.openrouterHookKeyframe;
+  assert.equal(hairCall?.identityPhotoMode, "full");
+  assert.equal(hairCall?.identityHairColor, true);
+  assert.notEqual(calls.find(c => c.reserve)?.reserve.requestFingerprint, fullFingerprint);
+
+  calls.length = 0;
+  await assert.rejects(runGenerateImageJob(makeV2OpenRouterJob(false, true), context), /hair color mode does not match/);
+  assert.equal(calls.some(c => c.reserve || c.openrouterHookKeyframe), false);
 });

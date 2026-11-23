@@ -8,7 +8,7 @@ import {
   ExternalLink,
   Save,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -549,7 +549,7 @@ export function FocusedVideoEditorShell({
 
         {isLoading ? (
           <div className="flex min-h-[420px] flex-1 items-center justify-center rounded-card border border-border bg-card">
-            <BlocksSpinner className="size-6 text-primary" aria-label="Loading video" />
+            <Spinner className="size-6 text-primary" aria-label="Loading video" />
           </div>
         ) : video ? (
           <FocusedVideoEditor
@@ -626,7 +626,7 @@ function EditorTopBar({
           className="inline-flex size-10 shrink-0 items-center justify-center rounded-control border border-border-strong bg-card-muted text-foreground-strong shadow-sm transition-colors hover:border-white/50 hover:bg-selected hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
         >
           {isReturning ? (
-            <BlocksSpinner  aria-hidden="true" />
+            <Spinner  aria-hidden="true" />
           ) : (
             <ArrowLeft aria-hidden="true" />
           )}
@@ -652,7 +652,7 @@ function EditorTopBar({
           className="mr-1 inline-flex h-10 items-center gap-2 text-xs font-semibold text-muted"
         >
           {saveState === "saving" ? (
-            <BlocksSpinner  aria-hidden="true" />
+            <Spinner  aria-hidden="true" />
           ) : saveState === "failed" ? (
             <AlertCircle className="text-error" aria-hidden="true" />
           ) : saveState === "saved" ? (
@@ -689,7 +689,7 @@ function EditorTopBar({
             })}
           >
             {isRendering ? (
-              <BlocksSpinner  aria-hidden="true" />
+              <Spinner  aria-hidden="true" />
             ) : (
               <Save aria-hidden="true" />
             )}

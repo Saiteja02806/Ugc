@@ -7,6 +7,7 @@ import { getTalkingHeadSceneDirections } from "./talking-head-scene-directions.t
 import { createHookKeyframeDraft } from "./hook-keyframe-draft.ts";
 import { getHookKeyframePromptPreview } from "./hook-keyframe-prompt-preview.ts";
 import { buildStartingFrameAnimationPrompt } from "./starting-frame-workflow.ts";
+import { buildTalkingHeadPromptExport, talkingHeadPromptDirections } from "./talking-head-prompt.ts";
 
 // Source-observed distinctions catch adjacent-record mix-ups as well as lost endings.
 const reviewed: Record<string, RegExp[]> = {
@@ -16,7 +17,7 @@ const reviewed: Record<string, RegExp[]> = {
   "talking-kamile-car-what": [/screen-right fingertips release the temple/u, /blurred fingertip can remain at the bottom-right/u],
   "talking-nicki-kitchen-reaction": [/2\.40–2\.73s:/u],
   "talking-kamile-mirror-discovery": [/lips still parted and upper teeth visible/u],
-  "talking-kamile-lowlight-what": [/1\.23–1\.47s:[\s\S]+fingertips release/u],
+  "talking-kamile-lowlight-what": [/1\.45–1\.90s:[\s\S]+fingertips release/u],
   "talking-websites-explainer": [/flatten the fingers across the lower foreground/u, /rounded parted lips/u],
   "talking-car-explainer": [/upper-left lens edge, blurred/u, /half-lowered upper lids near the lens/u],
   "talking-tessam-bible": [/rotates the recording phone toward upright/u, /lower the eyes below the lens/u],
@@ -34,6 +35,73 @@ const reviewed: Record<string, RegExp[]> = {
   "talking-studywithsawyer": [/blurred hand edge briefly appears/u, /centered, intent gaze near the lens/u],
   "talking-mumtipswithginny": [/Curl it toward the thumb/u, /hint of upper teeth and a gentle questioning expression/u],
 };
+
+// Measured from the source audio envelope (see docs/ai-context/clear.md
+// UGC-VID-20261120-SHORT-TALKING-STRETCH): these short lines are delivered slowly
+// enough that the words sit later than the older directions claimed, and the vowel is
+// sustained. The default text must carry both facts, not just the words.
+const measuredDelivery: Record<string, RegExp> = {
+  "talking-discovery-hook-v2": /0\.20–0\.43s: begin the line toward the lens[\s\S]+1\.30–1\.62s:[\s\S]+last word is drawn out/u,
+  "talking-carla-eatsss-hook-v2": /0\.29–1\.25s: begin the two words[\s\S]+1\.25–1\.93s: stretch the second word on one long open vowel/u,
+  "talking-taliameals-hook-v2": /0\.13–0\.20s: the screen-right hand rises[\s\S]+0\.70–0\.90s: lower the hand out of view while the stretched vowel holds/u,
+  "talking-kamile-mirror-discovery": /0\.57–1\.31s: say the first word[\s\S]+1\.55–2\.18s: stretch the second word/u,
+  "talking-kamile-car-what": /0\.61–1\.05s: round the lips into the opening[\s\S]+1\.05–1\.57s: stretch that single word/u,
+  "talking-kamile-lowlight-what": /1\.11–1\.45s: round the lips into the opening[\s\S]+1\.45–1\.90s: stretch that single word/u,
+  "talking-lowlight-instagram-what": /1\.15–1\.55s: Form the single spoken word[\s\S]+stretch into one long open vowel/u,
+  "talking-nicki-kitchen-reaction": /0\.95–2\.00s: Deliver the opening exclamation[\s\S]+2\.08–2\.40s: Stretch the closing question[\s\S]+2\.40–2\.73s: Lift the head[\s\S]+still sounds/u,
+};
+
+test("short default lines carry their measured speech timing and sustained delivery", () => {
+  for (const [id, timing] of Object.entries(measuredDelivery)) {
+    const item = catalog.items.find(row => row.id === id)!;
+    assert.ok(item.durationSeconds <= 4, id);
+    assert.match(item.generationPrompt, timing, id);
+    assert.match(item.generationPrompt, /LINE DELIVERY: /u, id);
+  }
+});
+
+test("the source's own approved words keep the measured stretch in the final prompt", () => {
+  for (const [id] of Object.entries(measuredDelivery)) {
+    const item = catalog.items.find(row => row.id === id)!;
+    const transcript = transcripts.items.find(row => row.referenceId === id)!;
+    const prompt = buildStartingFrameAnimationPrompt({ workflow: "talking_head", directions: item.generationPrompt, durationSeconds: 4, generateAudio: true, spokenScript: transcript.hookText });
+    assert.match(prompt, /LINE DELIVERY: /u, id);
+    assert.match(prompt, /drawn out|stretch(?:ed)? |long open vowel/iu, id);
+    assert.equal(prompt.split(JSON.stringify(transcript.hookText)).length - 1, 1, id);
+    assert.doesNotMatch(prompt, /Speak this line out loud:|SPOKEN SCRIPT:|speaks once, out loud:|once\s+[A-Z]/u, id);
+    assert.doesNotMatch(prompt, / {2}/u, id);
+    assert.ok(prompt.length <= 2_000, `${id}: ${prompt.length}`);
+  }
+});
+
+test("the Script & Remix export keeps the measured stretch through the Create prompt", () => {
+  for (const [id] of Object.entries(measuredDelivery)) {
+    const item = catalog.items.find(row => row.id === id)!;
+    const source = sources.items.find(row => row.id === id)!;
+    const transcript = transcripts.items.find(row => row.referenceId === id)!;
+    const exported = buildTalkingHeadPromptExport({ script: transcript.hookText, sourceReviewed: true, sceneDirections: item.generationPrompt, selectionSha256: source.sourceSha256, hookEndMs: Math.round(item.durationSeconds * 1000) });
+    const directions = talkingHeadPromptDirections(exported);
+    assert.ok(directions, id);
+    const prompt = buildStartingFrameAnimationPrompt({ workflow: "talking_head", directions: directions!, durationSeconds: 4, generateAudio: true, spokenScript: transcript.hookText });
+    assert.match(prompt, /LINE DELIVERY: /u, id);
+    assert.doesNotMatch(prompt, /once\s+[A-Z]/u, id);
+    const replaced = buildStartingFrameAnimationPrompt({ workflow: "talking_head", directions: item.generationPrompt, durationSeconds: 6, generateAudio: true, spokenScript: "Can this work for my business?" });
+    assert.match(replaced, /LINE DELIVERY: /u, id);
+  }
+});
+
+test("a replaced script still keeps the source's measured delivery note", () => {
+  for (const id of Object.keys(measuredDelivery)) {
+    const item = catalog.items.find(row => row.id === id)!;
+    const script = "Can this work for my business?";
+    const prompt = buildStartingFrameAnimationPrompt({ workflow: "talking_head", directions: item.generationPrompt, durationSeconds: 6, generateAudio: true, spokenScript: script });
+    assert.equal(prompt.split(JSON.stringify(script)).length - 1, 1, id);
+    assert.match(prompt, /LINE DELIVERY: /u, id);
+    assert.match(prompt, /drawn out|stretch(?:ed)? |long open vowel/iu, id);
+    assert.doesNotMatch(prompt, /Speak this line out loud:|SPOKEN SCRIPT:|speaks once, out loud:/u, id);
+    assert.match(prompt, /Follow the user's own spoken message|SPOKEN SCRIPT/u, id);
+  }
+});
 
 test("reviewed Talking Head movements and endings reach the selected-source preview and final speech compiler", () => {
   for (const [id, details] of Object.entries(reviewed)) {

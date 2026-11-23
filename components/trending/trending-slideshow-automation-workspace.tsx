@@ -25,10 +25,15 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 
 import { MediaLibraryPanel } from "@/components/media/media-library-dialog";
+import {
+  TRENDING_ACTION_BUTTON_CLASS,
+  TRENDING_BUTTON_SURFACE_CLASS,
+  TRENDING_HEADER_COMPACT_PILL_BUTTON_CLASS,
+} from "@/components/trending/trending-button-styles";
 import { WorkflowTimePicker } from "@/components/scheduling/workflow-time-picker";
 import {
   CarouselManualText,
@@ -81,9 +86,10 @@ import type { SlideshowAutomationCollectionSummary } from "@/lib/trending/slides
 type SetupStep = "content" | "appearance" | "posting" | "review";
 type WorkspaceMode = "setup" | "overview";
 
-// Scope the requested pill corners to this workspace, including its dialogs.
+// Scope Trending soft-14px corners to this workspace and its dialogs while
+// letting explicit full-pill header controls (`rounded-full`) override it.
 function Button({ className, ...props }: ComponentProps<typeof BaseButton>) {
-  return <BaseButton {...props} className={cn(className, "rounded-[10px]")} />;
+  return <BaseButton {...props} className={cn(TRENDING_ACTION_BUTTON_CLASS, className)} />;
 }
 
 const SETUP_STEPS: ReadonlyArray<{ id: SetupStep; label: string; number: number }> = [
@@ -234,6 +240,11 @@ export function TrendingSlideshowAutomationWorkspace({
   const [customizingStyle, setCustomizingStyle] = useState(false);
   const [newStyleName, setNewStyleName] = useState("");
   const [savingStylePreset, setSavingStylePreset] = useState(false);
+  // Appearance is the only setting group almost every account keeps at the
+  // default, so it opens on request instead of leading the setup with two
+  // dense control blocks. Nothing is removed: the same controls render when
+  // this is expanded.
+  const [appearanceExpanded, setAppearanceExpanded] = useState(false);
   const [collectionPickerOpen, setCollectionPickerOpen] = useState(false);
   const [mediaLibraryOpen, setMediaLibraryOpen] = useState(false);
   const [mediaLibraryBusy, setMediaLibraryBusy] = useState(false);
@@ -768,18 +779,19 @@ export function TrendingSlideshowAutomationWorkspace({
       role="dialog"
       aria-modal="true"
       aria-label="Trending Slideshow Automation"
-      className="fixed inset-0 z-[49] flex flex-col bg-background text-foreground"
+      className={`fixed inset-0 z-[49] flex flex-col bg-background text-foreground ${TRENDING_BUTTON_SURFACE_CLASS}`}
     >
       {/* Top workspace header */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-card px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <Button
+            data-trending-button="header-pill"
             type="button"
             variant="ghost"
             size="sm"
             onClick={onClose}
             aria-label="Back to Trending"
-            className="gap-1.5"
+            className={`gap-1.5 ${TRENDING_HEADER_COMPACT_PILL_BUTTON_CLASS}`}
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
             <span>Back to Trending</span>
@@ -846,9 +858,11 @@ export function TrendingSlideshowAutomationWorkspace({
 
           {automation && automation.status !== "draft" ? (
             <Button
+              data-trending-button="header-pill"
               type="button"
               variant="outline"
               size="sm"
+              className={TRENDING_HEADER_COMPACT_PILL_BUTTON_CLASS}
               onClick={() =>
                 setWorkspaceMode((prev) =>
                   prev === "overview" ? "setup" : "overview",
@@ -862,9 +876,11 @@ export function TrendingSlideshowAutomationWorkspace({
           ) : null}
 
           <Button
+            data-trending-button="header-pill"
             type="button"
             variant="ghost"
             size="icon-sm"
+            className="rounded-full"
             aria-label="Close Slideshow Automation"
             onClick={onClose}
           >
@@ -915,7 +931,7 @@ export function TrendingSlideshowAutomationWorkspace({
               role="status"
               className="flex min-h-[360px] flex-col items-center justify-center gap-3 rounded-2xl border border-border/70 bg-card p-8 text-sm text-muted"
             >
-              <BlocksSpinner
+              <Spinner
                 className="size-6 text-primary"
                 aria-hidden="true"
               />
@@ -1518,6 +1534,47 @@ export function TrendingSlideshowAutomationWorkspace({
                       </p>
                     </div>
 
+                    {/* Appearance is optional in practice: the current look is
+                        stated first, and the two control groups open on
+                        request. Validation and the stored draft are unchanged. */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card-muted/40 p-4">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold">Using the current look</p>
+                        <p className="mt-0.5 text-xs text-muted">
+                          Backgrounds:{" "}
+                          {config.backgrounds.mode === "collection_only"
+                            ? `${config.backgrounds.collectionName || "no collection selected"} (your images)`
+                            : "default (generated)"}{" "}
+                          · Style:{" "}
+                          {config.visualStyle.mode === "saved"
+                            ? config.visualStyle.styleName
+                            : "default"}
+                          {config.backgrounds.mode === "collection_only" &&
+                          effectivePreviewAssets.length === 0
+                            ? " · no collection images yet"
+                            : null}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-expanded={appearanceExpanded}
+                        onClick={() =>
+                          setAppearanceExpanded((current) => !current)
+                        }
+                      >
+                        {appearanceExpanded
+                          ? "Hide appearance settings"
+                          : config.backgrounds.mode === "collection_only" &&
+                            effectivePreviewAssets.length === 0
+                          ? "Add background images"
+                          : "Customise appearance"}
+                      </Button>
+                    </div>
+
+                    {appearanceExpanded ? (
+                      <>
                     {/* Background Sourcing */}
                     <div className="space-y-3">
                       <h4 className="text-sm font-semibold">
@@ -2054,6 +2111,9 @@ export function TrendingSlideshowAutomationWorkspace({
                         </div>
                       ) : null}
                     </div>
+
+                    </>
+                    ) : null}
 
                     <div className="flex items-center justify-between pt-2">
                       <Button
@@ -2672,7 +2732,7 @@ export function TrendingSlideshowAutomationWorkspace({
             if (!nextOpen) setCollectionPickerOpen(false);
           }}
         >
-          <DialogContent className="max-w-lg">
+          <DialogContent className={`max-w-lg ${TRENDING_BUTTON_SURFACE_CLASS}`}>
             <DialogHeader>
               <DialogTitle>Choose an image collection</DialogTitle>
               <DialogDescription>
@@ -2760,7 +2820,7 @@ export function TrendingSlideshowAutomationWorkspace({
             }
           }}
         >
-          <DialogContent showCloseButton={!mediaLibraryBusy} className="max-h-[90dvh] max-w-4xl overflow-y-auto sm:max-w-4xl">
+          <DialogContent showCloseButton={!mediaLibraryBusy} className={`max-h-[90dvh] max-w-4xl overflow-y-auto sm:max-w-4xl ${TRENDING_BUTTON_SURFACE_CLASS}`}>
             <DialogHeader>
               <DialogTitle>Media library</DialogTitle>
               <DialogDescription>
@@ -2780,7 +2840,7 @@ export function TrendingSlideshowAutomationWorkspace({
             if (!nextOpen && !pausing) setPauseDialogOpen(false);
           }}
         >
-          <DialogContent className="max-w-md">
+          <DialogContent className={`max-w-md ${TRENDING_BUTTON_SURFACE_CLASS}`}>
             <DialogHeader>
               <DialogTitle>Pause slideshow automation?</DialogTitle>
               <DialogDescription>

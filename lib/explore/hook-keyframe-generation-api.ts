@@ -153,16 +153,18 @@ async function submitPreparation(user: VerifiedFirebaseUser, input: Awaited<Retu
     const referenceImageUrls = [snapshot.url, ...photos.map(photo => photo.url)];
     if ((!privateCreator && !isTrustedMediaReferenceUrl(snapshot.url)) || !isHookKeyframeImageInput({ receipt, ownerId, model, aspectRatio, prompt,
       referenceImageUrl: snapshot.url, referenceImageUrls })) throw new HookKeyframeGenerationError("The original scene snapshot could not be verified. No generation was submitted.", 503);
-    if (model === "seedream_5_pro" && `${prompt}\n\nIMAGE INPUT ORDER:\n${hookKeyframeProviderImageLabels(input.personImageAssetIds.length, promptResult.version, referenceOptions).join("\n")}`.length > 4_000) throw new HookKeyframeGenerationError("Shorten the image instructions for Seedream to fit its 4,000-character prompt limit including image roles.", 400);
+    if ((model === "seedream_5_pro" || model === "seedream_5_5") && `${prompt}\n\nIMAGE INPUT ORDER:\n${hookKeyframeProviderImageLabels(input.personImageAssetIds.length, promptResult.version, referenceOptions).join("\n")}`.length > 4_000) throw new HookKeyframeGenerationError("Shorten the image instructions for Seedream to fit its 4,000-character prompt limit including image roles.", 400);
     const creditCost = hookImageCreditCost(model);
     const eligibleKeyframeFormat = frame.workflow === "talking_head" ? null : frame.workflow === "wall_text" ? ("wall_text" as const) : ("hook" as const);
     await reserveBillingCredits({ amount: creditCost, ...(eligibleKeyframeFormat ? { freeVideoPassContext: { format: eligibleKeyframeFormat, generationKey: key, kind: "starting_frame" as const } } : {}), idempotencyKey: key, jobType: "generate_image", userId: ownerId });
     // Use the existing image reservation/job primitives. An uncertain dispatch is
     // retained for recovery, never refunded or retried as a new paid generation.
     const job = await createAndDispatchBackgroundJob({ jobType: "generate_image", userId: ownerId, projectId: "hook-starting-frame", idempotencyKey: key, maxAttempts: 3,
-      input: { generationId: crypto.randomUUID(), model, ...(local ? { localStartingFrameMode: local.mode } : {}), ...(model === "seedream_5_pro" || model === "gemini_3_pro" ? { provider: "openrouter" } : {}), aspectRatio, prompt, referenceImageUrl: snapshot.url,
-        referenceImageUrls, hookKeyframe: receipt, ...(model === "gemini_3_pro" ? { startingFrameTextCleanup: true, startingFramePipelineVersion: 2 } : { startingFrameHarmonizer: true }),
-        ...(model === "gemini_3_pro" && input.customImagePrompt !== undefined ? { startingFrameOutfitPrompt: input.customImagePrompt } : {}),
+      input: { generationId: crypto.randomUUID(), model, ...(local ? { localStartingFrameMode: local.mode } : {}), ...(["seedream_5_pro", "seedream_5_5", "gemini_3_pro", "nano_banana_2_1", "nano_banana_2"].includes(model) ? { provider: "openrouter" } : {}), aspectRatio, prompt, referenceImageUrl: snapshot.url,
+        referenceImageUrls, hookKeyframe: receipt, ...(model === "gemini_3_pro" || model === "nano_banana_2_1" ? {
+          startingFrameTextCleanup: true, startingFramePipelineVersion: 2, startingFrameIdentityPhotos: "full", startingFrameIdentityHairColor: true,
+          ...(input.customImagePrompt !== undefined ? { startingFrameOutfitPrompt: input.customImagePrompt } : {}),
+        } : { startingFrameHarmonizer: true }),
         exploreFormat: frame.workflow === "wall_text" ? "wall_text" : "hook", creditCost, batchSize: 1, batchIndex: 1 },
     }, { dispatchLocal: local?.dispatch, beforeDispatch: async stored => {
       const existing = hookKeyframeReceiptFromJob(stored, ownerId);

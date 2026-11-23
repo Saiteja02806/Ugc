@@ -293,9 +293,13 @@ test("a verified preparation failure with no targets can be explicitly confirmed
 test("platform failures retain their schedule until an explicit new intent", async () => {
   const saved = savedEntry(true), failed = reply(saved.input, "failed"); failed.schedule.targets = [{ id: id(80), status: "scheduled" }];
   const h = fixture({ saved, serverReply: failed }); h.render(); await settle(); h.render();
+  assert.equal(h.calls.filter(call => call.method === "POST").length, 0);
   assert.equal(h.button("Schedule post").props.disabled, false);
+  const storageKey = "ugc-explore:background-schedule:v1:owner-a:hook";
+  assert.equal(JSON.parse(h.values.get(storageKey)).input.requestKey, saved.input.requestKey);
   h.button("Schedule post").props.onClick(); await settle(); h.render();
-  assert.equal(h.calls.filter(call => call.method === "POST").length, 0); h.unmount();
+  assert.equal(JSON.parse(h.values.get(`${storageKey}:confirmed:${saved.input.requestKey}`)).input.requestKey, saved.input.requestKey);
+  assert.equal(h.calls.filter(call => call.method === "POST").length, 1); h.unmount();
 });
 
 test("background Hook, Wall and Phone scheduling permits another post an hour later", async () => {
@@ -308,15 +312,14 @@ test("background Hook, Wall and Phone scheduling permits another post an hour la
     h.props.composition = { ...h.props.composition, signature: format, draft: { ...finishDraft, kind: format === "phone" ? "phone" : "hook" }, resolve: async () => ({ ...finishDraft, kind: format === "phone" ? "phone" : "hook" }) };
     await h.form(); h.button("Schedule post").props.onClick(); await settle(); h.render();
     const storageKey = "ugc-explore:background-schedule:v1:owner-a:hook", previous = JSON.parse(h.values.get(storageKey));
-    const repeat = h.button("Schedule post"); assert.equal(repeat.props.disabled, false);
-    repeat.props.onClick(); repeat.props.onClick(); await settle(); h.render();
-    assert.equal(h.calls.filter(c => c.method === "POST").length, 1);
-    assert.equal(h.values.has(storageKey), false);
-    assert.equal(JSON.parse(h.values.get(`${storageKey}:confirmed:${previous.input.requestKey}`)).input.requestKey, previous.input.requestKey);
+    assert.equal(h.button("Schedule post").props.disabled, false);
     h.props.draft = { ...h.props.draft, time: "17:30" }; h.render();
-    h.button("Schedule post").props.onClick(); await settle(); h.render();
+    const repeat = h.button("Schedule post");
+    repeat.props.onClick(); repeat.props.onClick(); await settle(); h.render();
+    assert.equal(JSON.parse(h.values.get(`${storageKey}:confirmed:${previous.input.requestKey}`)).input.requestKey, previous.input.requestKey);
     const posts = h.calls.filter(c => c.method === "POST").map(c => JSON.parse(c.body));
-    assert.equal(posts.length, 2); assert.deepEqual(posts[1].draft, posts[0].draft);
+    assert.equal(posts.length, 2, "One repeat click archives the prior post and immediately submits the new post; double-click in flight is ignored");
+    assert.deepEqual(posts[1].draft, posts[0].draft);
     assert.notEqual(posts[1].requestKey, posts[0].requestKey);
     assert.equal(Date.parse(posts[1].schedule.scheduledFor) - Date.parse(posts[0].schedule.scheduledFor), 3600000);
     assert.equal(h.cache.data().schedules.length, 2); h.unmount();
@@ -331,7 +334,6 @@ test("a delayed preparation poll cannot restore an archived intent or overwrite 
   } });
   await h.form(); reading = true;
   const polling = h.tick(); await settle(); assert.ok(complete);
-  h.button("Schedule post").props.onClick(); await settle(); h.render();
   reading = false; h.props.draft = { ...h.props.draft, time: "17:30" }; h.render();
   h.button("Schedule post").props.onClick(); await settle(); h.render();
   const key = "ugc-explore:background-schedule:v1:owner-a:hook", replacement = h.values.get(key);
@@ -461,4 +463,26 @@ test("selected Instagram without account blocks TikTok scheduling with a named e
 test("saved-edit load failure exposes a read-only retry on Schedule without submitting",async()=>{
  let retries=0;const h=fixture({props:{composition:{signature:"load-error",sourceId:id(1),title:"Video",draft:null,error:"Loading your saved edits took too long.",retryLoad:()=>retries++,resolve:async()=>assert.fail("No render")}}});await h.form();
  h.button("Retry loading saved edits").props.onClick();assert.equal(retries,1);assert.equal(h.calls.filter(c=>c.method==="POST").length,0);h.unmount();
+});
+
+test("pending schedule waits for draftReady before caption defaults and keeps Saved captions usable after scheduling", async () => {
+ const waiting = fixture({ props: { draftReady: false } });
+ const waitingForm = await waiting.form();
+ assert.equal(waitingForm.props.captionEnabled, false);
+ assert.equal(waitingForm.props.captionDefaultEnabled, false);
+ waiting.props.draftReady = true; waiting.render();
+ const readyForm = waiting.nodes().find(node => node.type === "WorkflowSchedulingPanel");
+ assert.equal(readyForm.props.captionEnabled, true);
+ assert.equal(readyForm.props.captionDefaultEnabled, true);
+ waiting.button("Schedule post").props.onClick(); await settle(); waiting.render();
+ const afterConfirm = waiting.nodes().find(node => node.type === "WorkflowSchedulingPanel");
+ assert.equal(afterConfirm.props.captionEnabled, true, "Save caption and Saved captions stay usable after scheduling");
+ assert.equal(afterConfirm.props.captionDefaultEnabled, false, "Default caption never auto-fills over a scheduled post");
+ waiting.unmount();
+
+ const restored = fixture({ saved: savedEntry(true), serverReply: reply() });
+ const restoredForm = await restored.form();
+ assert.equal(restoredForm.props.captionEnabled, true, "Restored confirmed schedule still allows Save caption / Saved captions");
+ assert.equal(restoredForm.props.captionDefaultEnabled, false, "Restored confirmed schedule suppresses default auto-fill");
+ restored.unmount();
 });

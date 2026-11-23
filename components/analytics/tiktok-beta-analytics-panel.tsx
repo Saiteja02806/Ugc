@@ -500,7 +500,8 @@ function TrendSummary({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TikTokContentDayPickerDialog({
+/** Exported for the development-only analytics day-dialog preview (`/e2e/analytics-day-dialog-preview`). */
+export function TikTokContentDayPickerDialog({
   date,
   items,
   metric,
@@ -515,7 +516,7 @@ function TikTokContentDayPickerDialog({
 }) {
   return (
     <Dialog open={Boolean(date && items.length > 1)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[min(80dvh,640px)] gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DialogContent className="flex max-h-[min(80dvh,640px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="border-b border-border px-5 py-5 pr-14 sm:px-6">
           <DialogTitle className="text-lg font-bold leading-6 tracking-[-0.02em] text-foreground-strong">
             Videos from {formatDateOnly(date ?? "")}
@@ -525,7 +526,7 @@ function TikTokContentDayPickerDialog({
             Select one to view its available metrics.
           </DialogDescription>
         </DialogHeader>
-        <ul className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
+        <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
           {items.map((item) => (
             <li key={`${item.kind}:${item.id}`}>
               <button

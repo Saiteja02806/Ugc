@@ -3,6 +3,8 @@
 import { ArrowDown, Check, Heart, Pencil, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { TRENDING_HEADER_PILL_BUTTON_CLASS } from "./trending-button-styles";
 import reviewLayout from "./trending-review-layout.module.css";
 
 const LAPTOP_AND_DESKTOP_DECISION_BUTTON_CLASS =
@@ -47,6 +49,7 @@ export function CreativeDecisionActions({
     >
       <div className="flex flex-col items-center gap-1.5">
         <Button
+          data-trending-button="decision-circle"
           type="button"
           variant="creative-reject"
           size="creative-icon"
@@ -62,8 +65,11 @@ export function CreativeDecisionActions({
             aria-hidden="true"
           />
         </Button>
-        <span className="hidden items-center gap-1 text-[11px] font-medium text-muted sm:inline-flex">
-          <kbd className="rounded border border-border/80 bg-card-muted px-1.5 py-0.5 text-[10px] font-mono font-semibold text-foreground/75">
+        {/* The caption names the outcome at every width: on a phone the
+            actions are otherwise two unlabelled icons and a heart reads as a
+            "like", not a scheduling step. The key hint stays desktop-only. */}
+        <span className="flex items-center gap-1 text-[11px] font-medium text-muted">
+          <kbd className="hidden rounded border border-border/80 bg-card-muted px-1.5 py-0.5 text-[10px] font-mono font-semibold text-foreground/75 sm:inline-block">
             {interaction === "post" ? "↓" : "←"}
           </kbd>
           {rejectCaption}
@@ -72,6 +78,7 @@ export function CreativeDecisionActions({
 
       <div className="flex flex-col items-center gap-1.5">
         <Button
+          data-trending-button="decision-circle"
           type="button"
           variant="creative-accept"
           size="creative-icon"
@@ -87,9 +94,9 @@ export function CreativeDecisionActions({
             aria-hidden="true"
           />
         </Button>
-        <span className="hidden items-center gap-1 text-[11px] font-medium text-muted sm:inline-flex">
+        <span className="flex items-center gap-1 text-[11px] font-medium text-muted">
           {acceptCaption}
-          <kbd className="rounded border border-border/80 bg-card-muted px-1.5 py-0.5 text-[10px] font-mono font-semibold text-foreground/75">
+          <kbd className="hidden rounded border border-border/80 bg-card-muted px-1.5 py-0.5 text-[10px] font-mono font-semibold text-foreground/75 sm:inline-block">
             {interaction === "post" ? "↵" : "→"}
           </kbd>
         </span>
@@ -109,12 +116,16 @@ export function CreativeEditAction({
     <Button
       data-deck-control
       data-trending-edit-control
+      data-trending-button="header-pill"
       type="button"
       variant="creative-edit"
       size="creative-edit"
       aria-label="Edit this creative (Press E)"
       title="Edit (E)"
-      className="group transition-all duration-200 hover:border-white/50 hover:bg-card hover:text-foreground active:scale-[0.98]"
+      className={cn(
+        TRENDING_HEADER_PILL_BUTTON_CLASS,
+        "group transition-all duration-200 hover:border-white/50 hover:bg-card hover:text-foreground active:scale-[0.98]",
+      )}
       disabled={disabled}
       onClick={onEdit}
     >
@@ -124,7 +135,7 @@ export function CreativeEditAction({
         aria-hidden="true"
       />
       <span>Edit</span>
-      <kbd className="hidden ml-1 rounded border border-border/80 bg-card-muted px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted transition-colors group-hover:border-white/30 group-hover:text-primary sm:inline-block">
+      <kbd className="hidden ml-1 rounded-full border border-border/80 bg-card-muted px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted transition-colors group-hover:border-white/30 group-hover:text-primary sm:inline-block">
         E
       </kbd>
     </Button>

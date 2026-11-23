@@ -9,8 +9,8 @@ const exports={};const jsx=(type,props)=>({type,props});
 const imports={
   'react/jsx-runtime':{jsx,jsxs:jsx},
   'next/image':{default:'Image'},
-  'lucide-react':{Bookmark:'Bookmark'},
-  '@/components/ui/blocks-spinner':{BlocksSpinner:'BlocksSpinner'},
+  'lucide-react':{Bookmark:'Bookmark',LayoutGrid:'LayoutGrid'},
+  '@/components/ui/spinner':{Spinner:'Spinner'},
   '@/lib/characters/studio-showcase':{STUDIO_HERO_FAN_CARDS,STUDIO_SHOWCASE_ITEMS},
   './image-download-button':{ImageDownloadButton:'Download'},
   './influencer-studio.module.css':{default:new Proxy({},{get:(_,key)=>key})},
@@ -47,4 +47,15 @@ test('empty studio stage renders the 5-card hero fan deck and headline, hides ta
  const {nodes:resultNodes}=render({activeJobs:[job],isGenerating:false});
  assert(resultNodes.some(n=>n.props?.className==='resultsGrid'));
  assert(!resultNodes.some(n=>n.props?.className==='heroStudioStage'));
+});
+test('optional Character sheet action appears after Save and Download without changing their order',()=>{
+ const handedOff=[];
+ const {nodes}=render({onCreateCharacterSheet:item=>handedOff.push(item.id)});
+ const actions=nodes.find(n=>n.props.className==='candidateActions').props.children;
+ assert.equal(actions[0].type,'button');
+ assert.equal(actions[1].type,'Download');
+ assert.equal(actions[2].type,'button');
+ assert.equal(actions[2].props['data-make-character-sheet'],true);
+ actions[2].props.onClick();
+ assert.deepEqual(handedOff,['job-owned']);
 });

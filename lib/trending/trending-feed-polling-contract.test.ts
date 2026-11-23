@@ -94,3 +94,28 @@ test("shows a neutral paused state and stops the generation spinner when an exis
   assert.doesNotMatch(workspace, /View plans/);
   assert.doesNotMatch(workspace, /TrendingUpgradeRequiredEmptyState/);
 });
+
+test("a held automatic-generation account sees the paused state instead of an endless spinner", () => {
+  const server = readFileSync(
+    new URL("./unified-daily-feed.ts", import.meta.url),
+    "utf8",
+  );
+  // Both the not-yet-prepared and the existing-pack feed responses expose it.
+  assert.equal(
+    (server.match(/generationPaused: isAutomaticCarouselGenerationPaused\(/g) ?? []).length,
+    2,
+  );
+  assert.match(workspace, /generationPaused\?: boolean/);
+  assert.match(workspace, /setTrendingGenerationPaused\(Boolean\(data\.generationPaused\)\)/);
+  assert.match(
+    workspace,
+    /items\.length === 0 && generationPaused[\s\S]*TrendingPausedEmptyState/,
+  );
+  assert.match(
+    workspace,
+    /shouldPollTrendingFeed\(\{\s*generationPaused: Boolean\(data\.generationPaused\)/,
+  );
+  // Accounts that already hold ready content keep seeing it while generation
+  // is held: the paused branch only applies to an empty pack.
+  assert.match(workspace, /retainingReviewShell[\s\S]*items\.length === 0 && generationPaused/);
+});

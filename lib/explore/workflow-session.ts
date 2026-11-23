@@ -16,6 +16,9 @@ export type WorkflowSession = {
   pendingSource: boolean; pendingDemo: boolean; pendingDemoAudio: boolean;
   instructions: string; generationSettings: WorkflowGenerationSettings; localReferences: boolean;
   talkingReferenceId?: string | null; referenceInstructions?: string;
+  talkingHeadAutoReferenceId?: string | null;
+  talkingHeadAutoSound?: boolean;
+  talkingHeadDeliveryStyle?: string;
   talkingHeadScriptMode?: boolean;
   talkingHeadScriptReviewed?: boolean;
   talkingHeadScriptSource?: string;
@@ -27,7 +30,7 @@ export type WorkflowSessionAssets = { source: MediaAsset | null; demo: MediaAsse
 export type WorkflowSessionProblems = Partial<Record<WorkflowSessionMediaRole, string>>;
 export const WORKFLOW_SESSION_STORAGE_VERSION = 1;
 const MAX_SESSION_BYTES = 512 * 1024;
-const keys = ["version", "ownerId", "kind", "section", "sourceMode", "sourceAssetId", "generatedAssetId", "generatedSelectionCleared", "demoAssetId", "demoAudioAssetId", "demoAudioPlayback", "demoFraming", "pendingSource", "pendingDemo", "pendingDemoAudio", "instructions", "generationSettings", "localReferences", "options", "scheduleDraft", "talkingReferenceId", "referenceInstructions", "talkingHeadScriptMode", "talkingHeadScriptReviewed", "talkingHeadScriptSource", "talkingHeadRemixDirections"];
+const keys = ["version", "ownerId", "kind", "section", "sourceMode", "sourceAssetId", "generatedAssetId", "generatedSelectionCleared", "demoAssetId", "demoAudioAssetId", "demoAudioPlayback", "demoFraming", "pendingSource", "pendingDemo", "pendingDemoAudio", "instructions", "generationSettings", "localReferences", "options", "scheduleDraft", "talkingReferenceId", "talkingHeadAutoReferenceId", "talkingHeadAutoSound", "talkingHeadDeliveryStyle", "referenceInstructions", "talkingHeadScriptMode", "talkingHeadScriptReviewed", "talkingHeadScriptSource", "talkingHeadRemixDirections"];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const fields = (value: Record<string, unknown>, allowed: string[]) => Object.keys(value).every(key => allowed.includes(key));
 const invalid = () => new Error("This saved workflow could not be verified. Retry recovery or reset the saved workflow; its generation and scheduling requests are kept separately.");
@@ -59,6 +62,9 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
       value.options.backgroundScope !== undefined && value.options.backgroundScope !== "whole" && value.options.backgroundScope !== "demo") throw invalid();
   const scheduleDraft = readFormatScheduleDraft(JSON.stringify({ version: 1, key: "workflow-session", draft: value.scheduleDraft }), "workflow-session");
   if (value.talkingReferenceId !== undefined && value.talkingReferenceId !== null && (typeof value.talkingReferenceId !== "string" || !/^talking-[a-z0-9-]{1,80}$/.test(value.talkingReferenceId))) throw invalid();
+  if (value.talkingHeadAutoReferenceId !== undefined && value.talkingHeadAutoReferenceId !== null && (typeof value.talkingHeadAutoReferenceId !== "string" || !/^talking-[a-z0-9-]{1,80}$/.test(value.talkingHeadAutoReferenceId))) throw invalid();
+  if (value.talkingHeadAutoSound !== undefined && typeof value.talkingHeadAutoSound !== "boolean") throw invalid();
+  if (value.talkingHeadDeliveryStyle !== undefined && (typeof value.talkingHeadDeliveryStyle !== "string" || value.talkingHeadDeliveryStyle.length > 240 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadDeliveryStyle))) throw invalid();
   if (value.referenceInstructions !== undefined && (typeof value.referenceInstructions !== "string" || value.referenceInstructions.length > 8000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.referenceInstructions))) throw invalid();
   if (!scheduleDraft) throw invalid();
   if (value.talkingHeadScriptMode !== undefined && typeof value.talkingHeadScriptMode !== "boolean") throw invalid();
@@ -95,6 +101,9 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
     pendingSource: value.pendingSource as boolean, pendingDemo: value.pendingDemo as boolean, pendingDemoAudio: value.pendingDemoAudio as boolean,
     instructions: value.instructions, generationSettings, localReferences: value.localReferences as boolean, options, scheduleDraft,
     ...(value.talkingReferenceId !== undefined ? { talkingReferenceId: value.talkingReferenceId as string | null } : {}),
+    ...(value.talkingHeadAutoReferenceId !== undefined ? { talkingHeadAutoReferenceId: value.talkingHeadAutoReferenceId as string | null } : {}),
+    ...(value.talkingHeadAutoSound !== undefined ? { talkingHeadAutoSound: value.talkingHeadAutoSound as boolean } : {}),
+    ...(value.talkingHeadDeliveryStyle !== undefined ? { talkingHeadDeliveryStyle: value.talkingHeadDeliveryStyle as string } : {}),
     ...(value.referenceInstructions !== undefined ? { referenceInstructions: value.referenceInstructions as string } : {}),
     ...(value.talkingHeadScriptMode !== undefined ? { talkingHeadScriptMode: value.talkingHeadScriptMode as boolean } : {}),
     ...(value.talkingHeadScriptReviewed !== undefined ? { talkingHeadScriptReviewed: value.talkingHeadScriptReviewed as boolean } : {}),

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildOpenRouterSeedreamImageRequest, generateOpenRouterSeedreamImage, OPENROUTER_SEEDREAM_IMAGE_MODEL } from "./openrouter-seedream-image.js";
+import {
+  buildOpenRouterSeedreamImageRequest,
+  generateOpenRouterSeedreamImage,
+  OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL,
+  OPENROUTER_SEEDREAM_IMAGE_MODEL,
+} from "./openrouter-seedream-image.js";
 import { ProviderRequestNotSubmittedError } from "./generation-provider.js";
 
 const apiKey = "private-image-test-key";
@@ -90,6 +95,31 @@ test("timeouts, upstream errors and malformed paid responses never repeat an ima
     } }), (error: unknown) => error instanceof Error && !error.message.includes(apiKey));
     assert.equal(posts, 1);
   }
+});
+
+test("Seedream 5.5 uses bytedance-seed/seedream-5-5 and supports 2K resolution for character sheets", async () => {
+  const request = buildOpenRouterSeedreamImageRequest({
+    ...input,
+    aspectRatio: "16:9",
+    model: OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL,
+    resolution: "2K",
+    referenceImageUrls: ["https://media.example.test/anchor.png"],
+  });
+  assert.equal(request.model, "bytedance-seed/seedream-5-5");
+  assert.equal(request.resolution, "2K");
+  assert.equal(request.aspect_ratio, "16:9");
+  assert.deepEqual(request.input_references, [{ type: "image_url", image_url: { url: "https://media.example.test/anchor.png" } }]);
+
+  const result = await generateOpenRouterSeedreamImage(
+    { ...input, aspectRatio: "16:9", model: OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL, resolution: "2K" },
+    {
+      apiKey,
+      fetchImpl: async (url) =>
+        String(url).endsWith("/key") ? json({ data: { limit_remaining: 1 } }) : success(),
+    },
+  );
+  assert.equal(result.model, "bytedance-seed/seedream-5-5");
+  assert.deepEqual(result.buffer, image);
 });
 
 test("missing MIME and usage are optional; valid JPEG and WebP also pass to output normalization", async () => {

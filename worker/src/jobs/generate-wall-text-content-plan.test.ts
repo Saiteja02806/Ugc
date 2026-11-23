@@ -174,3 +174,58 @@ test("records private planner evidence before retrying a transient model error",
     userId: "user",
   }]);
 });
+
+test("retries a transient statement timeout during brief-chunk persistence instead of marking it wall_text_persistence_rejected", async () => {
+  const f = fixture();
+  const diagnostics: unknown[] = [];
+  f.context.store.recordWallTextFailureDiagnostic = async (value: unknown) => {
+    diagnostics.push(value);
+  };
+  const originalPersist = f.context.store.persistWallTextContentPlanBriefChunk;
+  let persistCalls = 0;
+  f.context.store.persistWallTextContentPlanBriefChunk = async (chunk) => {
+    if (++persistCalls === 2) {
+      throw Object.assign(
+        new Error(
+          "Could not persist Wall-of-Text creative-brief chunk: canceling statement due to statement timeout",
+        ),
+        { code: "57014" },
+      );
+    }
+    return originalPersist(chunk);
+  };
+
+  await assert.rejects(
+    runGenerateWallTextContentPlanJob(f.job, f.context, {
+      generateChunk: async () => generated(),
+    }),
+    RetryableJobError,
+  );
+  assert.equal(f.items.length, 10);
+  assert.equal(f.plan.status, "generating");
+  assert.deepEqual(diagnostics, [{
+    backgroundJobId: "job",
+    contentPlanId: "plan",
+    details: {
+      candidateRejections: [],
+      errorName: "Error",
+      finishReason: null,
+      providerErrorCode: "57014",
+      providerErrorType: null,
+      providerRequestId: null,
+      providerStatus: null,
+    },
+    errorCode: "wall_text_provider_transient",
+    errorMessage:
+      "Could not persist Wall-of-Text creative-brief chunk: canceling statement due to statement timeout",
+    retryable: true,
+    stage: "persistence",
+    userId: "user",
+  }]);
+
+  await runGenerateWallTextContentPlanJob(f.job, f.context, {
+    generateChunk: async () => generated(),
+  });
+  assert.equal(f.items.length, 20);
+  assert.equal(f.plan.status, "active");
+});

@@ -1800,7 +1800,7 @@
       "review": "cross_checked_draft",
       "corrections": [],
       "selectionSha256": "dda2425ba6d79c7d5a2494c1b35eacc046806511e142a1af57a4acdadbf41595",
-      "reviewNotes": "Both local base.en and small.en acoustic transcriptions identify one What. Whisper segment ends exceed the short clip and are not accepted as word alignment. Visible word delivery is approximately0.90–1.35s. The final phone swing removes the face from view; retained exactly, with no unapproved trim. The Instagram-update caption is not spoken.",
+      "reviewNotes": "Both local base.en and small.en acoustic transcriptions identify one What. Whisper segment ends exceed the short clip and are not accepted as word alignment. Visible word delivery is approximately0.90–1.35s. The final phone swing removes the face from view; retained exactly, with no unapproved trim. The Instagram-update caption is not spoken. A later 10 ms RMS envelope measurement of the source audio places the spoken word at 1.15–1.77s.",
       "wordTimingWarnings": 1,
       "hookWordCount": 1,
       "segments": [

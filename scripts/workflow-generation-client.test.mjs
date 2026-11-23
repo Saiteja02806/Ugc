@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
+import { estimateTalkingHeadSpeechSeconds } from "../lib/explore/talking-head-script-remix.ts";
 import { startingFrameFaceReferenceError, startingFrameForwardsPhotos } from "../lib/explore/starting-frame-animation-input.ts";
 import * as draftLifecycle from "../lib/explore/workflow-draft-lifecycle.ts";
 import * as creditPolicy from "../lib/billing/generation-credit-policy.ts";
@@ -21,11 +22,17 @@ const load = (file, imports = {}, globals = {}) => {
 };
 const backend = load("lib/ai-studio/generation-settings.ts", {}, { process: { env: { NEXT_PUBLIC_ENABLE_OPENROUTER_SEEDANCE: "true", NEXT_PUBLIC_ENABLE_OPENROUTER_WAN: "true" } } });
 const settings = load("lib/explore/workflow-generation-settings.ts", { "../ai-studio/generation-settings": backend }, { process: { env: { NEXT_PUBLIC_ENABLE_OPENROUTER_SEEDANCE: "true", NEXT_PUBLIC_ENABLE_OPENROUTER_WAN: "true" } } });
+const hookStartingFrameVideo = load("worker/src/lib/hook-starting-frame-video.ts");
 const clientModule = load("lib/explore/workflow-generation-client.ts", {
+  "./talking-head-auto-scene": load("lib/explore/talking-head-auto-scene.ts", {
+    "../ai-studio/generation-settings.ts": backend,
+    "../../worker/src/lib/hook-starting-frame-video.ts": hookStartingFrameVideo,
+    "./talking-head-script-remix.ts": { estimateTalkingHeadSpeechSeconds },
+  }),
   "./talking-head-animation-prompt": load("lib/explore/talking-head-animation-prompt.ts"),
   "./talking-head-script-input": load("lib/explore/talking-head-script-input.ts"),
   "./starting-frame-animation-input": { startingFrameFaceReferenceError, startingFrameForwardsPhotos },
-  "../../worker/src/lib/hook-starting-frame-video": load("worker/src/lib/hook-starting-frame-video.ts"),
+  "../../worker/src/lib/hook-starting-frame-video": hookStartingFrameVideo,
   "../ai-studio/video-reference-policy": load("lib/ai-studio/video-reference-policy.ts", { "./generation-settings": backend }),
   "../ai-studio/prompt-policy": load("lib/ai-studio/prompt-policy.ts", { "../../worker/src/lib/video-prompt-policy": load("worker/src/lib/video-prompt-policy.ts") }),
   "./workflow-generation-settings": settings,

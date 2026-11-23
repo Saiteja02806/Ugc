@@ -1,4 +1,4 @@
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 
 export default function AvatarEditorLoading() {
@@ -7,7 +7,7 @@ export default function AvatarEditorLoading() {
       <div className="mx-auto flex w-full max-w-[1560px] flex-1 items-center justify-center rounded-[var(--radius-panel)] border border-border bg-card px-6 py-12 text-center shadow-card">
         <div className="max-w-sm">
           <div className="mx-auto flex size-12 items-center justify-center rounded-md bg-card-muted">
-            <BlocksSpinner
+            <Spinner
               className="size-5 text-primary"
               aria-hidden="true"
             />

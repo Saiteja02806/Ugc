@@ -64,7 +64,7 @@ async function handleRequest(
         serialized.metadata = { ...serialized.metadata, ...getGeneratedImageHistoryMetadata(job.input) };
       }
       if (wantsGenerationDetails && asset.source_type === "generated_video" && job?.jobType === "generate_hook_video") {
-        serialized.metadata = { ...serialized.metadata, ...getGeneratedVideoHistoryMetadata(job.input) };
+        serialized.metadata = { ...serialized.metadata, ...getGeneratedVideoHistoryMetadata(job.input, job.output) };
       }
       if (wantsRemixSource) {
         // Read provenance from this owner's original job, never browser state.

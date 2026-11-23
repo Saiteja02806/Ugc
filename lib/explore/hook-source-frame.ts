@@ -1,5 +1,6 @@
 import "server-only";
 import talkingFrames from "./talking-head-frames.json" with { type: "json" };
+import { isHookVocalReactionId } from "./hook-vocal-reaction-references.ts";
 import { getCuratedHookFrame, hasCuratedHookFrame } from "../../worker/src/lib/hook-curated-frames.ts";
 
 import { spawn } from "node:child_process";
@@ -214,12 +215,12 @@ export function createHookSourceFrameService(options: {
       return { ...checkedFrame(object.bytes, source), referenceId, workflow: "hook", frameIndex: object.frame.index, frameTimeSeconds: object.frame.timeSeconds };
     }
     const source = options.items ? checkedSource(referenceId, options.items()) : await resolveStartingFrameSource(referenceId);
-    if (!options.items && !options.storedOnly && source.workflow === "talking_head") {
-      const prepared = talkingFrames.items.find(item => item.id === referenceId && item.sourceSha256 === source.videoSha256);
-      if (!prepared || prepared.frameIndex !== 0 || prepared.frameTimeSeconds !== 0 || prepared.path !== `/explore/talking-head-frames/v1/${referenceId}.png`) throw new HookSourceFrameError("This reference's starting frame needs preparation.", 503);
-      const frame = checkedFrame(await readFile(join(process.cwd(), "public/explore/talking-head-frames/v1", `${referenceId}.png`)), source);
+    if (!options.items && (!options.storedOnly && source.workflow === "talking_head" || isHookVocalReactionId(referenceId))) {
+      const prepared = talkingFrames.items.find(item => (item.id === referenceId || isHookVocalReactionId(referenceId)) && item.sourceSha256 === source.videoSha256);
+      if (!prepared || prepared.frameIndex !== 0 || prepared.frameTimeSeconds !== 0 || prepared.path !== `/explore/talking-head-frames/v1/${prepared.id}.png`) throw new HookSourceFrameError("This reference's starting frame needs preparation.", 503);
+      const frame = checkedFrame(await readFile(join(process.cwd(), "public/explore/talking-head-frames/v1", `${prepared.id}.png`)), source);
       if (frame.frameSha256 !== prepared.frameSha256 || frame.width !== prepared.width || frame.height !== prepared.height) throw new HookSourceFrameError("The prepared starting frame changed. It needs review.", 409);
-      return { ...frame, referenceId, workflow: "talking_head" };
+      return { ...frame, referenceId, workflow: source.workflow ?? "hook" };
     }
     const selected = options.useCuratedFrame === false ? undefined : getCuratedHookFrame(referenceId, source.videoSha256);
     if (options.useCuratedFrame !== false && !selected && hasCuratedHookFrame(referenceId)) throw new HookSourceFrameError("This video changed. Its selected frame needs review.", 409);

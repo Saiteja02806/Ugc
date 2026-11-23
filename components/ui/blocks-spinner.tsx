@@ -5,9 +5,11 @@ import { cn } from "@/lib/utils";
 
 type BlocksSpinnerProps = ComponentProps<"svg"> & { size?: number };
 
-/** The application's loading indicator: three blocks shuffling in a loop.
+/** Explore's loading indicator: three blocks shuffling in a loop.
  * One shared SMIL animation with per-instance ids, plus a static
- * three-block fallback for reduced motion (toggled in globals.css). */
+ * three-block fallback for reduced motion (toggled in globals.css).
+ * Every other screen shows the standard `Spinner`; use `LoadingIndicator`
+ * when a component can render on both surfaces. */
 export function BlocksSpinner({ className, size = 24, ...props }: BlocksSpinnerProps) {
   // Keep the entire SMIL syncbase id alphanumeric: hyphens can be parsed as
   // timing offsets. Separate the instance from numeric step ids to avoid collisions.
@@ -20,6 +22,7 @@ export function BlocksSpinner({ className, size = 24, ...props }: BlocksSpinnerP
       fill="none"
       aria-hidden="true"
       data-blocks-spinner=""
+      data-loading-indicator=""
       className={cn("shrink-0", className)}
       {...props}
     >

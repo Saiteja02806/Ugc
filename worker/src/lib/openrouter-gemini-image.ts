@@ -1,12 +1,14 @@
 import sharp from "sharp";
 import { ProviderRequestNotSubmittedError, ProviderImageResponseError } from "./generation-provider.js";
-import { startingFrameReferenceInstructions, withStartingFrameReferenceOptions, type StartingFrameReferenceOptions } from "./starting-frame-reference-options.js";
+import { STARTING_FRAME_IDENTITY_HAIR_COLOR, startingFrameReferenceInstructions, withStartingFrameReferenceOptions, type StartingFrameReferenceOptions } from "./starting-frame-reference-options.js";
 import { reviewedStartingFrameScene } from "./starting-frame-reviewed-scene.js";
 import { AI_STUDIO_IMAGE_RATIOS, assertImageOutputAspectRatio, type AIStudioImageRatio } from "./image-output.js";
 import { getRequiredProviderEnv } from "./provider-env.js";
 import { harmonizeStartingFrameImage, STARTING_FRAME_HARMONIZER_GRAIN } from "./image-harmonizer.js";
 
 export const OPENROUTER_GEMINI_3_PRO_IMAGE_MODEL = "google/gemini-3-pro-image";
+export const OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL = "google/gemini-nano-banana-2.1";
+export const OPENROUTER_GEMINI_FLASH_IMAGE_MODEL = "google/gemini-3.1-flash-image";
 const API_ROOT = "https://openrouter.ai/api/v1";
 const MAX_RESPONSE_BYTES = 48 * 1024 * 1024;
 
@@ -81,7 +83,7 @@ export type OpenRouterGeminiImageInput = {
   referenceImages?: { data: string; mimeType: string }[];
   model?: string;
   /** Explicit on new character jobs; absent preserves existing callers. */
-  imageSize?: "2K";
+  imageSize?: "1K" | "2K";
 };
 
 export function buildHookKeyframeStage2Prompt(input: {
@@ -91,26 +93,46 @@ export function buildHookKeyframeStage2Prompt(input: {
   startingFrameOutfitPrompt?: string;
   referenceOptions?: StartingFrameReferenceOptions;
   stage2Version?: 2;
+  /** New jobs send the influencer photos whole; absent preserves frozen legacy crops. */
+  identityPhotoMode?: "full";
+  identityHairColor?: true;
   referenceId?: string;
   sourceSha256?: string;
 } = {}) {
   const instructions = input.instructions?.trim() ?? "";
   const supporting = Math.max(0, Math.floor(input.supportingImageCount ?? 0));
   if (input.stage2Version === 2) {
+    const fullPhotos = input.identityPhotoMode === "full";
+    const copyHairColor = fullPhotos && input.identityHairColor === true && input.referenceOptions?.hairstyle !== "photo";
     const supportingCropLine = supporting === 0
-      ? "Image 2 is the only close-up identity face photo."
+      ? fullPhotos ? "Image 2 is the only influencer identity photo." : "Image 2 is the only close-up identity face photo."
       : supporting === 1
-        ? "Image 3 is another close-up face photo of the same person as Image 2. Use it only to confirm that person's facial features from another angle."
-        : `Images 3 through ${2 + supporting} are other close-up face photos of the same person as Image 2. Use them only to confirm that person's facial features from other angles.`;
+        ? fullPhotos
+          ? "Image 3 is another photo of the same person as Image 2. Use it only to confirm that person's facial features from another angle."
+          : "Image 3 is another close-up face photo of the same person as Image 2. Use it only to confirm that person's facial features from another angle."
+        : fullPhotos
+          ? `Images 3 through ${2 + supporting} are other photos of the same person as Image 2. Use them only to confirm that person's facial features from other angles.`
+          : `Images 3 through ${2 + supporting} are other close-up face photos of the same person as Image 2. Use them only to confirm that person's facial features from other angles.`;
     return [
-      "STAGE 2 IDENTITY LOCK (FACE SWAP & CAPTION CLEANUP ONLY):",
+      copyHairColor
+        ? "STAGE 2 IDENTITY LOCK (FACE SWAP, HAIR COLOR & CAPTION CLEANUP):"
+        : "STAGE 2 IDENTITY LOCK (FACE SWAP & CAPTION CLEANUP ONLY):",
       "Image 1 is the scene photograph. Keep 100% of its composition, camera angle and tilt, crop, subject size and screen position, background room, visible furniture and objects, lighting, shadows, jewelry, wardrobe, and hairstyle.",
-      "POSE, HAND & EXPRESSION LOCK — Keep Image 1's exact body pose, head tilt, eye gaze direction, and mouth opening/expression. Keep any raised hand on its original screen side with the same finger positions and separation from the mouth. Do not mirror, recenter, straighten, zoom, frontalize, move the hand to the other side, or place fingers on the lips or chin if Image 1 does not show that contact. Do not copy the closed mouth or neutral expression from Image 2.",
+      fullPhotos
+        ? "POSE, HAND & EXPRESSION LOCK — Match Image 1's exact head size, crown height (preserving the same space above the hair), and head-to-shoulder proportion; do not enlarge the head to Image 2's closer selfie scale or paste a flat cutout head onto Image 1's neck. Keep Image 1's exact body pose, head tilt, eye gaze direction, and mouth opening/expression. Keep any raised hand on its original screen side with the same finger positions and separation from the mouth. Do not mirror, recenter, straighten, zoom, frontalize, move the hand to the other side, or place fingers on the lips or chin if Image 1 does not show that contact. Do not copy the closed mouth or neutral expression from Image 2."
+        : "POSE, HAND & EXPRESSION LOCK — Keep Image 1's exact body pose, head tilt, eye gaze direction, and mouth opening/expression. Keep any raised hand on its original screen side with the same finger positions and separation from the mouth. Do not mirror, recenter, straighten, zoom, frontalize, move the hand to the other side, or place fingers on the lips or chin if Image 1 does not show that contact. Do not copy the closed mouth or neutral expression from Image 2.",
       reviewedStartingFrameScene(input.referenceId, input.sourceSha256, input.referenceOptions),
-      "Image 2 is the close-up influencer face reference. It decides the face.",
+      fullPhotos
+        ? "Image 2 is the influencer's photo, supplied whole and unmodified. It decides the face. It is not the output scene: never copy its room, background, clothing, hairstyle, body pose, camera angle or lighting."
+        : "Image 2 is the close-up influencer face reference. It decides the face.",
       supportingCropLine,
-      "IDENTITY REPLACEMENT — Replace only the visible face in Image 1 with the person shown in Image 2. Copy the facial features that photo actually shows: facial bone structure, eye shape, eye spacing, iris color, brows, nose, natural freckles/skin detail, lip shape (adapted to Image 1's exact mouth opening), and jawline. Do not import any background, clothing, or hairstyle from the face crops.",
-      "LIGHTING HARMONY — Relight that swapped face to Image 1 so the face, neck, and hands share the same physical scene light.",
+      copyHairColor ? STARTING_FRAME_IDENTITY_HAIR_COLOR : "",
+      fullPhotos
+        ? "IDENTITY REPLACEMENT — Photograph the person from Image 2 naturally inside Image 1's shot as one continuous human being so the output unmistakably depicts Image 2's person (never leave Image 1's original performer's face in place, even on tight framing or strong expressions). Copy the facial features that photo actually shows: facial bone structure, eye shape, eye spacing, iris color, brows, nose, glasses if worn in Image 2, natural freckles/skin detail, facial hair/mustache/beard if present in Image 2, lip shape (opened or shaped to match Image 1's exact mouth opening and visible teeth), and jawline, with a natural forehead, hairline, and ear integration at Image 1's exact head scale (omit earbuds/AirPods from Image 2 unless Image 1 shows them). Keep 100% of Image 1's shirt, collar, neckline, shoulders, and background behind the shoulders; do not import any background, chair, clothing, collar, pattern, or hairstyle from the identity photos."
+        : "IDENTITY REPLACEMENT — Replace only the visible face in Image 1 with the person shown in Image 2. Copy the facial features that photo actually shows: facial bone structure, eye shape, eye spacing, iris color, brows, nose, natural freckles/skin detail, lip shape (adapted to Image 1's exact mouth opening), and jawline. Do not import any background, clothing, or hairstyle from the face crops.",
+      fullPhotos
+        ? "SKIN TONE & LIGHTING HARMONY — Recolor the exposed skin already visible in Image 1 (face, forehead, ears, visible neck above Image 1's original collar, and any visible hands) to match one continuous natural skin tone and undertone of Image 2's person with a seamless anatomical chin-to-neck transition and no cutout outline, pink ears, or mismatched neck seam, without changing Image 1's clothing neckline. Relight the entire head, glasses, hair, and neck purely into Image 1's exact physical scene light and shadows, removing any frontal flash hotspot or screen reflection from Image 2."
+        : "LIGHTING HARMONY — Relight that swapped face to Image 1 so the face, neck, and hands share the same physical scene light.",
       instructions ? `USER IMAGE INSTRUCTIONS:\n${instructions}` : "",
       input.startingFrameOutfitPrompt ? `USER CUSTOM INSTRUCTIONS:\n${input.startingFrameOutfitPrompt}` : "",
       input.startingFrameTextCleanup ? STARTING_FRAME_TEXT_CLEANUP : "",
@@ -137,8 +159,9 @@ export function buildHookKeyframeStage2Prompt(input: {
 
 export function buildOpenRouterGeminiImagePayload(input: OpenRouterGeminiImageInput) {
   const prompt = input.prompt.trim();
-  if (!prompt || prompt.length > 32_000 || !AI_STUDIO_IMAGE_RATIOS.includes(input.aspectRatio) || input.imageSize !== undefined && input.imageSize !== "2K") {
-    throw new ProviderRequestNotSubmittedError("Gemini Pro requires a prompt of up to 32,000 characters and a supported aspect ratio.");
+  if (!prompt || prompt.length > 32_000 || !AI_STUDIO_IMAGE_RATIOS.includes(input.aspectRatio) ||
+    input.imageSize !== undefined && input.imageSize !== "1K" && input.imageSize !== "2K") {
+    throw new ProviderRequestNotSubmittedError("Gemini image generation requires a prompt of up to 32,000 characters and a supported aspect ratio.");
   }
 
   const images = input.referenceImages ?? [];
@@ -240,19 +263,23 @@ export async function generateOpenRouterGeminiImage(
 }
 
 /**
- * Role-Aware Hook Keyframe Pipeline via OpenRouter:
+ * Role-aware Hook keyframe pipeline:
  * - When `stage2Version === 2` and no background/outfit/hairstyle photo override is selected:
- *   Direct Stage 2 (Identity Lock + Text Cleanup directly on the source starting frame using face-cropped identity references) + Harmonize.
+ *   Direct Stage 2 (Identity Lock + Text Cleanup directly on the source starting frame) + Harmonize.
  * - When `stage2Version === 2` and a background/outfit/hairstyle photo override (or custom outfit prompt) IS selected:
- *   Stage 1 (Scene & Appearance Builder with uncropped Image 2 and face-cropped supporting photos) ->
- *   Stage 2 (Identity Lock on Stage 1 output with all identity photos face-cropped) ->
+ *   Stage 1 (Scene & Appearance Builder) ->
+ *   Stage 2 (Identity Lock on Stage 1 output) ->
  *   Harmonize.
+ * - `identityPhotoMode === "full"` (new jobs) sends every influencer photo whole and
+ *   unmodified. Absent keeps the frozen fixed-ratio face crops so queued or retryable
+ *   historical jobs keep identical stage fingerprints.
  * - Legacy jobs (`stage2Version` absent) retain the exact historical 2-stage flow and fingerprints.
  */
-export async function generateOpenRouterGeminiHookKeyframe(params: {
+type HookKeyframeImageParams = {
   prompt: string;
   aspectRatio: AIStudioImageRatio;
   referenceImages: { data: string; mimeType: string }[];
+  model?: typeof OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL;
   identityReferenceStartIndex?: number;
   /** New versioned starting-frame jobs only; absent keeps accepted stage inputs stable. */
   imageSize?: "2K";
@@ -262,13 +289,27 @@ export async function generateOpenRouterGeminiHookKeyframe(params: {
   referenceOptions?: StartingFrameReferenceOptions;
   /** Enabled on promptVersion 8 starting-frame jobs; absent preserves historical stage fingerprints. */
   stage2Version?: 2;
+  /** New jobs send every influencer photo whole and unmodified; absent keeps historical face crops. */
+  identityPhotoMode?: "full";
+  identityHairColor?: true;
   referenceId?: string;
   sourceSha256?: string;
   runStage?: ImageStageRunner;
   instructions?: string;
+};
+
+export function generateOpenRouterGeminiHookKeyframe(params: HookKeyframeImageParams & {
   apiKey?: string;
   fetchImpl?: typeof fetch;
-}): Promise<{ buffer: Buffer; model: string; requestId?: string }> {
+}): Promise<ImageStageResult> {
+  return generateHookKeyframeImage(params, input =>
+    generateOpenRouterGeminiImage(input, { apiKey: params.apiKey, fetchImpl: params.fetchImpl }));
+}
+
+export async function generateHookKeyframeImage(
+  params: HookKeyframeImageParams,
+  generateImage: (input: OpenRouterGeminiImageInput) => Promise<ImageStageResult>,
+): Promise<ImageStageResult> {
   const identityIndex = params.identityReferenceStartIndex ?? 1;
   if (!Number.isInteger(identityIndex) || identityIndex < 1 || !params.referenceImages[identityIndex]) {
     throw new ProviderRequestNotSubmittedError("Choose a verified scene and influencer photo before preparing a starting frame.");
@@ -276,9 +317,12 @@ export async function generateOpenRouterGeminiHookKeyframe(params: {
   const run = params.runStage ?? directStage;
 
   if (params.stage2Version === 2) {
-    const croppedIdentityImages = await Promise.all(
-      params.referenceImages.slice(identityIndex).map(img => cropIdentityFaceReference(img)),
-    );
+    // Historical jobs keep the fixed face crops byte-for-byte. New jobs send the
+    // photos exactly as the user supplied them, because a blind crop can miss the
+    // face entirely on a full-body or half-body portrait.
+    const identityImages = params.identityPhotoMode === "full"
+      ? params.referenceImages.slice(identityIndex)
+      : await Promise.all(params.referenceImages.slice(identityIndex).map(img => cropIdentityFaceReference(img)));
     const needsSceneStage = shouldRunHookKeyframeSceneStage({
       identityReferenceStartIndex: identityIndex,
       startingFrameOutfitPrompt: params.startingFrameOutfitPrompt,
@@ -294,22 +338,22 @@ export async function generateOpenRouterGeminiHookKeyframe(params: {
       ].filter(Boolean).join("\n\n");
       const sceneReferenceImages = [
         ...params.referenceImages.slice(0, identityIndex + 1),
-        ...croppedIdentityImages.slice(1),
+        ...identityImages.slice(1),
       ];
       const sceneInput = {
         prompt: scenePrompt,
+        ...(params.model ? { model: params.model } : {}),
         ...(params.imageSize ? { imageSize: params.imageSize } : {}),
         aspectRatio: params.aspectRatio,
         referenceImages: sceneReferenceImages,
       };
-      const stage1 = await run("scene", sceneInput, () =>
-        generateOpenRouterGeminiImage(sceneInput, { apiKey: params.apiKey, fetchImpl: params.fetchImpl }),
-      );
+      const stage1 = await run("scene", sceneInput, () => generateImage(sceneInput));
       if (params.imageSize) await assertImageOutputAspectRatio(stage1.buffer, params.aspectRatio);
       baseSceneImage = { data: stage1.buffer.toString("base64"), mimeType: "image/png" };
     }
 
     const stage2Input = {
+      ...(params.model ? { model: params.model } : {}),
       ...(params.imageSize ? { imageSize: params.imageSize } : {}),
       prompt: buildHookKeyframeStage2Prompt({
         instructions: params.instructions,
@@ -318,22 +362,30 @@ export async function generateOpenRouterGeminiHookKeyframe(params: {
         startingFrameOutfitPrompt: params.startingFrameOutfitPrompt,
         referenceOptions: params.referenceOptions,
         stage2Version: 2,
+        identityPhotoMode: params.identityPhotoMode,
+        identityHairColor: params.identityHairColor,
         referenceId: params.referenceId,
         sourceSha256: params.sourceSha256,
       }),
       aspectRatio: params.aspectRatio,
       referenceImages: [
         baseSceneImage,
-        ...croppedIdentityImages,
+        ...identityImages,
       ],
     };
-    const stage2 = await run("identity", stage2Input, () =>
-      generateOpenRouterGeminiImage(stage2Input, { apiKey: params.apiKey, fetchImpl: params.fetchImpl }),
-    );
+    const stage2 = await run("identity", stage2Input, () => generateImage(stage2Input));
     if (params.imageSize) await assertImageOutputAspectRatio(stage2.buffer, params.aspectRatio);
-    return run("harmonize", { image: stage2.buffer.toString("base64"), grain: STARTING_FRAME_HARMONIZER_GRAIN }, async () => ({
+    const matchFaceLightness = params.identityPhotoMode === "full" ? false : undefined;
+    return run("harmonize", {
+      image: stage2.buffer.toString("base64"),
+      grain: STARTING_FRAME_HARMONIZER_GRAIN,
+      ...(matchFaceLightness === false ? { matchFaceLightness: false } : {}),
+    }, async () => ({
       ...stage2,
-      buffer: (await harmonizeStartingFrameImage(stage2.buffer, { grainIntensity: STARTING_FRAME_HARMONIZER_GRAIN })).buffer,
+      buffer: (await harmonizeStartingFrameImage(stage2.buffer, {
+        grainIntensity: STARTING_FRAME_HARMONIZER_GRAIN,
+        ...(matchFaceLightness === false ? { matchFaceLightness: false } : {}),
+      })).buffer,
     }));
   }
 
@@ -343,8 +395,7 @@ export async function generateOpenRouterGeminiHookKeyframe(params: {
   const sceneInput = { prompt: scenePrompt,
     ...(params.imageSize ? { imageSize: params.imageSize } : {}),
     aspectRatio: params.aspectRatio, referenceImages: params.referenceImages };
-  const stage1 = await run("scene", sceneInput, () => generateOpenRouterGeminiImage(sceneInput,
-    { apiKey: params.apiKey, fetchImpl: params.fetchImpl }));
+  const stage1 = await run("scene", sceneInput, () => generateImage(sceneInput));
   if (params.imageSize) await assertImageOutputAspectRatio(stage1.buffer, params.aspectRatio);
   const stage2Input = {
     ...(params.imageSize ? { imageSize: params.imageSize } : {}),
@@ -356,8 +407,7 @@ export async function generateOpenRouterGeminiHookKeyframe(params: {
       ...params.referenceImages.slice(identityIndex),
     ],
   };
-  const stage2 = await run("identity", stage2Input, () => generateOpenRouterGeminiImage(stage2Input,
-    { apiKey: params.apiKey, fetchImpl: params.fetchImpl }));
+  const stage2 = await run("identity", stage2Input, () => generateImage(stage2Input));
   if (params.imageSize) await assertImageOutputAspectRatio(stage2.buffer, params.aspectRatio);
   return run("harmonize", { image: stage2.buffer.toString("base64"), grain: STARTING_FRAME_HARMONIZER_GRAIN }, async () => ({
     ...stage2, buffer: (await harmonizeStartingFrameImage(stage2.buffer, { grainIntensity: STARTING_FRAME_HARMONIZER_GRAIN })).buffer,

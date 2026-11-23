@@ -4,6 +4,7 @@ export const DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND = 3;
 export const STANDARD_VIDEO_GENERATION_CREDITS_PER_SECOND = 2;
 
 export function getVideoModelCreditsPerSecond(model?: string): number {
+  if (model === "kling_motion_control") return 1;
   if (model === "kling_3_0") return 1;
   if (model === "kling_4_0") return 2;
   if (model === "flux_3") return 3;

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   getInstagramContentRefreshIntervalMs,
+  getInstagramFeedScanStart,
   getInstagramIncrementalFeedStart,
   isInstagramContentMetricsStale,
   isInstagramThumbnailStale,
@@ -120,6 +121,29 @@ test("refreshes signed Instagram thumbnails independently from post metrics", ()
       now,
     }),
     true,
+  );
+});
+
+test("a forced refresh scans the whole selected range so late feed entries are backfilled", () => {
+  // Automatic/visit scans keep the one-day overlap.
+  assert.equal(
+    getInstagramFeedScanStart({
+      days: 30,
+      feedSyncedAt: "2026-08-24T10:00:00.000Z",
+      now: new Date(now),
+    }).toISOString(),
+    "2026-08-23T10:00:00.000Z",
+  );
+  // A user-forced refresh ignores the last scan and covers the full range, so a
+  // post the provider revealed more than a day late is discovered.
+  assert.equal(
+    getInstagramFeedScanStart({
+      days: 30,
+      feedSyncedAt: "2026-08-24T10:00:00.000Z",
+      force: true,
+      now: new Date(now),
+    }).toISOString(),
+    "2026-07-26T00:00:00.000Z",
   );
 });
 

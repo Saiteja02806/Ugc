@@ -11,11 +11,11 @@ import {
   UserRound,
   Video,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "@/contexts/auth-context";
@@ -113,7 +113,7 @@ function SavedCreativeAssetsLoading() {
       className="flex min-h-64 items-center justify-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card-muted px-6 text-sm font-medium text-muted"
       role="status"
     >
-      <BlocksSpinner className="size-5" aria-hidden="true" />
+      <Spinner className="size-5" aria-hidden="true" />
       Loading saved content…
     </div>
   );
@@ -129,14 +129,19 @@ let inMemoryAvatars: AvatarsMemoryCache | null = null;
 
 export function AvatarsWorkspace({
   editorAvatarId = null,
-  initialTab = "videos",
+  initialTab,
 }: {
   editorAvatarId?: string | null;
   initialTab?: MediaWorkspaceTab;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { loading: authLoading, user } = useAuth();
   const isEditorMode = editorAvatarId !== null;
+  const tabParam = searchParams.get("tab");
+  const urlTab: MediaWorkspaceTab =
+    tabParam === "images" || tabParam === "saved" ? tabParam : "videos";
+  const resolvedInitialTab: MediaWorkspaceTab = initialTab ?? urlTab;
 
   const existingCache =
     inMemoryAvatars && user && inMemoryAvatars.userId === user.uid
@@ -160,11 +165,21 @@ export function AvatarsWorkspace({
   const [savingTrim, setSavingTrim] = useState(false);
   const [usingAvatar, setUsingAvatar] = useState(false);
   const [openingInEdit, setOpeningInEdit] = useState(false);
-  const [activeTab, setActiveTab] = useState<MediaWorkspaceTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<MediaWorkspaceTab>(resolvedInitialTab);
+  const lastTabParamRef = useRef<string | null>(tabParam);
   const selectedAvatarIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (lastTabParamRef.current === tabParam) return;
+    lastTabParamRef.current = tabParam;
+    const nextTab: MediaWorkspaceTab =
+      tabParam === "images" || tabParam === "saved" ? tabParam : "videos";
+    setActiveTab(nextTab);
+  }, [tabParam]);
 
   function handleTabChange(tab: MediaWorkspaceTab) {
     setActiveTab(tab);
+    lastTabParamRef.current = tab === "videos" ? null : tab;
     window.history.replaceState(null, "", tab === "videos" ? "/avatars" : `/avatars?tab=${tab}`);
   }
 
@@ -616,7 +631,7 @@ function AvatarEditorShell({
         <div className="max-w-sm">
           <div className="mx-auto flex size-12 items-center justify-center rounded-control bg-selected text-primary">
             {isLoading ? (
-              <BlocksSpinner
+              <Spinner
                 className="size-5 text-primary"
                 aria-hidden="true"
               />
@@ -780,7 +795,7 @@ function AvatarFullPageEditor({
             {loadingPreviewAvatarId === avatar.asset.id ? (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#102033]/55">
                 <span className="inline-flex items-center gap-2 rounded-md bg-black/55 px-3 py-2 text-xs font-semibold text-white">
-                  <BlocksSpinner
+                  <Spinner
                     className="size-4"
                     aria-hidden="true"
                   />
@@ -847,7 +862,7 @@ function AvatarFullPageEditor({
               className="inline-flex h-11 items-center justify-center gap-2 rounded-control border border-border bg-card-muted px-5 text-sm font-semibold text-foreground transition-colors hover:border-border-strong hover:bg-card hover:text-foreground-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {openingInEdit ? (
-                <BlocksSpinner className="size-4" aria-hidden="true" />
+                <Spinner className="size-4" aria-hidden="true" />
               ) : (
                 <Pencil className="size-4" aria-hidden="true" />
               )}
@@ -861,7 +876,7 @@ function AvatarFullPageEditor({
             >
               {usingAvatar ? (
                 <>
-                  <BlocksSpinner className="size-4" aria-hidden="true" />
+                  <Spinner className="size-4" aria-hidden="true" />
                   Selecting
                 </>
               ) : (
@@ -989,7 +1004,7 @@ function TrimControls({
           className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-control bg-primary px-3 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
           {savingTrim ? (
-            <BlocksSpinner className="size-3.5" aria-hidden="true" />
+            <Spinner className="size-3.5" aria-hidden="true" />
           ) : null}
           Save trim
         </button>

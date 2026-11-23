@@ -9,12 +9,13 @@ import {
   RotateCcw,
   Video,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { TRENDING_BUTTON_SURFACE_CLASS } from "@/components/trending/trending-button-styles";
 import {
   Dialog,
   DialogContent,
@@ -367,7 +368,7 @@ export function CreativeAssetsVideoPicker({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] min-h-[560px] grid-rows-[auto_minmax(0,1fr)_auto] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent className={`flex max-h-[min(760px,calc(100dvh-2rem))] min-h-[560px] grid-rows-[auto_minmax(0,1fr)_auto] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl ${TRENDING_BUTTON_SURFACE_CLASS}`}>
         <DialogHeader className="border-b bg-card px-5 py-5 pr-12">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{formatLabel}</Badge>
@@ -468,7 +469,7 @@ export function CreativeAssetsVideoPicker({
                     </p>
                   </div>
                   {loadingGroupId === activeGroupId ? (
-                    <BlocksSpinner
+                    <Spinner
                       
                       aria-label="Loading group videos"
                     />
@@ -535,7 +536,7 @@ export function CreativeAssetsVideoPicker({
               onClick={() => void restoreDefaultSource()}
             >
               {saving === "default" ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                 />
@@ -553,7 +554,7 @@ export function CreativeAssetsVideoPicker({
               onClick={() => void saveSource("group", activeGroup.id)}
             >
               {saving === "group" ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                 />
@@ -573,7 +574,7 @@ export function CreativeAssetsVideoPicker({
             }
           >
             {saving === "asset" ? (
-              <BlocksSpinner
+              <Spinner
                 data-icon="inline-start"
                 
               />

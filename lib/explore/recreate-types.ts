@@ -56,6 +56,8 @@ export type RecreateReference = {
   uploadBatchSequence?: number;
   isNew?: true;
   pairedAudio?: { title: string; url: string; durationSeconds: number };
+  /** Short vocal reaction hooks keep original sound ON by default in Motion Control. */
+  defaultSoundOn?: boolean;
   slides: ReferenceSlide[];
 };
 

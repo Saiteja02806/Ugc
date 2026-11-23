@@ -46,7 +46,7 @@ test("retired Talking Head cards are hidden in both modes while archived saved r
   const retired = ["talking-outdoor-discovery", "talking-outdoor-reaction", "talking-surprised-story"];
   const expected = ["talking-car-story-full", "talking-warm-story", "talking-room-explainer-full", "talking-car-explainer", "talking-discovery-full", "talking-mug-story", "talking-sophia-designsthings", "talking-emmgr4c3", "talking-tessam-bible", "talking-websites-explainer", "talking-katiemeidt8", "talking-studyfetchlauren", "talking-sidghst", "talking-studywithsab", "talking-bittenbyaturtle", "talking-studywithsawyer", "talking-mumtipswithginny", "talking-carla-eatsss", "talking-taliameals"];
   const replaced = new Set(["talking-discovery-full", "talking-bittenbyaturtle", "talking-carla-eatsss", "talking-taliameals", "talking-studywithsab"]);
-  const currentExpected = expected.filter(id => !replaced.has(id)).concat(["talking-discovery-hook-v2", "talking-bittenbyaturtle-hook-v2", "talking-carla-eatsss-hook-v2", "talking-taliameals-hook-v2", "talking-kamile-mirror-discovery", "talking-kamile-kitchen-discovery", "talking-kamile-car-what", "talking-kamile-lowlight-what", "talking-nicki-kitchen-reaction", "talking-lowlight-instagram-what"]);
+  const currentExpected = expected.filter(id => !replaced.has(id)).concat(["talking-discovery-hook-v2", "talking-bittenbyaturtle-hook-v2", "talking-kamile-kitchen-discovery", "talking-nicki-kitchen-reaction"]);
   const jsx = (type, props) => ({ type, props });
   let warmed = 0, chosen = 0;
   const { TalkingHeadReferences } = load("components/explore/talking-head-references.tsx", {
@@ -158,7 +158,7 @@ test("short Talking Head defaults preserve the observed gesture and final expres
   const prompt = id => catalogue.items.find(item => item.id === id).generationPrompt;
   assert.match(prompt("talking-bittenbyaturtle-hook-v2"), /0\.70–1\.30s: the screen-right hand[\s\S]+small closed-lip smile/u);
   assert.match(prompt("talking-kamile-mirror-discovery"), /1\.23–1\.33s: lift the screen-left fingertips[\s\S]+lips still parted and upper teeth visible/u);
-  assert.match(prompt("talking-kamile-lowlight-what"), /eyes open[\s\S]+1\.23–1\.47s:[\s\S]+fingertips release[\s\S]+knitted brows and a narrowed, questioning look/u);
+  assert.match(prompt("talking-kamile-lowlight-what"), /eyes open[\s\S]+1\.45–1\.90s:[\s\S]+fingertips release[\s\S]+knitted brows and a narrowed, questioning look/u);
 });
 
 test("reference model selection respects actual whole-clip limits without trimming", () => {

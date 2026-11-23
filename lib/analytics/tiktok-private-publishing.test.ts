@@ -5,6 +5,7 @@ import type { ScheduledPost } from "@/lib/scheduling/types";
 import {
   getTikTokPrivatePublishingRecords,
 } from "./tiktok-private-publishing.ts";
+import { collectTikTokPublicVideoPages } from "./tiktok.ts";
 
 test("keeps Only me TikTok publishing records visible without inventing metrics", () => {
   const schedules = [
@@ -93,3 +94,31 @@ function createSchedule(params: {
     updatedAt: params.publishedAt,
   };
 }
+
+test("collectTikTokPublicVideoPages follows cursors across pages", async () => {
+  const calls: Array<number | undefined> = [];
+  const videos = await collectTikTokPublicVideoPages(async (cursor) => {
+    calls.push(cursor);
+    if (cursor === undefined) {
+      return {
+        data: {
+          has_more: true,
+          cursor: 100,
+          videos: [{ id: "v1", create_time: 1_732_374_000 }],
+        },
+      };
+    }
+    if (cursor === 100) {
+      return {
+        data: {
+          has_more: false,
+          videos: [{ id: "v2", create_time: 1_732_374_600 }],
+        },
+      };
+    }
+    throw new Error("unexpected cursor");
+  });
+
+  assert.deepEqual(calls, [undefined, 100]);
+  assert.equal(videos.map((v) => v.id).join(","), "v1,v2");
+});

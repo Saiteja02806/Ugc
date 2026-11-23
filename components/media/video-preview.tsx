@@ -3,7 +3,7 @@
 import {
   FileVideo,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { cn } from "@/lib/utils";
@@ -140,7 +140,7 @@ function VideoPreviewMedia({ className, controls = false, muted = true,
         </div>
       ) : !hasPoster && !hasStill ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#17181b]" role="status">
-          <BlocksSpinner className="size-5 text-white/50" aria-hidden="true" />
+          <Spinner className="size-5 text-white/50" aria-hidden="true" />
           <span className="sr-only">Loading video preview</span>
         </div>
       ) : null}

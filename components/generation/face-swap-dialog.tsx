@@ -11,7 +11,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -205,7 +205,7 @@ export function FaceSwapDialog({
               className="h-7 text-xs gap-1.5"
             >
               {uploading ? (
-                <BlocksSpinner className="size-3" aria-hidden="true" />
+                <Spinner className="size-3" aria-hidden="true" />
               ) : (
                 <Upload className="size-3" aria-hidden="true" />
               )}
@@ -228,7 +228,7 @@ export function FaceSwapDialog({
 
           {influencersQuery.isLoading || uploadsQuery.isLoading ? (
             <div className="py-8 flex flex-col items-center justify-center gap-2 text-muted">
-              <BlocksSpinner className="size-5 text-primary" aria-hidden="true" />
+              <Spinner className="size-5 text-primary" aria-hidden="true" />
               <p className="text-xs">Loading your saved influencers…</p>
             </div>
           ) : totalCandidates === 0 ? (
@@ -374,7 +374,7 @@ export function FaceSwapDialog({
             >
               {isSubmitting ? (
                 <>
-                  <BlocksSpinner className="size-3.5" aria-hidden="true" />
+                  <Spinner className="size-3.5" aria-hidden="true" />
                   <span>Starting swap…</span>
                 </>
               ) : (

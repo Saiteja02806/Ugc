@@ -442,7 +442,7 @@ test("explicit image generation freezes person order, and approval hands off a s
   assert.deepEqual(h.submissions[0].personImageAssetIds, [photoId, secondId]);
   assert.equal(h.submissions[0].referenceId, referenceId);
   assert.equal(h.submissions[0].sourceSha256, sha);
-  assert.equal(h.submissions[0].imageModel, "gemini_3_pro");
+  assert.equal(h.submissions[0].imageModel, "nano_banana_2_1");
   const { job } = completeImage(h); const tree = h.render();
   assert.equal(button(tree, "Use as starting frame").props.disabled, false);
   button(tree, "Use as starting frame").props.onClick();
@@ -474,7 +474,7 @@ test("uncertain image submission preserves recovery identity and blocks a second
   assert.equal(button(tree, "Refresh status").props.disabled, false);
 });
 test("client result verification rejects failed jobs, mismatched receipt and credential-bearing URLs", () => {
-  const checkpoint = keyframeClient.createHookKeyframeCheckpoint({ ...drafts.createHookKeyframeDraft(scope), version: 2 }, draftId);
+  const checkpoint = keyframeClient.createHookKeyframeCheckpoint({ ...drafts.createHookKeyframeDraft(scope), version: 2, imageModel: "gemini_3_pro" }, draftId);
   const job = { id: photoId, status: "completed", isTerminal: true, error: null,
     receipt: { ...scope, version: 2, imageModel: "gemini_3_pro", promptVersion: 2, purpose: "hook_starting_frame", inputKey: checkpoint.inputKey },
     output: { mediaAssetId: secondId, url: "https://media.example.test/result.png", width: 720, height: 1280 } };
@@ -487,7 +487,7 @@ test("client result verification rejects failed jobs, mismatched receipt and cre
 test("model selection preserves photos, enforces the selected cap and binds the submitted request", async () => {
   const h = harness(); h.render(); await h.settle(); let tree = h.render();
   const model = () => nodes(tree).find(node => node.type === "AiStudioSettingSelect" && node.props.ariaLabel === "Starting image model");
-  assert.equal(model().props.value, "gemini_3_pro");
+  assert.equal(model().props.value, "nano_banana_2_1");
   const photos = [photoId, secondId, ...[4, 5, 6].map(n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`)].map(photo);
   find(tree, "FormatGenerationReferences").props.onImagesChange(photos); tree = h.render();
   model().props.onChange("nano_banana_2"); tree = h.render();
@@ -575,7 +575,7 @@ test("four-image choice displays total credits, submits four unique requests and
   const h = harness(); await prepareVariations(h, 4);
   assert.equal(h.submissions.length, 4);
   assert.equal(new Set(h.submissions.map(input => input.idempotencyKey)).size, 4);
-  assert.ok(h.submissions.every(input => input.imageModel === "gemini_3_pro" && input.personImageAssetIds.join() === [photoId, secondId].join()));
+  assert.ok(h.submissions.every(input => input.imageModel === "nano_banana_2_1" && input.personImageAssetIds.join() === [photoId, secondId].join()));
   const jobs = completeVariations(h); let tree = h.render(); await h.settle(); tree = h.render();
   assert.match(text(tree), /4\s+of\s+4\s+ready/);
   const third = nodes(tree).find(node => node.props?.["aria-label"] === "View starting image 3");
@@ -899,14 +899,22 @@ test("private frame-zero preparation passes full-source directions over the lega
 });
 
 
-test("Nano Banana 2.1 appears as a separate starting-image option and freezes its own model key",async()=>{
- const h=harness();h.render();await h.settle();let tree=h.render();
- const model=()=>nodes(tree).find(n=>n.type==="AiStudioSettingSelect"&&n.props.ariaLabel==="Starting image model");
- assert.ok(model().props.options.some(o=>o.value==="nano_banana_2_1"&&o.label==="Nano Banana 2.1"));
- assert.ok(model().props.options.some(o=>o.value==="nano_banana_2"&&o.label==="Gemini 3.1 Flash"));
- find(tree,"FormatGenerationReferences").props.onImagesChange([photo(photoId)]);model().props.onChange("nano_banana_2_1");tree=h.render();
- assert.equal(find(tree,"FormatGenerationReferences").props.maxImages,4);button(tree,"Generate starting image").props.onClick();await h.settle();
- assert.equal(h.submissions.at(-1).imageModel,"nano_banana_2_1");
+test("the default Nano Banana 2.1 submits all five selected photos in order", async () => {
+  const h = harness(); h.render(); await h.settle(); let tree = h.render();
+  const model = nodes(tree).find(n => n.type === "AiStudioSettingSelect" && n.props.ariaLabel === "Starting image model");
+  assert.equal(model.props.value, "nano_banana_2_1");
+  assert.ok(model.props.options.some(option => option.value === "gemini_3_pro"));
+  assert.ok(model.props.options.some(option => option.value === "nano_banana_2"));
+  const photos = [secondId, photoId, ...[4, 5, 6].map(n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`)];
+  const picker = find(tree, "FormatGenerationReferences");
+  assert.equal(picker.props.maxImages, 5);
+  picker.props.onImagesChange(photos.map(photo));
+  tree = h.render();
+  button(tree, "Generate starting image").props.onClick();
+  await h.settle();
+  assert.equal(h.submissions.length, 1);
+  assert.equal(h.submissions[0].imageModel, "nano_banana_2_1");
+  assert.deepEqual(h.submissions[0].personImageAssetIds, photos);
 });
 
 test("failed pricing offers retry and releases Generate without submitting a job", async () => {

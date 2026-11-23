@@ -826,3 +826,33 @@ function readProjectFile(relativePath: string) {
     "utf8",
   );
 }
+
+test("decision captions stay readable at every width and the first-post guide states one outcome", () => {
+  // On a phone the two decisions were icon-only: a heart read as "like" next
+  // to an unlabelled X. The captions are now unconditional and only the
+  // keyboard hints stay desktop-only.
+  assert.equal((actions.match(/className="flex items-center gap-1 text-\[11px\] font-medium text-muted"/g) ?? []).length, 2);
+  assert.doesNotMatch(actions, /hidden items-center gap-1 text-\[11px\]/);
+  assert.equal((actions.match(/hidden rounded border border-border\/80 bg-card-muted/g) ?? []).length, 2);
+  assert.match(actions, /\{rejectCaption\}/);
+  assert.match(actions, /\{acceptCaption\}/);
+
+  // The guide keeps its established contract strings but no longer pairs
+  // "double-tap to schedule" with a second, differently worded promise.
+  assert.match(swipeGuide, /Nothing posts until you choose the account and time\./);
+  assert.doesNotMatch(swipeGuide, /Like a post to start scheduling it/);
+  assert.match(swipeGuide, /Double-tap to schedule/);
+  assert.match(swipeGuide, /Scroll to skip/);
+  assert.match(swipeGuide, /Tap once to start/);
+});
+
+test("every Trending surface names the same four formats", () => {
+  assert.match(
+    workspace,
+    /Explore Carousel, Hook, Text on screen, and Reaction Reel content made from your business profile\./,
+  );
+  assert.match(
+    workspace,
+    /Add your business details to prepare personalized Carousel, Hook, Text\s+on screen, and Reaction Reel content\./,
+  );
+});

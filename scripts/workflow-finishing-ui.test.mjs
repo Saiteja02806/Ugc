@@ -812,10 +812,13 @@ test("reload is read-only and can resume the saved request without loaded video"
   screen.view.schedule.onAction(); await tick(); assert.deepEqual(JSON.parse(h.calls.find(call=>call.method === "POST").body),saved.input); h.unmount();
 });
 
-test("confirmed requests restore read-only and open another intent without posting", async () => {
+test("confirmed requests restore read-only and schedule another intent in one click", async () => {
   const saved={version:1,owner:"owner",kind:"hook",scheduleId:randomUUID(),input:{caption:"Original",source:{kind:"media_asset",id:output.id},targets:[{connectionId:randomUUID(),platform:"instagram"}],scheduledFor:"2099-12-01T10:00:00.000Z",timezone:"Asia/Calcutta",idempotencyKey:`explore:${randomUUID()}`}};
   const h=schedulingHarness({saved}); h.render(); await tick(); const screen=h.render(); assert.equal(screen.view.schedule.disabled,false);
-  screen.view.schedule.onAction(); await tick(); assert.equal(h.calls.some(call=>call.method === "POST"),false); h.unmount();
+  assert.equal(h.calls.some(call=>call.method === "POST"),false, "Hydration is read-only");
+  screen.view.schedule.onAction(); await tick();
+  assert.equal(JSON.parse(h.store.get(`${h.storageKey}:confirmed:${encodeURIComponent(saved.input.idempotencyKey)}`)).scheduleId, saved.scheduleId);
+  assert.equal(h.calls.filter(call=>call.method === "POST").length,1, "One click archives the restored receipt and submits the new schedule"); h.unmount();
 });
 
 test("Hook and Phone can explicitly schedule the same finished video an hour later", async () => {
@@ -824,14 +827,13 @@ test("Hook and Phone can explicitly schedule the same finished video an hour lat
     const before = JSON.parse(h.store.get(h.storageKey));
     const repeat = h.render().view.schedule;
     assert.equal(repeat.label, "Schedule post"); assert.equal(repeat.disabled, false);
-    repeat.onAction(); repeat.onAction(); await tick();
-    assert.equal(h.calls.filter(c => c.method === "POST").length, 1);
-    assert.equal(h.store.has(h.storageKey), false);
-    assert.equal(JSON.parse(h.store.get(`${h.storageKey}:confirmed:${encodeURIComponent(before.input.idempotencyKey)}`)).scheduleId, before.scheduleId);
     h.props.scheduleDraft = { ...h.props.scheduleDraft, time: "16:30" };
-    h.render().view.schedule.onAction(); await tick();
+    const submitRepeat = h.render().view.schedule;
+    submitRepeat.onAction(); submitRepeat.onAction(); await tick();
+    assert.equal(JSON.parse(h.store.get(`${h.storageKey}:confirmed:${encodeURIComponent(before.input.idempotencyKey)}`)).scheduleId, before.scheduleId);
     const posts = h.calls.filter(c => c.method === "POST").map(c => JSON.parse(c.body));
-    assert.equal(posts.length, 2); assert.deepEqual(posts[1].source, posts[0].source);
+    assert.equal(posts.length, 2, "One repeat click archives the prior post and immediately submits the new post; double-click in flight is ignored");
+    assert.deepEqual(posts[1].source, posts[0].source);
     assert.notEqual(posts[1].idempotencyKey, posts[0].idempotencyKey);
     assert.equal(Date.parse(posts[1].scheduledFor) - Date.parse(posts[0].scheduledFor), 3600000);
     assert.equal(h.cache.data().schedules.length, 2); h.unmount();

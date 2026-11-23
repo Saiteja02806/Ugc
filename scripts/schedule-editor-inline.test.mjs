@@ -9,6 +9,7 @@ import * as connectionPolicy from "../lib/scheduling/social-connection-policy.ts
 import * as accountPicker from "../lib/scheduling/account-picker.ts";
 import * as scheduleTypes from "../lib/scheduling/types.ts";
 import * as timeDisplay from "../lib/scheduling/time-display.ts";
+import * as publishingPreferences from "../lib/scheduling/publishing-preferences.ts";
 import * as scheduleTime from "../lib/scheduling/schedule-time.ts";
 import * as tiktok from "../lib/social/tiktok-publishing.ts";
 import { withReadDeadline } from "../lib/http/read-deadline.ts";
@@ -45,6 +46,8 @@ function fixture(overrides = {}, instant = Date.now()) {
     react, "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     "lucide-react": new Proxy({}, { get: (_, name) => name }),
     "@/components/ui/button": { Button: "SharedButton" },
+    "@/components/ui/blocks-spinner": { BlocksSpinner: "BlocksSpinner" },
+    "@/components/ui/spinner": { Spinner: "Spinner" },
     "@/components/social/platform-icon": { SocialPlatformIcon: "SocialPlatformIcon" },
     "@/components/social/social-account-avatar": { SocialAccountAvatar: "SocialAccountAvatar" },
     "@/components/social/instagram-caption-preview": { InstagramCaptionPreview: "InstagramCaptionPreview" },
@@ -53,7 +56,11 @@ function fixture(overrides = {}, instant = Date.now()) {
     "@/lib/scheduling/account-timezone": { getSchedulingTimeZoneOptions: value => [{ value, label: value }] },
     "@/lib/firebase/auth": { getCurrentUserIdToken: async () => "fixture-token" },
     "@/lib/http/read-deadline": { withReadDeadline },
-    "@/lib/scheduling/publishing-preferences-client": { requestPublishingPreferences: async () => ({ containsSyntheticMedia: false }) },
+    "@/lib/scheduling/publishing-preferences-client": { requestPublishingPreferences: async () => {
+      if (overrides.publishingPreferences === null) throw new Error("publishing defaults unavailable");
+      return overrides.publishingPreferences ?? { containsSyntheticMedia: true, tiktokPrivacyLevel: "PUBLIC_TO_EVERYONE", tiktokAllowComments: true, tiktokBrandOrganic: false, youtubePrivacyStatus: "public", youtubeMadeForKids: false, youtubeNotifySubscribers: false };
+    } },
+    "@/lib/scheduling/publishing-preferences": publishingPreferences,
     "@/lib/scheduling/schedule-form-persistence": persistence,
     "@/lib/scheduling/platform-settings": platformSettings,
     "@/lib/scheduling/social-connection-policy": connectionPolicy,
@@ -87,8 +94,7 @@ function fixture(overrides = {}, instant = Date.now()) {
     nodes() { return nodes(tree); },
     picker(value, onChange) { cursor = 0; tree = exported.__ScheduleTimePicker({ value, onChange, invalid: false }); return tree; },
     save() { return nodes(tree).find(node => node.type === "SharedButton" && node.props.onClick?.name === "handleSaveDraft"); },
-    publishing() { return nodes(tree).find(node => node.type?.name === "PlatformPublishingSettings"); },
-    unmount() { for (const slot of slots) slot?.cleanup?.(); },
+    publishing() { return nodes(tree).find(node => node.type?.name === "PlatformPublishingSettings"); },    unmount() { for (const slot of slots) slot?.cleanup?.(); },
   };
 }
 
@@ -217,7 +223,8 @@ test("inline confirmation stays in a region without body lock, overlay focus tra
   assert.equal(h.nodes().some(node => node.props?.className?.includes("fixed inset-0")), false);
   assert.equal(h.nodes().some(node => node.props?.["aria-label"] === "Scheduling checklist"), false);
   assert.equal(h.nodes().some(node => ["FinalVideoPreview", "ScheduleVideoPreview", "ScheduleVideoPicker"].includes(node.type?.name)), false);
-  assert.ok(h.publishing(), "Provider publishing controls remain in the inline region");
+  assert.equal(h.publishing(), undefined, "Per-post publishing options must not be offered");
+  assert.doesNotMatch(text(h.nodes()), /Publishing options|Select visibility|Allow interactions/);
   assert.equal(h.submitted.length, 0, "Opening confirmation must never schedule automatically");
   h.props.onClose = () => {}; h.render();
   assert.equal(h.browser.focused, 1, "Changing parent handlers must not refocus during typing");
@@ -286,20 +293,41 @@ test("legacy combined schedules remain intact until a single replacement video i
   }
 });
 
-test("inline confirmation retains date, caption and TikTok capability/privacy validation", async () => {
+test("inline confirmation retains date, caption and TikTok capability validation", async () => {
   for (const overrides of [{ initialScheduledDate: "2000-01-01" }, { initialCaption: "x".repeat(5_001) }]) {
     const h = fixture(overrides); h.render(); await settle(); h.render();
     assert.equal(h.save().props.disabled, true); h.save().props.onClick(); assert.equal(h.submitted.length, 0); h.unmount();
   }
   const tiktokId = "00000000-0000-4000-8000-000000000002";
+  // Saved defaults decide visibility and interactions; the account step no
+  // longer asks for them, and the SCHEDULE still carries the resolved values.
   const h = fixture({ initialPlannedTargets: [{ connectionId: tiktokId, platform: "tiktok", settings: {} }] });
   h.render(); await settle(); h.render();
-  assert.equal(h.calls.length, 1); assert.equal(h.save().props.disabled, true);
-  h.save().props.onClick(); assert.equal(h.submitted.length, 0);
-  h.publishing().props.onChange(tiktokId, "privacyLevel", "PUBLIC_TO_EVERYONE"); h.render();
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.publishing(), undefined);
+  assert.doesNotMatch(text(h.nodes()), /Select visibility|Allow interactions|AI content disclosure/);
   assert.equal(h.save().props.disabled, false); h.save().props.onClick();
   assert.equal(h.submitted[0].targets[0].settings.privacyLevel, "PUBLIC_TO_EVERYONE");
-  assert.equal(h.submitted[0].targets[0].settings.allowComment, false); h.unmount();
+  assert.equal(h.submitted[0].targets[0].settings.allowComment, true);
+  assert.equal(h.submitted[0].targets[0].settings.musicUsageConfirmed, true); h.unmount();
+});
+
+test("an unsupported saved TikTok visibility blocks with its real reason instead of offering per-post controls", async () => {
+  const tiktokId = "00000000-0000-4000-8000-000000000002";
+  const h = fixture({ initialPlannedTargets: [{ connectionId: tiktokId, platform: "tiktok", settings: {} }], publishingPreferences: { containsSyntheticMedia: true, tiktokPrivacyLevel: "FOLLOWER_OF_CREATOR", tiktokAllowComments: true, tiktokBrandOrganic: false, youtubePrivacyStatus: "public", youtubeMadeForKids: false, youtubeNotifySubscribers: false } });
+  h.render(); await settle(); h.render();
+  assert.equal(h.save().props.disabled, true); h.save().props.onClick(); assert.equal(h.submitted.length, 0);
+  const region = h.nodes().find(node => node.props?.role === "region");
+  assert.match(text(region), /Choose a TikTok visibility available for this account\./);
+  assert.match(text(region), /Update publishing defaults in Settings/); h.unmount();
+});
+
+test("a publishing-defaults read failure blocks the post instead of guessing visibility", async () => {
+  const tiktokId = "00000000-0000-4000-8000-000000000002";
+  const h = fixture({ initialPlannedTargets: [{ connectionId: tiktokId, platform: "tiktok", settings: {} }], publishingPreferences: null });
+  h.render(); await settle(); h.render();
+  assert.equal(h.save().props.disabled, true); h.save().props.onClick(); assert.equal(h.submitted.length, 0);
+  assert.match(text(h.nodes().find(node => node.props?.role === "region")), /publishing defaults could not load/i); h.unmount();
 });
 
 
@@ -478,4 +506,36 @@ test("12-hour rail preserves midnight/noon and converts AM/PM without changing w
   h.nodes().find(node=>node.props?.label==="Hour").props.onSelect("12");assert.equal(next,"12:30");
   h.nodes().find(node=>node.props?.label==="AM/PM").props.onSelect("AM");assert.equal(next,"09:30");
   h.unmount();
+});
+
+test("YouTube and mixed accounts resolve visibility from saved defaults without any per-post question", async () => {
+  const youtubeId = "00000000-0000-4000-8000-000000000003";
+  const tiktokId = "00000000-0000-4000-8000-000000000002";
+  const preferences = { containsSyntheticMedia: true, tiktokPrivacyLevel: "PUBLIC_TO_EVERYONE", tiktokAllowComments: true, tiktokBrandOrganic: false, youtubePrivacyStatus: "unlisted", youtubeMadeForKids: false, youtubeNotifySubscribers: false };
+  for (const [targets, label] of [
+    [[{ connectionId: youtubeId, platform: "youtube", settings: {} }], "youtube"],
+    [[{ connectionId: tiktokId, platform: "tiktok", settings: {} }, { connectionId: youtubeId, platform: "youtube", settings: {} }], "mixed"],
+  ]) {
+    const h = fixture({ initialPlannedTargets: targets, publishingPreferences: preferences });
+    await renderSettled(h);
+    const region = h.nodes().find(node => node.props?.role === "region");
+    // No visibility, interaction or disclosure question is rendered at all.
+    assert.doesNotMatch(text(region), /Visibility|Allow interactions|Comments|Duets|Stitches|AI content disclosure|publishing options/i, label);
+    assert.equal(h.publishing(), undefined, label);
+    // The user can proceed immediately: nothing had to be answered first.
+    assert.equal(h.save().props.disabled, false, label);
+    h.save().props.onClick();
+    assert.equal(h.submitted.length, 1, label);
+    const byplatform = Object.fromEntries(h.submitted[0].targets.map(t => [t.platform, t.settings]));
+    if (byplatform.youtube) {
+      assert.equal(byplatform.youtube.privacyStatus, "unlisted", "saved default drives YouTube visibility");
+      assert.equal(byplatform.youtube.containsSyntheticMedia, true);
+    }
+    if (byplatform.tiktok) {
+      assert.equal(byplatform.tiktok.privacyLevel, "PUBLIC_TO_EVERYONE");
+      assert.equal(byplatform.tiktok.allowComment, true);
+      assert.equal(byplatform.tiktok.musicUsageConfirmed, true);
+    }
+    h.unmount();
+  }
 });

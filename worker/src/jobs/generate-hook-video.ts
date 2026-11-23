@@ -8,7 +8,7 @@ import { applyGeneratedReferenceAudio, silenceGeneratedVideo } from "../lib/expl
 import { resolveOwnedPrivateMediaUrl } from "../lib/private-media.js";
 import { AudioError } from "../lib/audio-contract.js";
 import { probeAudio } from "../lib/audio-media.js";
-import { downloadAudioToBuffer } from "../lib/download-video.js";
+import { downloadAudioToBuffer, downloadVideoToBuffer } from "../lib/download-video.js";
 import {
   assertProviderOperationCanContinue,
   createGenerationRequestFingerprint,
@@ -23,7 +23,24 @@ import { generateRunwaySeedanceVideoBuffer } from "../lib/runway-seedance-video.
 import { generateRunwayWanVideoBuffer } from "../lib/runway-wan-video.js";
 import { generateOpenRouterSeedanceVideoBuffer } from "../lib/openrouter-seedance-video.js";
 import { generateOpenRouterWanVideoBuffer } from "../lib/openrouter-wan-video.js";
+import { generateOpenRouterOmniVideoBuffer } from "../lib/openrouter-omni-video.js";
 import { generateReapiVideoBuffer } from "../lib/reapi-video.js";
+import {
+  MOTION_CONTROL_MAX_SOURCE_SECONDS,
+  MOTION_CONTROL_MIN_DRIVING_SECONDS,
+  MOTION_CONTROL_MIN_SOURCE_SECONDS,
+  extractMotionControlSceneFrame,
+  generateReapiMotionControlSceneFrameBuffer,
+  generateReapiMotionControlVideoBuffer,
+  generateReapiTalkingHeadSceneFrameBuffer,
+  generateReapiWallTextSceneFrameBuffer,
+  padShortMotionControlVideo,
+  trimMotionControlVideo,
+} from "../lib/reapi-motion-control.js";
+import {
+  resolveTalkingHeadAutoStage2Prompt,
+  type TalkingHeadAutoBusinessContext,
+} from "../lib/talking-head-auto-prompt.js";
 import { parseOwnedVideoImages, type OwnedVideoImages } from "../lib/video-image-reference-contract.js";
 import { resolveOwnedVideoImages } from "../lib/owned-video-images.js";
 import { parseHookKeyframeGenerationReceipt, type HookKeyframeGenerationReceipt } from "../lib/hook-keyframe-generation-contract.js";
@@ -45,12 +62,31 @@ import {
   type HookVideoProvider,
 } from "../lib/ugc-video-prompt.js";
 import { assertGeneratedMp4 } from "../lib/video-output.js";
-import { assertVideoEditDuration } from "../lib/video-reference-input.js";
+import { assertVideoEditDuration, readMp4DurationSeconds } from "../lib/video-reference-input.js";
 import { shouldFallbackToRunway } from "../lib/video-provider-fallback.js";
 import { generateVeoHookVideoBuffer } from "../lib/veo-video.js";
 import { RetryableJobError } from "../retryable-job-error.js";
 import type { BackgroundJobRow, Json } from "../types.js";
 import type { WorkerJobContext, WorkerJobOutput } from "./index.js";
+
+type TalkingHeadAutoSceneInput = {
+  version: 1;
+  referenceId: string;
+  sourceSha256: string;
+  frameSha256: string;
+  sourceFrameUrl: string;
+  script?: string;
+  deliveryStyle?: string;
+  businessContext?: TalkingHeadAutoBusinessContext;
+};
+
+type WallTextAutoSceneInput = {
+  version: 1;
+  referenceId: string;
+  sourceSha256: string;
+  frameSha256: string;
+  sourceFrameUrl: string;
+};
 
 type GenerateHookVideoBaseInput = {
   aspectRatio: HookVideoAspectRatio;
@@ -62,7 +98,10 @@ type GenerateHookVideoBaseInput = {
   resolution: HookVideoResolution;
   durationSeconds: number;
   hookIdea: string;
-  model?: "google_omni" | "seedance_2_5" | "kling_3_0" | "kling_4_0" | "wan_3_0" | "flux_3";
+  model?: "google_omni" | "seedance_2_5" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "wan_3_0" | "flux_3";
+  motionControlSceneTimeSeconds?: number;
+  talkingHeadAutoScene?: TalkingHeadAutoSceneInput;
+  wallTextAutoScene?: WallTextAutoSceneInput;
   projectId: string;
   provider?: HookVideoProvider;
   referenceVideoDurationSeconds?: number;
@@ -143,7 +182,7 @@ async function runGenerateHookVideo(
   if (collectionOnly) {
     const operation = await context.store.getGenerationProviderOperation({ jobId: job.id, operationKey: "primary-reapi" });
     if (recoveryInput?.providerOutputRecovery !== "collection-only-v1" || input.provider !== "reapi" ||
-        !["seedance_2_5", "wan_3_0"].includes(input.model ?? "") ||
+        !["seedance_2_5", "wan_3_0", "kling_3_0", "kling_4_0", "kling_motion_control", "google_omni", "flux_3"].includes(input.model ?? "") ||
         operation?.provider !== "reapi" || !operation.provider_operation_id ||
         !["provider_succeeded", "output_persisted"].includes(operation.status)) {
       throw new ProviderOperationTerminalError("The saved completed provider task could not be verified. No new generation was submitted.");
@@ -156,8 +195,29 @@ async function runGenerateHookVideo(
 
   if (existingOutput) {
     const persistedOperation =
-      await context.store.getLatestPersistedGenerationOperation(job.id);
+      input.model === "kling_motion_control" || Boolean(input.talkingHeadAutoScene) || Boolean(input.wallTextAutoScene)
+        ? await context.store.getGenerationProviderOperation({
+            jobId: job.id,
+            operationKey: "primary-reapi",
+          })
+        : await context.store.getLatestPersistedGenerationOperation(job.id);
     const persistedProvider = persistedOperation?.provider;
+    const persistedDurationSeconds =
+      (input.referenceVideoMode || input.model === "kling_motion_control") &&
+      isJsonObject(persistedOperation?.metadata) &&
+      typeof persistedOperation.metadata.durationSeconds === "number"
+        ? persistedOperation.metadata.durationSeconds
+        : input.model === "kling_motion_control" &&
+            typeof input.referenceVideoDurationSeconds === "number"
+          ? input.referenceVideoDurationSeconds
+          : undefined;
+
+    const persistedPrompt =
+      isJsonObject(persistedOperation?.metadata) &&
+      typeof persistedOperation.metadata.stage2Prompt === "string" &&
+      persistedOperation.metadata.stage2Prompt.trim()
+        ? persistedOperation.metadata.stage2Prompt
+        : undefined;
 
     return buildOutput({
       bufferSize: undefined,
@@ -172,8 +232,8 @@ async function runGenerateHookVideo(
         input.provider ??
         DEFAULT_HOOK_VIDEO_PROVIDER,
       uploaded: existingOutput,
-      outputDurationSeconds: input.referenceVideoMode && isJsonObject(persistedOperation?.metadata) && typeof persistedOperation.metadata.durationSeconds === "number"
-        ? persistedOperation.metadata.durationSeconds : undefined,
+      outputDurationSeconds: persistedDurationSeconds,
+      finalPrompt: persistedPrompt,
       referenceSoundtrack,
     });
   }
@@ -197,7 +257,8 @@ async function runGenerateHookVideo(
     buffer = assertGeneratedMp4(await applyGeneratedReferenceAudio(buffer, referenceSoundtrack));
   }
   const { provider } = generated;
-  let outputDurationSeconds: number | undefined;
+  let outputDurationSeconds: number | undefined =
+    "actualDurationSeconds" in generated ? generated.actualDurationSeconds : undefined;
   if (input.referenceVideoMode === "edit") {
     try {
       outputDurationSeconds = assertVideoEditDuration(buffer, input.referenceVideoDurationSeconds!);
@@ -247,12 +308,18 @@ async function runGenerateHookVideo(
     status: "processing",
   });
 
+  const finalPrompt =
+    "finalPrompt" in generated && typeof generated.finalPrompt === "string"
+      ? generated.finalPrompt
+      : undefined;
+
   return buildOutput({
     bufferSize: buffer.length,
     input,
     provider,
     uploaded,
     outputDurationSeconds,
+    finalPrompt,
     referenceSoundtrack,
   });
 }
@@ -280,6 +347,18 @@ async function generateWithFallback(
 
   if (selectedProvider === "higgsfield") {
     return generateWithProvider(job, context, "higgsfield", "primary", input, prompt);
+  }
+
+  if (selectedProvider === "reapi" && input.model === "kling_motion_control") {
+    return generateMotionControlHookVideo(job, context, input, prompt);
+  }
+
+  if (selectedProvider === "reapi" && input.talkingHeadAutoScene) {
+    return generateTalkingHeadAutoSceneVideo(job, context, input, prompt);
+  }
+
+  if (selectedProvider === "reapi" && input.wallTextAutoScene) {
+    return generateWallTextAutoSceneVideo(job, context, input, prompt);
   }
 
   if (selectedProvider === "openrouter" || selectedProvider === "reapi") {
@@ -372,6 +451,1120 @@ async function generateWithFallback(
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function generateMotionControlHookVideo(
+  job: BackgroundJobRow,
+  context: WorkerJobContext,
+  input: GenerateHookVideoInput,
+  prompt: string,
+) {
+  const primaryOperationKey = "primary-reapi";
+  const sceneOperationKey = "motion-scene-frame-reapi";
+  const collectionOnly =
+    isJsonObject(job.input_json) && job.input_json.providerOutputRecovery !== undefined;
+  const existingPrimary = await context.store.getGenerationProviderOperation({
+    jobId: job.id,
+    operationKey: primaryOperationKey,
+  });
+  const primaryAlreadySubmitted = Boolean(
+    existingPrimary && (existingPrimary.provider_operation_id || existingPrimary.output_url),
+  );
+
+  let resolvedSourceVideoUrl: string | undefined;
+  let sourceVideoBuffer: Buffer | undefined;
+  let sourceDurationSeconds = input.referenceVideoDurationSeconds;
+  let sceneFrameUrl = "";
+  let drivingVideoUrl = "";
+
+  const ensureSourceVideoUrl = async () => {
+    if (!resolvedSourceVideoUrl) {
+      if (!input.referenceVideoUrl) {
+        throw new ProviderRequestNotSubmittedError("Kling Motion Control requires a source video.");
+      }
+      resolvedSourceVideoUrl = await resolveOwnedPrivateMediaUrl(
+        input.referenceVideoUrl,
+        job.user_id ?? "",
+      );
+    }
+    return resolvedSourceVideoUrl;
+  };
+
+  const ensureSourceVideoBuffer = async () => {
+    if (!sourceVideoBuffer) {
+      const url = await ensureSourceVideoUrl();
+      sourceVideoBuffer = await downloadVideoToBuffer(url, {
+        maxBytes: 250 * 1024 * 1024,
+        redirect: "error",
+      });
+      if (sourceDurationSeconds === undefined) {
+        sourceDurationSeconds = readMp4DurationSeconds(sourceVideoBuffer);
+      }
+    }
+    return sourceVideoBuffer;
+  };
+
+  if (!primaryAlreadySubmitted && !collectionOnly) {
+    // Stage 1: Automatic identity-swapped scene frame (Nano Banana 2.1 2k).
+    const sceneKey = `videos/hooks/${input.userId}/${input.projectId}/${input.videoId}/motion-scene-frame.png`;
+    const existingScene = await getStoredObject(sceneKey);
+    if (existingScene) {
+      sceneFrameUrl = existingScene.url;
+    } else {
+      const existingSceneOp = await context.store.getGenerationProviderOperation({
+        jobId: job.id,
+        operationKey: sceneOperationKey,
+      });
+      const sceneAlreadySubmitted = Boolean(
+        existingSceneOp?.provider_operation_id &&
+          ["submitted", "provider_succeeded", "output_persisted"].includes(
+            existingSceneOp.status,
+          ),
+      );
+      // Prepare source PNG frame and signed influencer photo URLs BEFORE
+      // reserving the provider operation so a local FFmpeg or GCS blip never
+      // marks an unsubmitted ReAPI operation as submission_uncertain.
+      let sourceFrameUrl = "";
+      let resolvedPhotos = input.referenceImageUrls;
+      if (!sceneAlreadySubmitted) {
+        await context.checkpoint({
+          progress: 15,
+          stage: "preparing_motion_scene_frame",
+          status: "processing",
+        });
+        const rawSourceKey = `videos/hooks/${input.userId}/${input.projectId}/${input.videoId}/motion-source-frame.png`;
+        const existingRawSource = await getStoredObject(rawSourceKey);
+        if (existingRawSource) {
+          sourceFrameUrl = existingRawSource.url;
+        } else {
+          const videoBytes = await ensureSourceVideoBuffer();
+          const framePng = await extractMotionControlSceneFrame(
+            videoBytes,
+            input.motionControlSceneTimeSeconds ?? 0,
+            sourceDurationSeconds,
+          );
+          const uploadedRawFrame = await uploadBufferToStorage({
+            buffer: framePng,
+            cacheControl: "public, max-age=31536000, immutable",
+            contentType: "image/png",
+            key: rawSourceKey,
+          });
+          sourceFrameUrl = uploadedRawFrame.url;
+        }
+        resolvedPhotos = input.ownedImageReferences
+          ? await resolveOwnedVideoImages(input.ownedImageReferences, job.user_id ?? "")
+          : await Promise.all(
+              input.referenceImageUrls.map((url) =>
+                resolveOwnedPrivateMediaUrl(url, job.user_id ?? ""),
+              ),
+            );
+      }
+
+      const sceneFingerprint = createGenerationRequestFingerprint({
+        stage: "motion_scene_frame",
+        aspectRatio: input.aspectRatio,
+        model: input.model ?? null,
+        prompt,
+        provider: "reapi",
+        referenceImageUrls: input.referenceImageUrls,
+        ...(input.ownedImageReferences
+          ? { ownedImageReferences: input.ownedImageReferences }
+          : {}),
+        referenceVideoUrl: input.referenceVideoUrl ?? null,
+        motionControlSceneTimeSeconds: input.motionControlSceneTimeSeconds ?? 0,
+        videoId: input.videoId,
+      });
+      const sceneReservation = await context.store.reserveGenerationProviderOperation({
+        jobId: job.id,
+        metadata: { role: "motion_scene_frame" },
+        operationKey: sceneOperationKey,
+        provider: "reapi",
+        requestFingerprint: sceneFingerprint,
+      });
+      const sceneAction = assertProviderOperationCanContinue(sceneReservation);
+      let sceneSubmitted = sceneAction === "resume";
+      const sceneOperationId =
+        sceneAction === "resume"
+          ? sceneReservation.operation.provider_operation_id ?? undefined
+          : undefined;
+      const sceneOutputUrl =
+        sceneAction === "resume"
+          ? sceneReservation.operation.output_url ?? undefined
+          : undefined;
+
+      try {
+        await context.checkpoint({
+          progress: 25,
+          stage: "waiting_for_scene_frame_provider",
+          status: "waiting_external_service",
+        });
+        const swapped = await generateReapiMotionControlSceneFrameBuffer({
+          sourceFrameUrl,
+          referenceImageUrls: resolvedPhotos,
+          aspectRatio: input.aspectRatio,
+          userInstructions: prompt,
+          providerOperationId: sceneOperationId,
+          providerOutputUrl: sceneOutputUrl,
+          onOperationCreated: async (operationId) => {
+            await context.store.markGenerationProviderSubmitted({
+              jobId: job.id,
+              operationKey: sceneOperationKey,
+              providerOperationId: operationId,
+            });
+            sceneSubmitted = true;
+          },
+          onOperationSucceeded: async (operationId, outputUrl, usage) => {
+            await context.store.markGenerationProviderSucceeded({
+              jobId: job.id,
+              metadata: {
+                provider: "reapi",
+                role: "motion_scene_frame",
+                ...(usage?.costUsd !== undefined ? { providerCostUsd: usage.costUsd } : {}),
+                ...(usage?.generationId ? { generationId: usage.generationId } : {}),
+              },
+              operationKey: sceneOperationKey,
+              outputUrl,
+              providerOperationId: operationId,
+            });
+          },
+        });
+        const uploadedScene = await uploadBufferToStorage({
+          buffer: swapped.buffer,
+          cacheControl: "public, max-age=31536000, immutable",
+          contentType: swapped.contentType,
+          key: sceneKey,
+        });
+        await context.store.markGenerationOutputPersisted({
+          jobId: job.id,
+          metadata: { provider: "reapi", role: "motion_scene_frame" },
+          operationKey: sceneOperationKey,
+          outputReference: uploadedScene.key,
+          outputUrl: uploadedScene.url,
+        });
+        sceneFrameUrl = uploadedScene.url;
+      } catch (error) {
+        if (error instanceof ProviderOperationTerminalError) {
+          await context.store.markGenerationProviderFailed({
+            errorCode: error.code,
+            errorMessage: error.message,
+            jobId: job.id,
+            operationKey: sceneOperationKey,
+            retryAllowed: false,
+          });
+          throw error;
+        }
+        if (sceneSubmitted || sceneOperationId) {
+          throw toProviderPollingRetry(error);
+        }
+        return persistProviderSubmissionFailure({
+          error,
+          jobId: job.id,
+          operationKey: sceneOperationKey,
+          store: context.store,
+        });
+      }
+    }
+
+    // Prepare driving video: pad <3s clips to 3.10s so ReAPI Kling Motion Control accepts them.
+    if (sourceDurationSeconds === undefined) {
+      await ensureSourceVideoBuffer();
+    }
+    if (
+      typeof sourceDurationSeconds === "number" &&
+      sourceDurationSeconds < MOTION_CONTROL_MIN_DRIVING_SECONDS
+    ) {
+      const keepAudio = input.generateAudio === true;
+      const paddedKey = `videos/hooks/${input.userId}/${input.projectId}/${input.videoId}/${keepAudio ? "motion-driving-padded-audio" : "motion-driving-padded"}.mp4`;
+      const existingPadded = await getStoredObject(paddedKey);
+      if (existingPadded) {
+        drivingVideoUrl = existingPadded.url;
+      } else {
+        const videoBytes = await ensureSourceVideoBuffer();
+        const paddedBytes = await padShortMotionControlVideo(
+          videoBytes,
+          sourceDurationSeconds,
+          undefined,
+          keepAudio,
+        );
+        const uploadedPadded = await uploadBufferToStorage({
+          buffer: paddedBytes,
+          cacheControl: "public, max-age=31536000, immutable",
+          contentType: "video/mp4",
+          key: paddedKey,
+        });
+        drivingVideoUrl = uploadedPadded.url;
+      }
+    } else {
+      drivingVideoUrl = await ensureSourceVideoUrl();
+    }
+  }
+
+  // Stage 2: Kling v2.6 Motion Control video generation (crash-safe submit-once + recovery).
+  const requestFingerprint = createGenerationRequestFingerprint({
+    aspectRatio: input.aspectRatio,
+    durationSeconds: input.durationSeconds,
+    model: input.model ?? null,
+    prompt,
+    provider: "reapi",
+    resolution: input.resolution,
+    referenceImageUrl: input.avatarImageUrl,
+    referenceImageUrls: input.referenceImageUrls,
+    ...(input.ownedImageReferences ? { ownedImageReferences: input.ownedImageReferences } : {}),
+    referenceVideoDurationSeconds: input.referenceVideoDurationSeconds ?? null,
+    referenceVideoUrl: input.referenceVideoUrl ?? null,
+    ...(input.generateAudio !== undefined ? { generateAudio: input.generateAudio } : {}),
+    ...(input.motionControlSceneTimeSeconds !== undefined
+      ? { motionControlSceneTimeSeconds: input.motionControlSceneTimeSeconds }
+      : {}),
+    videoId: input.videoId,
+  });
+  const reservation = await context.store.reserveGenerationProviderOperation({
+    jobId: job.id,
+    metadata: { role: "primary" },
+    operationKey: primaryOperationKey,
+    provider: "reapi",
+    requestFingerprint,
+  });
+  const action = assertProviderOperationCanContinue(reservation);
+  if (
+    collectionOnly &&
+    (action !== "resume" ||
+      !["provider_succeeded", "output_persisted"].includes(reservation.operation.status))
+  ) {
+    throw new ProviderOperationTerminalError(
+      "Collection recovery cannot submit a new provider generation.",
+    );
+  }
+  let operationSubmitted = action === "resume";
+  const providerOperationId =
+    action === "resume" ? reservation.operation.provider_operation_id ?? undefined : undefined;
+  const providerOutputUrl =
+    action === "resume" ? reservation.operation.output_url ?? undefined : undefined;
+
+  try {
+    await context.checkpoint({
+      progress: 50,
+      stage: "waiting_for_video_provider",
+      status: "waiting_external_service",
+    });
+    let videoBuffer = await generateReapiMotionControlVideoBuffer({
+      sceneFrameUrl,
+      drivingVideoUrl,
+      generateAudio: input.generateAudio ?? false,
+      userInstructions: prompt,
+      providerOperationId,
+      providerOutputUrl,
+      onOperationCreated: async (operationId) => {
+        await context.store.markGenerationProviderSubmitted({
+          jobId: job.id,
+          operationKey: primaryOperationKey,
+          providerOperationId: operationId,
+        });
+        operationSubmitted = true;
+      },
+      onOperationSucceeded: async (operationId, outputUrl, usage) => {
+        await context.store.markGenerationProviderSucceeded({
+          jobId: job.id,
+          metadata: {
+            provider: "reapi",
+            role: "primary",
+            ...(usage?.costUsd !== undefined ? { providerCostUsd: usage.costUsd } : {}),
+            ...(usage?.generationId ? { generationId: usage.generationId } : {}),
+          },
+          operationKey: primaryOperationKey,
+          outputUrl,
+          providerOperationId: operationId,
+        });
+      },
+    });
+
+    const trimTargetSeconds = input.referenceVideoDurationSeconds ?? sourceDurationSeconds;
+    if (
+      typeof trimTargetSeconds === "number" &&
+      trimTargetSeconds > 0 &&
+      trimTargetSeconds < MOTION_CONTROL_MIN_DRIVING_SECONDS
+    ) {
+      await context.checkpoint({
+        progress: 82,
+        stage: "trimming_motion_video",
+        status: "processing",
+      });
+      videoBuffer = await trimMotionControlVideo(videoBuffer, trimTargetSeconds);
+    }
+
+    let actualDurationSeconds: number | undefined;
+    try {
+      actualDurationSeconds = readMp4DurationSeconds(videoBuffer);
+    } catch {
+      actualDurationSeconds = trimTargetSeconds ?? input.durationSeconds;
+    }
+
+    return {
+      buffer: videoBuffer,
+      operationKey: primaryOperationKey,
+      provider: "reapi" as const,
+      actualDurationSeconds,
+    };
+  } catch (error) {
+    if (error instanceof ProviderOperationTerminalError) {
+      await context.store.markGenerationProviderFailed({
+        errorCode: error.code,
+        errorMessage: error.message,
+        jobId: job.id,
+        operationKey: primaryOperationKey,
+        retryAllowed: false,
+      });
+      throw error;
+    }
+    if (operationSubmitted || providerOperationId) {
+      throw toProviderPollingRetry(error);
+    }
+    return persistProviderSubmissionFailure({
+      error,
+      jobId: job.id,
+      operationKey: primaryOperationKey,
+      store: context.store,
+    });
+  }
+}
+
+async function generateTalkingHeadAutoSceneVideo(
+  job: BackgroundJobRow,
+  context: WorkerJobContext,
+  input: GenerateHookVideoInput,
+  prompt: string,
+) {
+  const autoScene = input.talkingHeadAutoScene;
+  if (!autoScene) {
+    throw new ProviderRequestNotSubmittedError(
+      "Talking Head automatic scene generation is missing its source frame details.",
+    );
+  }
+  const primaryOperationKey = "primary-reapi";
+  const sceneOperationKey = "talking-head-scene-frame-reapi";
+  const collectionOnly =
+    isJsonObject(job.input_json) && job.input_json.providerOutputRecovery !== undefined;
+  const existingPrimary = await context.store.getGenerationProviderOperation({
+    jobId: job.id,
+    operationKey: primaryOperationKey,
+  });
+  const primaryAlreadySubmitted = Boolean(
+    existingPrimary && (existingPrimary.provider_operation_id || existingPrimary.output_url),
+  );
+
+  const existingSceneOp = await context.store.getGenerationProviderOperation({
+    jobId: job.id,
+    operationKey: sceneOperationKey,
+  });
+  const savedPromptMeta =
+    isJsonObject(existingPrimary?.metadata) &&
+    typeof existingPrimary.metadata.stage2Prompt === "string" &&
+    existingPrimary.metadata.stage2Prompt.trim()
+      ? existingPrimary.metadata
+      : isJsonObject(existingSceneOp?.metadata) &&
+          typeof existingSceneOp.metadata.stage2Prompt === "string" &&
+          existingSceneOp.metadata.stage2Prompt.trim()
+        ? existingSceneOp.metadata
+        : undefined;
+  const savedStage2Prompt =
+    savedPromptMeta && typeof savedPromptMeta.stage2Prompt === "string"
+      ? savedPromptMeta.stage2Prompt
+      : undefined;
+  const savedStage2PromptSource: "llm" | "fallback" | undefined =
+    savedPromptMeta?.stage2PromptSource === "llm"
+      ? "llm"
+      : savedPromptMeta?.stage2PromptSource === "fallback"
+        ? "fallback"
+        : undefined;
+  const savedStage2PromptModel =
+    savedPromptMeta && typeof savedPromptMeta.stage2PromptModel === "string"
+      ? savedPromptMeta.stage2PromptModel
+      : undefined;
+
+  let sceneFrameUrl = "";
+  let stage2Prompt = savedStage2Prompt ?? prompt;
+  let stage2PromptSource: "llm" | "fallback" = savedStage2PromptSource ?? "fallback";
+  let stage2PromptModel: string | undefined = savedStage2PromptModel;
+  let resolvedPhotos: string[] | undefined;
+  let resolvedAudioUrls = input.referenceAudioUrls;
+  let resolvedAudioDurations = input.referenceAudioDurationSeconds;
+
+  const ensureResolvedPhotos = async () => {
+    if (!resolvedPhotos) {
+      resolvedPhotos = input.ownedImageReferences
+        ? await resolveOwnedVideoImages(input.ownedImageReferences, job.user_id ?? "")
+        : await Promise.all(
+            input.referenceImageUrls.map((url) =>
+              resolveOwnedPrivateMediaUrl(url, job.user_id ?? ""),
+            ),
+          );
+    }
+    return resolvedPhotos;
+  };
+
+  if (!primaryAlreadySubmitted && !collectionOnly) {
+    // Stage 1: Automatic identity-swapped & cleaned scene frame (Nano Banana 2.1 2k),
+    // running in parallel with the lightweight personalized Stage 2 performance prompt builder.
+    const sceneKey = `videos/hooks/${input.userId}/${input.projectId}/${input.videoId}/talking-head-scene-frame.png`;
+
+    const promptPromise = savedStage2Prompt
+      ? Promise.resolve({
+          prompt: savedStage2Prompt,
+          source: savedStage2PromptSource ?? ("fallback" as const),
+          model: savedStage2PromptModel,
+        })
+      : autoScene.script?.trim()
+        ? resolveTalkingHeadAutoStage2Prompt({
+            referenceId: autoScene.referenceId,
+            script: autoScene.script,
+            durationSeconds: input.durationSeconds,
+            generateAudio: input.generateAudio ?? true,
+            voiceReference: input.referenceAudioUrls.length === 1,
+            identityPhotoCount: input.referenceImageUrls.length,
+            deliveryStyle: autoScene.deliveryStyle,
+            businessContext: autoScene.businessContext,
+          })
+        : Promise.resolve({
+            prompt,
+            source: "fallback" as const,
+            model: undefined,
+          });
+
+    const existingScene = await getStoredObject(sceneKey);
+    if (existingScene) {
+      sceneFrameUrl = existingScene.url;
+      const resolvedPromptResult = await promptPromise;
+      stage2Prompt = resolvedPromptResult.prompt;
+      stage2PromptSource = resolvedPromptResult.source;
+      stage2PromptModel = resolvedPromptResult.model;
+    } else {
+      const sceneAlreadySubmitted = Boolean(
+        existingSceneOp?.provider_operation_id &&
+          ["submitted", "provider_succeeded", "output_persisted"].includes(
+            existingSceneOp.status,
+          ),
+      );
+      // Resolve signed influencer photos BEFORE reserving the Stage 1 provider
+      // operation so a local storage/signing issue never poisons the reservation.
+      let stage1Photos = input.referenceImageUrls;
+      if (!sceneAlreadySubmitted) {
+        await context.checkpoint({
+          progress: 15,
+          stage: "preparing_talking_head_scene_frame",
+          status: "processing",
+        });
+        stage1Photos = await ensureResolvedPhotos();
+      }
+
+      const sceneFingerprint = createGenerationRequestFingerprint({
+        stage: "talking_head_scene_frame",
+        aspectRatio: input.aspectRatio,
+        model: input.model ?? null,
+        provider: "reapi",
+        referenceImageUrls: input.referenceImageUrls,
+        ...(input.ownedImageReferences
+          ? { ownedImageReferences: input.ownedImageReferences }
+          : {}),
+        talkingHeadAutoScene: autoScene,
+        videoId: input.videoId,
+      });
+      const sceneReservation = await context.store.reserveGenerationProviderOperation({
+        jobId: job.id,
+        metadata: { role: "talking_head_scene_frame" },
+        operationKey: sceneOperationKey,
+        provider: "reapi",
+        requestFingerprint: sceneFingerprint,
+      });
+      const sceneAction = assertProviderOperationCanContinue(sceneReservation);
+      let sceneSubmitted = sceneAction === "resume";
+      const sceneOperationId =
+        sceneAction === "resume"
+          ? sceneReservation.operation.provider_operation_id ?? undefined
+          : undefined;
+      const sceneOutputUrl =
+        sceneAction === "resume"
+          ? sceneReservation.operation.output_url ?? undefined
+          : undefined;
+
+      try {
+        await context.checkpoint({
+          progress: 25,
+          stage: "waiting_for_scene_frame_provider",
+          status: "waiting_external_service",
+        });
+        const swapped = await generateReapiTalkingHeadSceneFrameBuffer({
+          sourceFrameUrl: autoScene.sourceFrameUrl,
+          referenceImageUrls: stage1Photos,
+          aspectRatio: input.aspectRatio,
+          providerOperationId: sceneOperationId,
+          providerOutputUrl: sceneOutputUrl,
+          onOperationCreated: async (operationId) => {
+            await context.store.markGenerationProviderSubmitted({
+              jobId: job.id,
+              operationKey: sceneOperationKey,
+              providerOperationId: operationId,
+            });
+            sceneSubmitted = true;
+          },
+          onOperationSucceeded: async (operationId, outputUrl, usage) => {
+            await context.store.markGenerationProviderSucceeded({
+              jobId: job.id,
+              metadata: {
+                provider: "reapi",
+                role: "talking_head_scene_frame",
+                ...(usage?.costUsd !== undefined ? { providerCostUsd: usage.costUsd } : {}),
+                ...(usage?.generationId ? { generationId: usage.generationId } : {}),
+              },
+              operationKey: sceneOperationKey,
+              outputUrl,
+              providerOperationId: operationId,
+            });
+          },
+        });
+        const uploadedScene = await uploadBufferToStorage({
+          buffer: swapped.buffer,
+          cacheControl: "public, max-age=31536000, immutable",
+          contentType: swapped.contentType,
+          key: sceneKey,
+        });
+        const resolvedPromptResult = await promptPromise;
+        stage2Prompt = resolvedPromptResult.prompt;
+        stage2PromptSource = resolvedPromptResult.source;
+        stage2PromptModel = resolvedPromptResult.model;
+        await context.store.markGenerationOutputPersisted({
+          jobId: job.id,
+          metadata: {
+            provider: "reapi",
+            role: "talking_head_scene_frame",
+            stage2Prompt,
+            stage2PromptSource,
+            ...(stage2PromptModel ? { stage2PromptModel } : {}),
+          },
+          operationKey: sceneOperationKey,
+          outputReference: uploadedScene.key,
+          outputUrl: uploadedScene.url,
+        });
+        sceneFrameUrl = uploadedScene.url;
+      } catch (error) {
+        if (error instanceof ProviderOperationTerminalError) {
+          await context.store.markGenerationProviderFailed({
+            errorCode: error.code,
+            errorMessage: error.message,
+            jobId: job.id,
+            operationKey: sceneOperationKey,
+            retryAllowed: false,
+          });
+          throw error;
+        }
+        if (sceneSubmitted || sceneOperationId) {
+          throw toProviderPollingRetry(error);
+        }
+        return persistProviderSubmissionFailure({
+          error,
+          jobId: job.id,
+          operationKey: sceneOperationKey,
+          store: context.store,
+        });
+      }
+    }
+
+    // Prepare Stage 2 inputs (signed photos + optional verified voice duration)
+    // BEFORE reserving primary-reapi so bad local media never poisons Stage 2.
+    await ensureResolvedPhotos();
+    if (input.referenceAudioUrls.length === 1) {
+      const signedVoiceUrl = await resolveOwnedPrivateMediaUrl(
+        input.referenceAudioUrls[0],
+        job.user_id ?? "",
+      );
+      const minSeconds = input.model === "seedance_2_5" ? 5 : 1;
+      const maxSeconds = input.model === "seedance_2_5" ? 30 : 15;
+      if (
+        !input.generateAudio ||
+        (input.model !== "seedance_2_5" && input.model !== "wan_3_0")
+      ) {
+        throw new ProviderRequestNotSubmittedError(
+          "The saved Talking Head voice reference is invalid.",
+        );
+      }
+      const maxBytes = 15 * 1024 ** 2;
+      let duration: number;
+      try {
+        const bytes = await downloadAudioToBuffer(signedVoiceUrl, {
+          maxBytes,
+          timeoutMs: 30_000,
+          redirect: "error",
+        });
+        duration = await probeAudio(bytes, {}, { maxBytes, formats: "mp3,wav" });
+      } catch (cause) {
+        throw new ProviderRequestNotSubmittedError(
+          "Could not verify the voice reference. Choose a complete, playable MP3 or WAV file.",
+          {
+            cause,
+            retryable: !(cause instanceof AudioError) || cause.status === 503,
+          },
+        );
+      }
+      if (duration < minSeconds || duration > maxSeconds) {
+        throw new ProviderRequestNotSubmittedError(
+          `Choose a voice reference that measures ${minSeconds} to ${maxSeconds} seconds.`,
+        );
+      }
+      resolvedAudioUrls = [signedVoiceUrl];
+      resolvedAudioDurations = [duration];
+    }
+  }
+
+  // Stage 2: Talking Head video generation on ReAPI (Seedance 2.5 / WAN 3.0 / Kling 4.0).
+  const requestFingerprint = createGenerationRequestFingerprint({
+    aspectRatio: input.aspectRatio,
+    durationSeconds: input.durationSeconds,
+    model: input.model ?? null,
+    prompt,
+    provider: "reapi",
+    resolution: input.resolution,
+    referenceImageUrls: input.referenceImageUrls,
+    ...(input.ownedImageReferences ? { ownedImageReferences: input.ownedImageReferences } : {}),
+    ...(input.referenceAudioUrls.length ? { referenceAudioUrls: input.referenceAudioUrls } : {}),
+    ...(input.referenceAudioDurationSeconds.length
+      ? { referenceAudioDurationSeconds: input.referenceAudioDurationSeconds }
+      : {}),
+    ...(input.generateAudio !== undefined ? { generateAudio: input.generateAudio } : {}),
+    talkingHeadAutoScene: autoScene,
+    videoId: input.videoId,
+  });
+  const reservation = await context.store.reserveGenerationProviderOperation({
+    jobId: job.id,
+    metadata: { role: "primary" },
+    operationKey: primaryOperationKey,
+    provider: "reapi",
+    requestFingerprint,
+  });
+  const action = assertProviderOperationCanContinue(reservation);
+  if (
+    collectionOnly &&
+    (action !== "resume" ||
+      !["provider_succeeded", "output_persisted"].includes(reservation.operation.status))
+  ) {
+    throw new ProviderOperationTerminalError(
+      "Collection recovery cannot submit a new provider generation.",
+    );
+  }
+  let operationSubmitted = action === "resume";
+  const providerOperationId =
+    action === "resume" ? reservation.operation.provider_operation_id ?? undefined : undefined;
+  const providerOutputUrl =
+    action === "resume" ? reservation.operation.output_url ?? undefined : undefined;
+
+  try {
+    await context.checkpoint({
+      progress: 50,
+      stage: "waiting_for_video_provider",
+      status: "waiting_external_service",
+    });
+    const model = input.model;
+    if (model !== "seedance_2_5" && model !== "wan_3_0" && model !== "kling_4_0") {
+      throw new ProviderRequestNotSubmittedError(
+        "Talking Head automatic scene generation supports Seedance 2.5, WAN 3.0, or Kling 4.0.",
+      );
+    }
+    const hasVoiceReference = resolvedAudioUrls.length === 1;
+    const useReferenceMode =
+      hasVoiceReference ||
+      ((model === "seedance_2_5" || model === "wan_3_0") && input.durationSeconds > 15);
+    const stage2Photos = resolvedPhotos ?? input.referenceImageUrls;
+    const stage2PromptLimit = getVideoPromptCharacterLimit({
+      model,
+      provider: "reapi",
+      hasReferenceVideo: false,
+    });
+    const finalStage2Prompt =
+      typeof stage2PromptLimit === "number" && stage2Prompt.length > stage2PromptLimit
+        ? prompt
+        : stage2Prompt;
+    const buffer = await generateReapiVideoBuffer({
+      aspectRatio: input.aspectRatio,
+      durationSeconds: input.durationSeconds,
+      model,
+      prompt: finalStage2Prompt,
+      resolution: input.resolution,
+      generateAudio: input.generateAudio ?? true,
+      ...(useReferenceMode
+        ? {
+            startingFrameImageUrl: undefined,
+            referenceImageUrls: [sceneFrameUrl, ...stage2Photos],
+            referenceAudioUrls: hasVoiceReference ? resolvedAudioUrls : [],
+            referenceAudioDurationSeconds: hasVoiceReference ? resolvedAudioDurations : [],
+          }
+        : {
+            startingFrameImageUrl: sceneFrameUrl,
+            referenceImageUrls: stage2Photos,
+            referenceAudioUrls: [],
+            referenceAudioDurationSeconds: [],
+          }),
+      providerOperationId,
+      providerOutputUrl,
+      onOperationCreated: async (operationId) => {
+        await context.store.markGenerationProviderSubmitted({
+          jobId: job.id,
+          operationKey: primaryOperationKey,
+          providerOperationId: operationId,
+        });
+        operationSubmitted = true;
+      },
+      onOperationSucceeded: async (operationId, outputUrl, usage) => {
+        await context.store.markGenerationProviderSucceeded({
+          jobId: job.id,
+          metadata: {
+            provider: "reapi",
+            role: "primary",
+            stage2Prompt: finalStage2Prompt,
+            stage2PromptSource,
+            ...(stage2PromptModel ? { stage2PromptModel } : {}),
+            ...(usage?.costUsd !== undefined ? { providerCostUsd: usage.costUsd } : {}),
+            ...(usage?.generationId ? { generationId: usage.generationId } : {}),
+          },
+          operationKey: primaryOperationKey,
+          outputUrl,
+          providerOperationId: operationId,
+        });
+      },
+    });
+    return {
+      buffer,
+      finalPrompt: finalStage2Prompt,
+      operationKey: primaryOperationKey,
+      provider: "reapi" as const,
+    };
+  } catch (error) {
+    if (error instanceof ProviderOperationTerminalError) {
+      await context.store.markGenerationProviderFailed({
+        errorCode: error.code,
+        errorMessage: error.message,
+        jobId: job.id,
+        operationKey: primaryOperationKey,
+        retryAllowed: false,
+      });
+      throw error;
+    }
+    if (operationSubmitted || providerOperationId) {
+      throw toProviderPollingRetry(error);
+    }
+    return persistProviderSubmissionFailure({
+      error,
+      jobId: job.id,
+      operationKey: primaryOperationKey,
+      store: context.store,
+    });
+  }
+}
+
+async function generateWallTextAutoSceneVideo(
+  job: BackgroundJobRow,
+  context: WorkerJobContext,
+  input: GenerateHookVideoInput,
+  prompt: string,
+) {
+  const autoScene = input.wallTextAutoScene;
+  if (!autoScene) {
+    throw new ProviderRequestNotSubmittedError(
+      "Text on screen automatic scene generation is missing its source frame details.",
+    );
+  }
+  const primaryOperationKey = "primary-reapi";
+  const sceneOperationKey = "wall-text-scene-frame-reapi";
+  const collectionOnly =
+    isJsonObject(job.input_json) && job.input_json.providerOutputRecovery !== undefined;
+  const existingPrimary = await context.store.getGenerationProviderOperation({
+    jobId: job.id,
+    operationKey: primaryOperationKey,
+  });
+  const primaryAlreadySubmitted = Boolean(
+    existingPrimary && (existingPrimary.provider_operation_id || existingPrimary.output_url),
+  );
+
+  const model = input.model;
+  if (
+    model !== "kling_3_0" &&
+    model !== "kling_4_0" &&
+    model !== "seedance_2_5" &&
+    model !== "wan_3_0" &&
+    model !== "google_omni" &&
+    model !== "flux_3"
+  ) {
+    throw new ProviderRequestNotSubmittedError(
+      "Text on screen automatic scene generation requires Kling 3.0, Kling 4.0, Seedance 2.5, WAN 3.0, Omni Flash, or FLUX 3.",
+    );
+  }
+  const forwardsIdentityPhotos =
+    model === "kling_4_0" || model === "seedance_2_5" || model === "wan_3_0";
+
+  let sceneFrameUrl = "";
+  let resolvedPhotos: string[] | undefined;
+
+  const ensureResolvedPhotos = async () => {
+    if (!resolvedPhotos) {
+      resolvedPhotos = input.ownedImageReferences
+        ? await resolveOwnedVideoImages(input.ownedImageReferences, job.user_id ?? "")
+        : await Promise.all(
+            input.referenceImageUrls.map((url) =>
+              resolveOwnedPrivateMediaUrl(url, job.user_id ?? ""),
+            ),
+          );
+    }
+    return resolvedPhotos;
+  };
+
+  if (!primaryAlreadySubmitted && !collectionOnly) {
+    // Stage 1: Automatic text-free identity-swapped starting frame (Nano Banana 2.1 2k).
+    const sceneKey = `videos/hooks/${input.userId}/${input.projectId}/${input.videoId}/wall-text-scene-frame.png`;
+    const existingScene = await getStoredObject(sceneKey);
+    if (existingScene) {
+      sceneFrameUrl = existingScene.url;
+    } else {
+      const existingSceneOp = await context.store.getGenerationProviderOperation({
+        jobId: job.id,
+        operationKey: sceneOperationKey,
+      });
+      const sceneAlreadySubmitted = Boolean(
+        existingSceneOp?.provider_operation_id &&
+          ["submitted", "provider_succeeded", "output_persisted"].includes(
+            existingSceneOp.status,
+          ),
+      );
+      // Resolve signed influencer photos BEFORE reserving Stage 1 so a local
+      // storage/signing failure never poisons the Stage 1 reservation.
+      let stage1Photos = input.referenceImageUrls;
+      if (!sceneAlreadySubmitted) {
+        await context.checkpoint({
+          progress: 15,
+          stage: "preparing_wall_text_scene_frame",
+          status: "processing",
+        });
+        stage1Photos = await ensureResolvedPhotos();
+      }
+
+      const sceneFingerprint = createGenerationRequestFingerprint({
+        stage: "wall_text_scene_frame",
+        aspectRatio: input.aspectRatio,
+        model: input.model ?? null,
+        provider: "reapi",
+        referenceImageUrls: input.referenceImageUrls,
+        ...(input.ownedImageReferences
+          ? { ownedImageReferences: input.ownedImageReferences }
+          : {}),
+        wallTextAutoScene: autoScene,
+        videoId: input.videoId,
+      });
+      const sceneReservation = await context.store.reserveGenerationProviderOperation({
+        jobId: job.id,
+        metadata: { role: "wall_text_scene_frame" },
+        operationKey: sceneOperationKey,
+        provider: "reapi",
+        requestFingerprint: sceneFingerprint,
+      });
+      const sceneAction = assertProviderOperationCanContinue(sceneReservation);
+      let sceneSubmitted = sceneAction === "resume";
+      const sceneOperationId =
+        sceneAction === "resume"
+          ? sceneReservation.operation.provider_operation_id ?? undefined
+          : undefined;
+      const sceneOutputUrl =
+        sceneAction === "resume"
+          ? sceneReservation.operation.output_url ?? undefined
+          : undefined;
+
+      try {
+        await context.checkpoint({
+          progress: 25,
+          stage: "waiting_for_scene_frame_provider",
+          status: "waiting_external_service",
+        });
+        const swapped = await generateReapiWallTextSceneFrameBuffer({
+          sourceFrameUrl: autoScene.sourceFrameUrl,
+          referenceImageUrls: stage1Photos,
+          aspectRatio: input.aspectRatio,
+          providerOperationId: sceneOperationId,
+          providerOutputUrl: sceneOutputUrl,
+          onOperationCreated: async (operationId) => {
+            await context.store.markGenerationProviderSubmitted({
+              jobId: job.id,
+              operationKey: sceneOperationKey,
+              providerOperationId: operationId,
+            });
+            sceneSubmitted = true;
+          },
+          onOperationSucceeded: async (operationId, outputUrl, usage) => {
+            await context.store.markGenerationProviderSucceeded({
+              jobId: job.id,
+              metadata: {
+                provider: "reapi",
+                role: "wall_text_scene_frame",
+                ...(usage?.costUsd !== undefined ? { providerCostUsd: usage.costUsd } : {}),
+                ...(usage?.generationId ? { generationId: usage.generationId } : {}),
+              },
+              operationKey: sceneOperationKey,
+              outputUrl,
+              providerOperationId: operationId,
+            });
+          },
+        });
+        const uploadedScene = await uploadBufferToStorage({
+          buffer: swapped.buffer,
+          cacheControl: "public, max-age=31536000, immutable",
+          contentType: swapped.contentType,
+          key: sceneKey,
+        });
+        await context.store.markGenerationOutputPersisted({
+          jobId: job.id,
+          metadata: {
+            provider: "reapi",
+            role: "wall_text_scene_frame",
+          },
+          operationKey: sceneOperationKey,
+          outputReference: uploadedScene.key,
+          outputUrl: uploadedScene.url,
+        });
+        sceneFrameUrl = uploadedScene.url;
+      } catch (error) {
+        if (error instanceof ProviderOperationTerminalError) {
+          await context.store.markGenerationProviderFailed({
+            errorCode: error.code,
+            errorMessage: error.message,
+            jobId: job.id,
+            operationKey: sceneOperationKey,
+            retryAllowed: false,
+          });
+          throw error;
+        }
+        if (sceneSubmitted || sceneOperationId) {
+          throw toProviderPollingRetry(error);
+        }
+        return persistProviderSubmissionFailure({
+          error,
+          jobId: job.id,
+          operationKey: sceneOperationKey,
+          store: context.store,
+        });
+      }
+    }
+
+    // For multi-reference Stage 2 models, resolve signed influencer photos
+    // BEFORE reserving primary-reapi so bad local media never poisons Stage 2.
+    if (forwardsIdentityPhotos) {
+      await ensureResolvedPhotos();
+    }
+  }
+
+  // Stage 2: Controlled beat-prompt video animation on ReAPI (default Kling 3.0).
+  const requestFingerprint = createGenerationRequestFingerprint({
+    aspectRatio: input.aspectRatio,
+    durationSeconds: input.durationSeconds,
+    model,
+    prompt,
+    provider: "reapi",
+    resolution: input.resolution,
+    referenceImageUrls: input.referenceImageUrls,
+    ...(input.ownedImageReferences ? { ownedImageReferences: input.ownedImageReferences } : {}),
+    ...(input.generateAudio !== undefined ? { generateAudio: input.generateAudio } : {}),
+    wallTextAutoScene: autoScene,
+    videoId: input.videoId,
+  });
+  const reservation = await context.store.reserveGenerationProviderOperation({
+    jobId: job.id,
+    metadata: { role: "primary" },
+    operationKey: primaryOperationKey,
+    provider: "reapi",
+    requestFingerprint,
+  });
+  const action = assertProviderOperationCanContinue(reservation);
+  if (
+    collectionOnly &&
+    (action !== "resume" ||
+      !["provider_succeeded", "output_persisted"].includes(reservation.operation.status))
+  ) {
+    throw new ProviderOperationTerminalError(
+      "Collection recovery cannot submit a new provider generation.",
+    );
+  }
+  let operationSubmitted = action === "resume";
+  const providerOperationId =
+    action === "resume" ? reservation.operation.provider_operation_id ?? undefined : undefined;
+  const providerOutputUrl =
+    action === "resume" ? reservation.operation.output_url ?? undefined : undefined;
+
+  try {
+    await context.checkpoint({
+      progress: 50,
+      stage: "waiting_for_video_provider",
+      status: "waiting_external_service",
+    });
+    const stage2Photos = forwardsIdentityPhotos
+      ? (resolvedPhotos ?? input.referenceImageUrls)
+      : [];
+    const buffer = await generateReapiVideoBuffer({
+      aspectRatio: input.aspectRatio,
+      durationSeconds: input.durationSeconds,
+      model,
+      prompt,
+      resolution: input.resolution,
+      generateAudio: input.generateAudio ?? false,
+      startingFrameImageUrl: sceneFrameUrl,
+      referenceImageUrls: stage2Photos,
+      referenceAudioUrls: [],
+      referenceAudioDurationSeconds: [],
+      providerOperationId,
+      providerOutputUrl,
+      onOperationCreated: async (operationId) => {
+        await context.store.markGenerationProviderSubmitted({
+          jobId: job.id,
+          operationKey: primaryOperationKey,
+          providerOperationId: operationId,
+        });
+        operationSubmitted = true;
+      },
+      onOperationSucceeded: async (operationId, outputUrl, usage) => {
+        await context.store.markGenerationProviderSucceeded({
+          jobId: job.id,
+          metadata: {
+            provider: "reapi",
+            role: "primary",
+            stage2Prompt: prompt,
+            ...(usage?.costUsd !== undefined ? { providerCostUsd: usage.costUsd } : {}),
+            ...(usage?.generationId ? { generationId: usage.generationId } : {}),
+          },
+          operationKey: primaryOperationKey,
+          outputUrl,
+          providerOperationId: operationId,
+        });
+      },
+    });
+    return {
+      buffer,
+      finalPrompt: prompt,
+      operationKey: primaryOperationKey,
+      provider: "reapi" as const,
+    };
+  } catch (error) {
+    if (error instanceof ProviderOperationTerminalError) {
+      await context.store.markGenerationProviderFailed({
+        errorCode: error.code,
+        errorMessage: error.message,
+        jobId: job.id,
+        operationKey: primaryOperationKey,
+        retryAllowed: false,
+      });
+      throw error;
+    }
+    if (operationSubmitted || providerOperationId) {
+      throw toProviderPollingRetry(error);
+    }
+    return persistProviderSubmissionFailure({
+      error,
+      jobId: job.id,
+      operationKey: primaryOperationKey,
+      store: context.store,
+    });
+  }
 }
 
 async function generateWithProvider(
@@ -540,7 +1733,8 @@ async function generateProviderBuffer(
   params: {
     aspectRatio: HookVideoAspectRatio;
     durationSeconds: number;
-    model?: "google_omni" | "seedance_2_5" | "kling_3_0" | "kling_4_0" | "wan_3_0" | "flux_3";
+    model?: "google_omni" | "seedance_2_5" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "wan_3_0" | "flux_3";
+  motionControlSceneTimeSeconds?: number;
     onOperationCreated: (operationId: string) => Promise<void>;
     prompt: string;
     providerOperationId?: string;
@@ -564,6 +1758,7 @@ async function generateProviderBuffer(
   }
   if (provider === "openrouter") {
     if (params.model === "wan_3_0") return generateOpenRouterWanVideoBuffer({ ...params, onOperationSucceeded });
+    if (params.model === "google_omni") return generateOpenRouterOmniVideoBuffer({ ...params, onOperationSucceeded });
     return generateOpenRouterSeedanceVideoBuffer({ ...params, onOperationSucceeded });
   }
   if (provider === "gemini") {
@@ -606,6 +1801,7 @@ function buildOutput(params: {
   provider: HookVideoProvider;
   uploaded: { key: string; url: string };
   outputDurationSeconds?: number;
+  finalPrompt?: string;
   referenceSoundtrack: ReturnType<typeof getGenerationReferenceSoundtrack>;
 }) {
   return {
@@ -613,6 +1809,7 @@ function buildOutput(params: {
     fileSizeBytes: params.bufferSize,
     key: params.uploaded.key,
     ok: true,
+    ...(params.finalPrompt ? { prompt: params.finalPrompt } : {}),
     provider: params.provider,
     ratio: params.input.aspectRatio,
     resolution: params.input.resolution,
@@ -638,6 +1835,7 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
   if (job.input_json.generateAudio !== undefined && typeof job.input_json.generateAudio !== "boolean") throw new ProviderRequestNotSubmittedError("Choose a valid sound setting.");
   const model =
     job.input_json.model === "wan_3_0" ? "wan_3_0" :
+    job.input_json.model === "kling_motion_control" ? "kling_motion_control" :
     job.input_json.model === "kling_4_0" ? "kling_4_0" :
     job.input_json.model === "kling_3_0" ? "kling_3_0" :
     job.input_json.model === "flux_3" ? "flux_3" :
@@ -673,7 +1871,7 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
     provider,
     referenceVideoDurationSeconds: getOptionalDurationSeconds(
       job.input_json.referenceVideoDurationSeconds,
-      model === "seedance_2_5" ? 30 : referenceVideoMode ? 10 : model === "wan_3_0" ? 15 : 3,
+      model === "seedance_2_5" || model === "kling_motion_control" ? MOTION_CONTROL_MAX_SOURCE_SECONDS : referenceVideoMode ? 10 : model === "wan_3_0" ? 15 : 3,
     ),
     referenceVideoUrl,
     referenceVideoMode,
@@ -686,6 +1884,187 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
   const savedInput = job.input_json;
   const hasStartingFrame = ["startingFrameImageUrl", "startingFrameAssetId", "startingFrameJobId", "startingFrameReceipt", "startingFrameSource"]
     .some(field => savedInput[field] !== undefined);
+  if (model === "kling_motion_control") {
+    const rawSceneTime = savedInput.motionControlSceneTimeSeconds;
+    const validSceneTime =
+      rawSceneTime === undefined ||
+      (typeof rawSceneTime === "number" &&
+        Number.isFinite(rawSceneTime) &&
+        rawSceneTime >= 0 &&
+        (sharedInput.referenceVideoDurationSeconds === undefined ||
+          rawSceneTime < sharedInput.referenceVideoDurationSeconds));
+    if (
+      promptMode !== "direct" ||
+      provider !== "reapi" ||
+      hasStartingFrame ||
+      !sharedInput.referenceVideoUrl ||
+      sharedInput.referenceImageUrls.length < 1 ||
+      sharedInput.referenceImageUrls.length > 5 ||
+      sharedInput.referenceAudioUrls.length > 0 ||
+      sharedInput.referenceVideoMode !== undefined ||
+      (sharedInput.referenceVideoDurationSeconds !== undefined &&
+        sharedInput.referenceVideoDurationSeconds < MOTION_CONTROL_MIN_SOURCE_SECONDS) ||
+      !validSceneTime
+    ) {
+      throw new ProviderRequestNotSubmittedError(
+        "Kling Motion Control requires a source video, 1 to 5 influencer photos, and ReAPI without starting-frame or audio references.",
+      );
+    }
+    if (typeof rawSceneTime === "number" && rawSceneTime > 0) {
+      sharedInput.motionControlSceneTimeSeconds = rawSceneTime;
+    }
+  }
+  if (savedInput.talkingHeadAutoScene !== undefined) {
+    const rawAuto = savedInput.talkingHeadAutoScene;
+    const hex64 = /^[a-f0-9]{64}$/;
+    const refIdPattern = /^talking-[a-z0-9-]{1,80}$/;
+    const parsedAuto =
+      isJsonObject(rawAuto) &&
+      rawAuto.version === 1 &&
+      typeof rawAuto.referenceId === "string" &&
+      refIdPattern.test(rawAuto.referenceId) &&
+      typeof rawAuto.sourceSha256 === "string" &&
+      hex64.test(rawAuto.sourceSha256) &&
+      typeof rawAuto.frameSha256 === "string" &&
+      hex64.test(rawAuto.frameSha256)
+        ? {
+            version: 1 as const,
+            referenceId: rawAuto.referenceId,
+            sourceSha256: rawAuto.sourceSha256,
+            frameSha256: rawAuto.frameSha256,
+            sourceFrameUrl: getOptionalHttpsUrl(rawAuto.sourceFrameUrl),
+          }
+        : null;
+    const autoModelValid =
+      model === "seedance_2_5" || model === "wan_3_0" || model === "kling_4_0";
+    const autoMinDuration = model === "seedance_2_5" ? 4 : 3;
+    const autoDurationValid =
+      Number.isInteger(sharedInput.durationSeconds) &&
+      sharedInput.durationSeconds >= autoMinDuration &&
+      sharedInput.durationSeconds <= 30;
+    const autoAudioValid =
+      sharedInput.referenceAudioUrls.length === 0 ||
+      (sharedInput.referenceAudioUrls.length === 1 &&
+        (model === "seedance_2_5" || model === "wan_3_0") &&
+        sharedInput.generateAudio === true);
+    if (
+      !parsedAuto ||
+      !parsedAuto.sourceFrameUrl ||
+      promptMode !== "direct" ||
+      provider !== "reapi" ||
+      !autoModelValid ||
+      hasStartingFrame ||
+      savedInput.exploreFormat !== "hook" ||
+      (job.user_id && job.user_id !== sharedInput.userId) ||
+      sharedInput.avatarImageUrl ||
+      sharedInput.referenceVideoUrl ||
+      sharedInput.referenceVideoMode !== undefined ||
+      sharedInput.referenceImageUrls.length < 1 ||
+      sharedInput.referenceImageUrls.length > 5 ||
+      sharedInput.referenceImageUrls.includes(parsedAuto.sourceFrameUrl) ||
+      !autoDurationValid ||
+      !autoAudioValid
+    ) {
+      throw new ProviderRequestNotSubmittedError(
+        "Talking Head automatic scene generation requires a verified source frame, 1 to 5 influencer photos, ReAPI, and Seedance 2.5, WAN 3.0, or Kling 4.0.",
+      );
+    }
+    const rawScript =
+      isJsonObject(rawAuto) && typeof rawAuto.script === "string" && rawAuto.script.trim()
+        ? rawAuto.script.trim().slice(0, 6000)
+        : typeof savedInput.talkingHeadScript === "string" && savedInput.talkingHeadScript.trim()
+          ? savedInput.talkingHeadScript.trim().slice(0, 6000)
+          : undefined;
+    const rawDeliveryStyle =
+      isJsonObject(rawAuto) &&
+      typeof rawAuto.deliveryStyle === "string" &&
+      rawAuto.deliveryStyle.trim()
+        ? rawAuto.deliveryStyle.replace(/\s+/gu, " ").trim().slice(0, 240)
+        : undefined;
+    const rawBiz =
+      isJsonObject(rawAuto) && isJsonObject(rawAuto.businessContext)
+        ? rawAuto.businessContext
+        : null;
+    const parsedBusinessContext: TalkingHeadAutoBusinessContext | undefined = rawBiz
+      ? {
+          ...(typeof rawBiz.businessName === "string" && rawBiz.businessName.trim()
+            ? { businessName: rawBiz.businessName.trim().slice(0, 120) }
+            : {}),
+          ...(typeof rawBiz.productSummary === "string" && rawBiz.productSummary.trim()
+            ? { productSummary: rawBiz.productSummary.trim().slice(0, 300) }
+            : {}),
+          ...(typeof rawBiz.primaryAudience === "string" && rawBiz.primaryAudience.trim()
+            ? { primaryAudience: rawBiz.primaryAudience.trim().slice(0, 160) }
+            : {}),
+        }
+      : undefined;
+    sharedInput.talkingHeadAutoScene = {
+      version: 1,
+      referenceId: parsedAuto.referenceId,
+      sourceSha256: parsedAuto.sourceSha256,
+      frameSha256: parsedAuto.frameSha256,
+      sourceFrameUrl: parsedAuto.sourceFrameUrl,
+      ...(rawScript ? { script: rawScript } : {}),
+      ...(rawDeliveryStyle ? { deliveryStyle: rawDeliveryStyle } : {}),
+      ...(parsedBusinessContext && Object.keys(parsedBusinessContext).length > 0
+        ? { businessContext: parsedBusinessContext }
+        : {}),
+    };
+  }
+  if (savedInput.wallTextAutoScene !== undefined) {
+    const rawAuto = savedInput.wallTextAutoScene;
+    const hex64 = /^[a-f0-9]{64}$/;
+    const refIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
+    const parsedAuto =
+      isJsonObject(rawAuto) &&
+      rawAuto.version === 1 &&
+      typeof rawAuto.referenceId === "string" &&
+      refIdPattern.test(rawAuto.referenceId) &&
+      typeof rawAuto.sourceSha256 === "string" &&
+      hex64.test(rawAuto.sourceSha256) &&
+      typeof rawAuto.frameSha256 === "string" &&
+      hex64.test(rawAuto.frameSha256)
+        ? {
+            version: 1 as const,
+            referenceId: rawAuto.referenceId,
+            sourceSha256: rawAuto.sourceSha256,
+            frameSha256: rawAuto.frameSha256,
+            sourceFrameUrl: getOptionalHttpsUrl(rawAuto.sourceFrameUrl),
+          }
+        : null;
+    if (
+      !parsedAuto ||
+      !parsedAuto.sourceFrameUrl ||
+      promptMode !== "direct" ||
+      provider !== "reapi" ||
+      !isHookStartingFrameVideoModel(model) ||
+      hasStartingFrame ||
+      sharedInput.talkingHeadAutoScene !== undefined ||
+      savedInput.exploreFormat !== "wall_text" ||
+      (job.user_id && job.user_id !== sharedInput.userId) ||
+      sharedInput.avatarImageUrl ||
+      sharedInput.referenceVideoUrl ||
+      sharedInput.referenceVideoMode !== undefined ||
+      sharedInput.referenceAudioUrls.length > 0 ||
+      sharedInput.referenceAudioDurationSeconds.length > 0 ||
+      sharedInput.referenceImageUrls.length < 1 ||
+      sharedInput.referenceImageUrls.length > 5 ||
+      sharedInput.referenceImageUrls.includes(parsedAuto.sourceFrameUrl) ||
+      !hookStartingFrameVideoDurations(model).includes(sharedInput.durationSeconds)
+    ) {
+      throw new ProviderRequestNotSubmittedError(
+        "Text on screen automatic scene generation requires a verified source frame, 1 to 5 influencer photos, ReAPI, and a supported video model and duration.",
+      );
+    }
+    sharedInput.wallTextAutoScene = {
+      version: 1,
+      referenceId: parsedAuto.referenceId,
+      sourceSha256: parsedAuto.sourceSha256,
+      frameSha256: parsedAuto.frameSha256,
+      sourceFrameUrl: parsedAuto.sourceFrameUrl,
+    };
+    sharedInput.generateAudio = sharedInput.generateAudio ?? false;
+  }
   if (savedInput.startingFrameMode !== undefined && !hasStartingFrame) {
     throw new ProviderRequestNotSubmittedError("The saved identity route is missing its starting frame.");
   }
@@ -796,10 +2175,10 @@ function getGenerationDurationSeconds(value: Json | undefined, model: GenerateHo
     }
     return value;
   }
-  if (model === "seedance_2_5" || model === "kling_3_0" || model === "google_omni") {
+  if (model === "seedance_2_5" || model === "kling_3_0" || model === "kling_motion_control" || model === "google_omni") {
     if (value === undefined) return 4;
     const minimum = model === "seedance_2_5" ? 4 : 3;
-    const maximum = model === "seedance_2_5" ? 30 : model === "kling_3_0" ? 15 : 10;
+    const maximum = model === "seedance_2_5" || model === "kling_motion_control" ? 30 : model === "kling_3_0" ? 15 : 10;
     if (typeof value !== "number" || !Number.isInteger(value) || value < minimum || value > maximum) {
       throw new ProviderRequestNotSubmittedError(`Choose a whole-number duration from ${minimum} to ${maximum} seconds for this model.`);
     }

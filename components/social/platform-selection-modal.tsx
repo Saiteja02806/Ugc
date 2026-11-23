@@ -15,7 +15,7 @@ import {
   ExternalLink,
   Plus,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -932,7 +932,7 @@ export function PlatformSelectionModal({
 
           {submitting ? (
             <Alert className="border-success/20 bg-success/5 text-success">
-              <BlocksSpinner  />
+              <Spinner  />
               <AlertTitle>Scheduling post</AlertTitle>
               <AlertDescription className="text-success">
                 Saving the exact account settings and creating the calendar
@@ -1229,7 +1229,7 @@ function AccountsStep({
                       disabled={loading || Boolean(connectingPlatform)}
                     >
                       {status === "connecting" ? (
-                        <BlocksSpinner
+                        <Spinner
                           data-icon="inline-start"
                           
                         />
@@ -1261,7 +1261,7 @@ function AccountsStep({
               >
                 {connectingIntent === "add" &&
                 connectingPlatform === definition.platform ? (
-                  <BlocksSpinner
+                  <Spinner
                     data-icon="inline-start"
                     
                     aria-hidden="true"
@@ -1302,7 +1302,7 @@ function AccountsStep({
                   }
                 >
                   {connectingPlatform === definition.platform ? (
-                    <BlocksSpinner
+                    <Spinner
                       data-icon="inline-start"
                       
                     />

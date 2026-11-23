@@ -22,6 +22,13 @@ source video end to end, including camera movement, transitions, holds, cuts and
 the final frame. It produces the timestamped gap table and the completeness
 verdict; this skill remains the authority for writing the replacement prompt.
 
+Use [ugc-camera-hand-prompt](../ugc-camera-hand-prompt/SKILL.md) for the camera
+path, the person's own body movement, every hand, and every eye change. It
+requires the phone’s physical move and a coarse visible end size, the body's
+direction and the posture it stops in, the hand’s contact, palm depth, and
+coverage, and where the eyes land, whether they return, and one lid shape. It
+does not use a travel percentage or the word momentum. A phone-closer sentence needs her chest already facing the lens. A fault already in the first frame belongs to the still.
+
 ## Why this skill exists
 
 A wrong prompt can ruin the entire Recreate flow even when the generated starting image looks correct. The image prompt and motion prompt are coupled. Do not improve facial visibility by silently discarding chronology, hand gestures, camera motion or the real source reference timeline.

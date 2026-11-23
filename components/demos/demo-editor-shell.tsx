@@ -9,7 +9,7 @@ import {
   RefreshCw,
   Save,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -557,7 +557,7 @@ function DemoEditorTopBar({
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {renderState === "starting" || renderState === "rendering" ? (
-            <BlocksSpinner className="size-4" aria-hidden="true" />
+            <Spinner className="size-4" aria-hidden="true" />
           ) : (
             <Download className="size-4" aria-hidden="true" />
           )}
@@ -570,7 +570,7 @@ function DemoEditorTopBar({
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {saveState === "saving" ? (
-            <BlocksSpinner className="size-4" aria-hidden="true" />
+            <Spinner className="size-4" aria-hidden="true" />
           ) : saveState === "saved" ? (
             <CheckCircle2 className="size-4" aria-hidden="true" />
           ) : (
@@ -674,7 +674,7 @@ function DemoEditorActionFooter({
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {saveState === "saving" ? (
-            <BlocksSpinner className="size-4" aria-hidden="true" />
+            <Spinner className="size-4" aria-hidden="true" />
           ) : saveState === "saved" ? (
             <CheckCircle2 className="size-4" aria-hidden="true" />
           ) : (
@@ -753,7 +753,7 @@ function EditorLoadingState() {
           <div className="h-20 animate-pulse rounded-md bg-card-muted motion-reduce:animate-none" />
         </div>
         <div className="flex items-center gap-2 text-sm font-medium text-muted">
-          <BlocksSpinner className="size-4 text-primary" aria-hidden="true" />
+          <Spinner className="size-4 text-primary" aria-hidden="true" />
           Loading editor
         </div>
       </div>

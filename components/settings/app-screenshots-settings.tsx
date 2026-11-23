@@ -7,7 +7,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -301,7 +301,7 @@ export function AppScreenshotsSettings() {
             className="w-full sm:w-auto"
           >
             {isUploading ? (
-              <BlocksSpinner
+              <Spinner
                 data-icon="inline-start"
                 
                 aria-hidden="true"
@@ -450,7 +450,7 @@ export function AppScreenshotsSettings() {
               onClick={() => void removeScreenshot()}
             >
               {removingAssetId ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                   aria-hidden="true"

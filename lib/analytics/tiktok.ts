@@ -56,7 +56,7 @@ export type TikTokAnalyticsAccount = {
   videos: TikTokVideoAnalytics[];
 };
 
-type TikTokVideoListEnvelope = {
+export type TikTokVideoListEnvelope = {
   data?: {
     cursor?: number;
     has_more?: boolean;
@@ -224,19 +224,27 @@ class TikTokAnalyticsRequestError extends Error {
   }
 }
 
-async function requestTikTokPublicVideos(accessToken: string) {
-  const url = new URL(
-    "/v2/video/list/",
-    process.env.TIKTOK_API_BASE_URL?.trim() || "https://open.tiktokapis.com",
-  );
-  url.searchParams.set("fields", tiktokVideoAnalyticsFields.join(","));
+const TIKTOK_PUBLIC_VIDEO_PAGE_SIZE = 20;
+/**
+ * Bounds provider quota while still reaching further back than one page:
+ * 5 pages × 20 = up to 100 of the newest public videos per account.
+ */
+const TIKTOK_PUBLIC_VIDEO_MAX_PAGES = 5;
 
-  const response = await fetch(url, {
-    body: JSON.stringify({ max_count: 20 }),
+async function requestTikTokVideoListPage(params: {
+  accessToken: string;
+  cursor?: number;
+  url: URL;
+}) {
+  const response = await fetch(params.url, {
+    body: JSON.stringify({
+      max_count: TIKTOK_PUBLIC_VIDEO_PAGE_SIZE,
+      ...(typeof params.cursor === "number" ? { cursor: params.cursor } : {}),
+    }),
     cache: "no-store",
     signal: AbortSignal.timeout(20_000),
     headers: {
-      Authorization: `Bearer ${accessToken}`,
+      Authorization: `Bearer ${params.accessToken}`,
       "Content-Type": "application/json",
     },
     method: "POST",
@@ -263,11 +271,61 @@ async function requestTikTokPublicVideos(accessToken: string) {
     throw new TikTokAnalyticsRequestError(message, userMessage);
   }
 
-  const rawVideos = payload.data?.videos ?? payload.data?.video_list ?? [];
+  return payload;
+}
 
-  return rawVideos
-    .map(normalizeTikTokVideo)
-    .filter((video): video is TikTokVideoAnalytics => video !== null);
+/**
+ * Walks the TikTok video-list cursor so older posts are not silently cut off
+ * at the first page. The page count is bounded so a large account cannot
+ * consume unbounded provider quota.
+ */
+export async function collectTikTokPublicVideoPages(
+  loadPage: (cursor?: number) => Promise<TikTokVideoListEnvelope>,
+) {
+  const videos: TikTokVideoAnalytics[] = [];
+  const seen = new Set<string>();
+  let cursor: number | undefined;
+
+  for (let page = 0; page < TIKTOK_PUBLIC_VIDEO_MAX_PAGES; page += 1) {
+    const payload = await loadPage(cursor);
+    const rawVideos = payload.data?.videos ?? payload.data?.video_list ?? [];
+
+    for (const value of rawVideos) {
+      const video = normalizeTikTokVideo(value);
+
+      if (video && !seen.has(video.id)) {
+        seen.add(video.id);
+        videos.push(video);
+      }
+    }
+
+    const nextCursor = payload.data?.cursor;
+
+    if (
+      !payload.data?.has_more ||
+      typeof nextCursor !== "number" ||
+      nextCursor === cursor
+    ) {
+      break;
+    }
+
+    cursor = nextCursor;
+  }
+
+  return videos;
+}
+
+/** Reads the newest public videos, following the response cursor. */
+async function requestTikTokPublicVideos(accessToken: string) {
+  const url = new URL(
+    "/v2/video/list/",
+    process.env.TIKTOK_API_BASE_URL?.trim() || "https://open.tiktokapis.com",
+  );
+  url.searchParams.set("fields", tiktokVideoAnalyticsFields.join(","));
+
+  return collectTikTokPublicVideoPages((cursor) =>
+    requestTikTokVideoListPage({ accessToken, cursor, url }),
+  );
 }
 
 function normalizeTikTokVideo(value: unknown): TikTokVideoAnalytics | null {

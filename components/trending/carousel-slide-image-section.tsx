@@ -4,7 +4,7 @@ import {
   ImagePlus,
   RefreshCw,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
@@ -96,7 +96,7 @@ export function CarouselSlideImageSection({
       fileTargetRef.current = { id: slide.slideId, number: slide.slideNumber };
       inputRef.current?.click();
     }}>
-      {uploadingSlide !== null ? <BlocksSpinner className="size-4" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
+      {uploadingSlide !== null ? <Spinner className="size-4" aria-hidden="true" /> : <ImagePlus className="size-4" aria-hidden="true" />}
       {uploadingSlide !== null ? `Uploading slide ${uploadingSlide}…` : `Upload image for slide ${slide.slideNumber}`}
     </Button>
     <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" tabIndex={-1}

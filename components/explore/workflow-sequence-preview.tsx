@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import dynamic from "next/dynamic";
 import { Maximize, Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { FormatVideoTextOverlay } from "@/components/explore/format-video-text-overlay";
 import { Button } from "@/components/ui/button";
+
+const FormatVideoTextOverlay = dynamic(
+  () => import("@/components/explore/format-video-text-overlay").then((mod) => mod.FormatVideoTextOverlay),
+  { ssr: false }
+);
 import styles from "@/components/explore/workflow-sequence-preview.module.css";
 import { WorkflowCaptionOverlay, type SequenceCaptions } from "./workflow-caption-overlay";
 import { createSequencePreviewTimeline, sequencePreviewAudioState, sequencePreviewOverlays, sequencePreviewPosition,

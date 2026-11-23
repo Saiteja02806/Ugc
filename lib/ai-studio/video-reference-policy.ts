@@ -6,17 +6,18 @@ export type VideoReferencePolicyOptions = { allowOmniVideo?: boolean; hasTimedRe
 export function getVideoReferencePolicy(model: AIStudioVideoModel, options: VideoReferencePolicyOptions = {}) {
   const timed = model === "seedance_2_5" || model === "wan_3_0";
   const omniVideo = model === "google_omni" && options.allowOmniVideo === true;
+  const motionControl = model === "kling_motion_control";
   // FLUX 3 image_urls are ordered keyframes, not identity references. The app's
   // separate approved starting frame is the only image sent to FLUX 3.
   const keyframeOnly = model === "flux_3";
   // Image capacity is independent of the one video / one audio supported by
   // this application. A source clip must not consume a face-photo slot.
   // ReAPI Omni Flash accepts no image, one image, or three images.
-  const maxImages = keyframeOnly ? 0 : model === "seedance_2_5" ? 30 : (model === "kling_3_0" || model === "kling_4_0") ? 2 : model === "google_omni" ? 3 : 10;
+  const maxImages = keyframeOnly ? 0 : motionControl ? 5 : model === "seedance_2_5" ? 30 : (model === "kling_3_0" || model === "kling_4_0") ? 2 : model === "google_omni" ? 3 : 10;
   return {
-    allowedKinds: (keyframeOnly ? [] : ["image", ...(timed || omniVideo ? ["video"] : []), ...(timed ? ["audio"] : [])]) as ("image" | "video" | "audio")[],
+    allowedKinds: (keyframeOnly ? [] : ["image", ...(timed || omniVideo || motionControl ? ["video"] : []), ...(timed ? ["audio"] : [])]) as ("image" | "video" | "audio")[],
     maxImages,
-    maxFiles: maxImages + (timed ? 2 : omniVideo ? 1 : 0),
+    maxFiles: maxImages + (timed ? 2 : omniVideo || motionControl ? 1 : 0),
     maxImageBytes: (model === "wan_3_0" && options.hasTimedReferences ? 16 : 20) * 1024 ** 2,
     maxVideoDuration: keyframeOnly ? 0 : model === "wan_3_0" ? 15 : omniVideo ? 10 : 30,
     maxAudioDuration: keyframeOnly ? 0 : model === "wan_3_0" ? 15 : 30,
@@ -30,6 +31,7 @@ export function getVideoReferencePolicy(model: AIStudioVideoModel, options: Vide
 export function getVideoReferenceTypeError(model: AIStudioVideoModel, hasVideo: boolean, hasAudio: boolean, options: VideoReferencePolicyOptions = {}) {
   const policy = getVideoReferencePolicy(model, options);
   if (model === "flux_3" && (hasVideo || hasAudio)) return "FLUX 3 animates one approved starting frame or a text prompt and does not accept extra image, video, or audio references.";
+  if (model === "kling_motion_control" && hasAudio) return "Kling Motion Control recreates a source video using influencer photos and does not accept audio references.";
   if ((hasAudio && !policy.allowedKinds.includes("audio")) || (hasVideo && !policy.allowedKinds.includes("video"))) {
     return "Choose Seedance 2.5 or WAN 3.0 to use audio or video references, or remove the unsupported reference.";
   }
@@ -41,7 +43,7 @@ export function getVideoTimedReferenceError(model: AIStudioVideoModel, kind: "vi
   if (typeError) return typeError;
   const policy = getVideoReferencePolicy(model, options);
   const maxDuration = kind === "video" ? policy.maxVideoDuration : policy.maxAudioDuration;
-  const minDuration = kind === "audio" ? policy.minAudioDuration : model === "seedance_2_5" ? 2 : model === "wan_3_0" ? 1 : 0;
+  const minDuration = kind === "audio" ? policy.minAudioDuration : model === "kling_motion_control" ? 0.5 : model === "seedance_2_5" ? 2 : model === "wan_3_0" ? 1 : 0;
   const maxBytes = kind === "video" ? policy.maxVideoBytes : policy.maxAudioBytes;
   if (!Number.isFinite(duration) || !duration || duration <= 0 || duration > maxDuration) {
     return `Choose a reference ${kind} up to ${maxDuration} seconds for ${getAIStudioVideoModelLabel(model)}.`;

@@ -13,6 +13,8 @@ import {
   getYouTubePlaylistVideoIds,
   getYouTubeUploadsPlaylistId,
   normalizeYouTubeUploadedVideos,
+  YOUTUBE_UPLOAD_MAX_PAGES,
+  YOUTUBE_UPLOAD_PAGE_SIZE,
   type YouTubePlaylistItemsResponse,
   type YouTubeUploadedVideo,
   type YouTubeUploadsChannelResponse,
@@ -250,23 +252,60 @@ async function requestYouTubeUploadedVideos(accessToken: string) {
     return [];
   }
 
-  const playlistItems = await requestYouTubeDataApi<YouTubePlaylistItemsResponse>(
-    buildYouTubeUploadsPlaylistUrl({
-      apiBaseUrl,
-      playlistId: uploadsPlaylistId,
-    }),
-    accessToken,
-  );
+  // Follow the playlist's nextPageToken so older uploads are not cut off at the
+  // first page. The page count is bounded so a large channel cannot consume
+  // unbounded provider quota.
+  const playlistPages: YouTubePlaylistItemsResponse[] = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < YOUTUBE_UPLOAD_MAX_PAGES; page += 1) {
+    const playlistPage =
+      await requestYouTubeDataApi<YouTubePlaylistItemsResponse>(
+        buildYouTubeUploadsPlaylistUrl({
+          apiBaseUrl,
+          pageToken,
+          playlistId: uploadsPlaylistId,
+        }),
+        accessToken,
+      );
+
+    playlistPages.push(playlistPage);
+
+    const nextPageToken = playlistPage.nextPageToken;
+
+    if (typeof nextPageToken !== "string" || !nextPageToken) {
+      break;
+    }
+
+    pageToken = nextPageToken;
+  }
+
+  const playlistItems: YouTubePlaylistItemsResponse = {
+    items: playlistPages.flatMap((page) => page.items ?? []),
+  };
   const videoIds = getYouTubePlaylistVideoIds(playlistItems);
 
   if (videoIds.length === 0) {
     return [];
   }
 
-  const videos = await requestYouTubeDataApi<YouTubeVideosResponse>(
-    buildYouTubeVideoDetailsUrl({ apiBaseUrl, videoIds }),
-    accessToken,
-  );
+  // The videos endpoint accepts at most 50 ids per request.
+  const videoPages: YouTubeVideosResponse[] = [];
+
+  for (let index = 0; index < videoIds.length; index += YOUTUBE_UPLOAD_PAGE_SIZE) {
+    const chunk = videoIds.slice(index, index + YOUTUBE_UPLOAD_PAGE_SIZE);
+
+    videoPages.push(
+      await requestYouTubeDataApi<YouTubeVideosResponse>(
+        buildYouTubeVideoDetailsUrl({ apiBaseUrl, videoIds: chunk }),
+        accessToken,
+      ),
+    );
+  }
+
+  const videos: YouTubeVideosResponse = {
+    items: videoPages.flatMap((page) => page.items ?? []),
+  };
 
   return normalizeYouTubeUploadedVideos({ playlistItems, videos });
 }

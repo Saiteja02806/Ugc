@@ -2,7 +2,7 @@ import {
   ArrowRight,
   Check,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -235,7 +235,7 @@ export function PricingCard({
             )}
           >
             {isWorking || (action.disabled && !isSubscriptionError) ? (
-              <BlocksSpinner
+              <Spinner
                 data-icon="inline-start"
                 className="size-4"
                 aria-hidden="true"

@@ -12,12 +12,11 @@ import {
   Play,
   Plus,
   RefreshCw,
-  Settings2,
   Upload,
   Video,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +41,10 @@ import {
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { withReadDeadline } from "@/lib/http/read-deadline";
 import { requestPublishingPreferences } from "@/lib/scheduling/publishing-preferences-client";
+import {
+  getPublishingDefaultsForPlatform,
+  type PublishingPreferences,
+} from "@/lib/scheduling/publishing-preferences";
 import {
   getDormantScheduleTargets,
   getInitialScheduleConnectionIds,
@@ -75,9 +78,6 @@ import {
   validateScheduleLeadTime,
 } from "@/lib/scheduling/schedule-time";
 import {
-  getTikTokPrivacyLabel,
-  isTikTokPrivacyLevel,
-  TIKTOK_PRIVATE_TESTING_VISIBILITY_MESSAGE,
   type TikTokPublishCapabilities,
 } from "@/lib/social/tiktok-publishing";
 import type { SocialConnection } from "@/lib/social/types";
@@ -415,7 +415,9 @@ export function ScheduleEditor({
   const [selectedConnectionIds, setSelectedConnectionIds] =
     useState<string[]>(initialConnectionIds);
   const [accountSelectionChanged, setAccountSelectionChanged] = useState(false);
-  const [publishingSettings, setPublishingSettings] = useState<
+  // Only saved targets contribute here now: the account step no longer edits
+  // per-post publishing settings, so this never changes after mount.
+  const [publishingSettings] = useState<
     Record<string, ConnectionPublishingSettings>
   >(() =>
     Object.fromEntries(
@@ -428,33 +430,43 @@ export function ScheduleEditor({
   const [tiktokCapabilities, setTikTokCapabilities] = useState<
     Record<string, TikTokCapabilitiesState>
   >({});
-  const [aiDisclosureDefault, setAiDisclosureDefault] = useState(true);
-  const [brandOrganicDefault, setBrandOrganicDefault] = useState(false);
+  // Per-post publishing options are not offered: saved account defaults decide
+  // visibility, interactions and disclosure, exactly like workflow scheduling.
+  const [publishingPreferences, setPublishingPreferences] =
+    useState<PublishingPreferences | null>(null);
   const [preferencesError, setPreferencesError] = useState<string | null>(null);
-  const [preferencesLoading, setPreferencesLoading] = useState(!editingSchedule);
+  const [preferencesLoading, setPreferencesLoading] = useState(true);
+  const [preferencesAttempt, setPreferencesAttempt] = useState(0);
   useEffect(() => {
-    if (editingSchedule) return;
     const controller = new AbortController();
-    void requestPublishingPreferences(undefined, controller.signal).then((preferences) => {
-      if (!controller.signal.aborted) {
-        setAiDisclosureDefault(preferences.containsSyntheticMedia);
-        setBrandOrganicDefault(preferences.tiktokBrandOrganic);
-      }
-    }).catch(() => {
-      if (!controller.signal.aborted) setPreferencesError("Your account default could not load. Review the AI content setting for this post in publishing options.");
-    }).finally(() => {
-      if (!controller.signal.aborted) setPreferencesLoading(false);
-    });
+    setPreferencesLoading(true);
+    setPreferencesError(null);
+    void requestPublishingPreferences(undefined, controller.signal)
+      .then((preferences) => {
+        if (!controller.signal.aborted) setPublishingPreferences(preferences);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPreferencesError(
+            "Your publishing defaults could not load. Retry, or update them in Settings, before scheduling this post.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPreferencesLoading(false);
+      });
     return () => controller.abort();
-  }, [editingSchedule]);
+  }, [preferencesAttempt]);
   const effectivePublishingSettings = useMemo(() => Object.fromEntries(
     publishingConnections.map((connection) => [connection.id, {
-      ...getDefaultPublishingSettings(connection.platform),
-      ...(connection.platform !== "instagram" ? { containsSyntheticMedia: aiDisclosureDefault } : {}),
-      ...(connection.platform === "tiktok" ? { brandOrganic: brandOrganicDefault, commercialContentDisclosureEnabled: brandOrganicDefault } : {}),
+      ...getDefaultScheduleTargetSettings(connection.platform),
+      ...getPublishingDefaultsForPlatform(
+        connection.platform,
+        publishingPreferences,
+      ),
       ...publishingSettings[connection.id],
     }]),
-  ), [aiDisclosureDefault, brandOrganicDefault, publishingConnections, publishingSettings]);
+  ), [publishingConnections, publishingPreferences, publishingSettings]);
   const [scheduledDateOverride, setScheduledDate] = useState<string | null>(editingScheduledDate ?? null);
   const [scheduledTimeOverride, setScheduledTime] = useState<string | null>(editingScheduledTime ?? null);
   const scheduledDate = scheduledDateOverride ?? initialScheduledDate;
@@ -549,12 +561,24 @@ export function ScheduleEditor({
     caption.length > MAX_SCHEDULE_CAPTION_LENGTH
       ? `Caption must be ${MAX_SCHEDULE_CAPTION_LENGTH.toLocaleString()} characters or fewer.`
       : null;
-  const publishingSettingsError = getPublishingSettingsError({
+  const publishingSettingsError = getScheduleTargetSettingsError({
     connections: selectedConnections,
     requireTikTokMusicConfirmation: false,
     settings: effectivePublishingSettings,
     tiktokCapabilities,
   });
+  // Saved defaults replace the removed per-post controls, so a defaults read
+  // failure must block instead of silently publishing with guessed settings.
+  const publishingDefaultsUnavailable = Boolean(preferencesError) &&
+    selectedConnections.some((connection) => connection.platform !== "instagram");
+  const tiktokCapabilitiesFailed = selectedConnections.some(
+    (connection) =>
+      connection.platform === "tiktok" &&
+      tiktokCapabilities[connection.id]?.status === "error",
+  );
+  const publishingSettingsNotice = publishingDefaultsUnavailable
+    ? preferencesError
+    : publishingSettingsError;
   const tiktokPublishingAgreement = getTikTokPublishingAgreement({
     connections: selectedConnections,
     settings: effectivePublishingSettings,
@@ -626,6 +650,7 @@ export function ScheduleEditor({
       (useDefaultScheduleTime || scheduledDate && scheduledTime) &&
       !scheduleTimeValidation.error &&
       !publishingSettingsError &&
+      !publishingDefaultsUnavailable &&
       !captionValidationError &&
       !unavailableSavedTargetError &&
       (!(requireScheduleTarget || useDefaultScheduleTime) || hasSelectedConnections) &&
@@ -731,15 +756,6 @@ export function ScheduleEditor({
       return;
     }
 
-    setPublishingSettings((current) =>
-      current[connectionId]
-        ? current
-        : {
-            ...current,
-            [connectionId]: {},
-          },
-    );
-
     if (
       connection.platform === "tiktok" &&
       tiktokCapabilities[connectionId]?.status !== "ready" &&
@@ -747,20 +763,6 @@ export function ScheduleEditor({
     ) {
       void loadTikTokCapabilities(connectionId);
     }
-  }
-
-  function updatePublishingSetting(
-    connectionId: string,
-    key: string,
-    value: boolean | string,
-  ) {
-    setPublishingSettings((current) => ({
-      ...current,
-      [connectionId]: {
-        ...(current[connectionId] ?? {}),
-        [key]: value,
-      },
-    }));
   }
 
   const loadTikTokCapabilities = useCallback(async (connectionId: string) => {
@@ -808,33 +810,8 @@ export function ScheduleEditor({
           status: "ready",
         },
       }));
-      setPublishingSettings((current) => {
-        const settings =
-          current[connectionId] ?? {};
-        const privacyLevel = settings.privacyLevel;
-
-        return {
-          ...current,
-          [connectionId]: {
-            ...settings,
-            allowComment: data.capabilities.interactions.commentsDisabled
-              ? false
-              : settings.allowComment === true,
-            allowDuet: data.capabilities.interactions.duetsDisabled
-              ? false
-              : settings.allowDuet === true,
-            allowStitch: data.capabilities.interactions.stitchesDisabled
-              ? false
-              : settings.allowStitch === true,
-            privacyLevel:
-              isTikTokPrivacyLevel(privacyLevel) &&
-              data.capabilities.privacyLevels.includes(privacyLevel) &&
-              (data.capabilities.directPostAudited || privacyLevel === "SELF_ONLY")
-                ? privacyLevel
-                : "",
-          },
-        };
-      });
+      // Capabilities are only used to validate the saved defaults; they no
+      // longer rewrite target settings, which the account step cannot edit.
     } catch (error) {
       setTikTokCapabilities((current) => ({
         ...current,
@@ -927,6 +904,7 @@ export function ScheduleEditor({
       timeValidation.error ||
       captionValidationError ||
       publishingSettingsError ||
+      publishingDefaultsUnavailable ||
       unavailableSavedTargetError
     ) {
       return;
@@ -1009,7 +987,7 @@ export function ScheduleEditor({
                 id="schedule-drawer-description"
                 className={cn("max-w-2xl text-sm font-medium leading-6 text-muted", inline ? "col-span-3 row-start-2" : "mt-1")}
               >
-                {workflow ? "Choose where and when to share your video." : inline ? "Check the caption, accounts and publishing options before scheduling." : finalVideo ? `Review your finished video, choose your ${publishingAccountLabel} account, and set the publish time.` : isCarouselSchedule
+                {workflow ? "Choose where and when to share your video." : inline ? "Check the caption, accounts and publish time before scheduling." : finalVideo ? `Review your finished video, choose your ${publishingAccountLabel} account, and set the publish time.` : isCarouselSchedule
                   ? `Confirm the carousel, choose your ${publishingAccountLabel} account, and set the publish time.`
                   : `Choose real media, your ${publishingAccountLabel} account, and when the post should publish.`}
               </p>
@@ -1209,18 +1187,60 @@ export function ScheduleEditor({
                 </div>
               ) : null}
 
-              {selectedConnections.length > 0 ? (
-                <PlatformPublishingSettings
-                  connections={selectedConnections}
-                  isPhoto={isCarouselSchedule}
-                  errorMessage={publishingSettingsError}
-                  settings={effectivePublishingSettings}
-                  tiktokCapabilities={tiktokCapabilities}
-                  onChange={updatePublishingSetting}
-                  onRetryTikTok={loadTikTokCapabilities}
-                />
+              {selectedConnections.length > 0 && preferencesLoading && selectedConnections.some((connection) => connection.platform !== "instagram") ? (
+                <p role="status" className="mt-3 flex max-w-xl items-center gap-2 text-xs font-semibold text-muted">
+                  <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
+                  Loading your publishing defaults…
+                </p>
               ) : null}
-              {preferencesError && selectedConnections.some((connection) => connection.platform !== "instagram") ? <p role="status" className="mt-3 max-w-xl text-xs leading-5 text-muted">{preferencesError}</p> : null}
+              {publishingSettingsNotice ? (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 rounded-lg bg-error/10 px-3 py-2 text-xs font-semibold leading-5 text-error"
+                >
+                  <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p>{publishingSettingsNotice}</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {tiktokCapabilitiesFailed ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            for (const connection of selectedConnections) {
+                              if (connection.platform === "tiktok") {
+                                void loadTikTokCapabilities(connection.id);
+                              }
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 underline underline-offset-4"
+                        >
+                          <RefreshCw className="size-3" aria-hidden="true" />
+                          Retry TikTok settings
+                        </button>
+                      ) : null}
+                      {publishingDefaultsUnavailable ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreferencesAttempt((current) => current + 1)}
+                          className="inline-flex items-center gap-1 underline underline-offset-4"
+                        >
+                          <RefreshCw className="size-3" aria-hidden="true" />
+                          Retry defaults
+                        </button>
+                      ) : (
+                        <a
+                          href="/settings#preferences"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline underline-offset-4"
+                        >
+                          Update publishing defaults in Settings
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </ScheduleFlowSection>
 
             <ScheduleFlowSection
@@ -1388,7 +1408,7 @@ export function ScheduleEditor({
               className={inline ? "min-h-11 shrink-0 gap-2" : "inline-flex h-11 w-full shrink-0 touch-manipulation items-center justify-center gap-2 rounded-control bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-[0_10px_24px_rgb(225_101_64_/_0.18)] transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:min-w-56"}
             >
               <CheckCircle2 className="size-4" aria-hidden="true" />
-              {saving ? "Scheduling…" : canSaveDraft ? editingSchedule ? "Save and schedule" : postNow ? "Post now" : "Schedule post" : unavailableSavedTargetError ? "Review saved account" : captionValidationError ? "Shorten caption" : publishingSettingsError ? "Review publishing settings" : (requireScheduleTarget || useDefaultScheduleTime) && !hasSelectedConnections ? "Choose an account" : mediaValidationError ?? (isCarouselSchedule || selectedPublishMedia ? "Choose date and time" : "Select media to schedule")}
+              {saving ? "Scheduling…" : canSaveDraft ? editingSchedule ? "Save and schedule" : postNow ? "Post now" : "Schedule post" : unavailableSavedTargetError ? "Review saved account" : captionValidationError ? "Shorten caption" : publishingSettingsNotice ? "Update publishing defaults" : (requireScheduleTarget || useDefaultScheduleTime) && !hasSelectedConnections ? "Choose an account" : mediaValidationError ?? (isCarouselSchedule || selectedPublishMedia ? "Choose date and time" : "Select media to schedule")}
             </Button>
           </div>
         </div>
@@ -1672,7 +1692,7 @@ function ScheduleVideoPicker({
             onClick={onRefreshMedia}
             className="flex size-9 items-center justify-center rounded-control text-muted transition hover:bg-card hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-50"
           >
-            {refreshingMedia ? <BlocksSpinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
+            {refreshingMedia ? <Spinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
           </button>
 
         </div>
@@ -1691,7 +1711,7 @@ function ScheduleVideoPicker({
           if (file) void onUploadVideo(file);
         }} />
         <Button type="button" variant="outline" disabled={uploadingVideo || disabled} onClick={() => uploadInput.current?.click()}>
-          {uploadingVideo ? <BlocksSpinner className="size-4" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
+          {uploadingVideo ? <Spinner className="size-4" aria-hidden="true" /> : <Upload className="size-4" aria-hidden="true" />}
           {uploadingVideo ? "Uploading video…" : "Upload video"}
         </Button>
         <p className="text-xs text-muted">MP4, MOV or WebM · Up to 250 MB</p>
@@ -1979,7 +1999,7 @@ function ConnectedAccountSelector({
           onClick={() => void refreshAccounts()}
           className={cn(styles.refreshAccounts, "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-control border border-border px-3 py-1.5 text-foreground transition hover:bg-card-muted disabled:opacity-50")}
         >
-          {refreshing ? <BlocksSpinner className="size-3.5 shrink-0" /> : <RefreshCw className="size-3.5 shrink-0" aria-hidden="true" />}
+          {refreshing ? <Spinner className="size-3.5 shrink-0" /> : <RefreshCw className="size-3.5 shrink-0" aria-hidden="true" />}
           {refreshing ? "Refreshing…" : "Refresh accounts"}
         </button>
       </div>
@@ -2096,391 +2116,6 @@ function ConnectedAccountSelector({
         </div>
     </div>
   );
-}
-
-function PlatformPublishingSettings({
-  connections,
-  isPhoto,
-  errorMessage,
-  onChange,
-  onRetryTikTok,
-  settings,
-  tiktokCapabilities,
-}: {
-  connections: SocialConnection[];
-  isPhoto: boolean;
-  errorMessage: string | null;
-  onChange: (
-    connectionId: string,
-    key: string,
-    value: boolean | string,
-  ) => void;
-  onRetryTikTok: (connectionId: string) => void;
-  settings: Record<string, ConnectionPublishingSettings>;
-  tiktokCapabilities: Record<string, TikTokCapabilitiesState>;
-}) {
-  return (
-    <section aria-labelledby="publishing-settings-title" className="mt-3 max-w-xl">
-      <div className="flex items-center gap-2">
-        <Settings2 className="size-4 text-primary" aria-hidden="true" />
-        <h3
-          id="publishing-settings-title"
-          className="text-sm font-bold text-foreground"
-        >
-          Publishing options
-        </h3>
-      </div>
-
-      <div className="mt-2 grid gap-2">
-        {connections.filter((connection) => connection.platform === "tiktok").map((connection) => (
-          <PlatformAccountSettings
-            key={connection.id}
-            connection={connection}
-            isPhoto={isPhoto}
-            settings={
-              settings[connection.id] ??
-              getDefaultPublishingSettings(connection.platform)
-            }
-            tiktokCapabilities={tiktokCapabilities[connection.id]}
-            onChange={(key, value) => onChange(connection.id, key, value)}
-            onRetryTikTok={() => onRetryTikTok(connection.id)}
-          />
-        ))}
-        {connections.some((connection) => connection.platform !== "tiktok") ? <details className="rounded-control border border-border p-3">
-          <summary className="cursor-pointer text-sm font-semibold text-foreground">More publishing options</summary>
-          <div className="mt-3 grid gap-2">{connections.filter((connection) => connection.platform !== "tiktok").map((connection) => <PlatformAccountSettings key={connection.id} connection={connection} isPhoto={isPhoto} settings={settings[connection.id] ?? getDefaultPublishingSettings(connection.platform)} onChange={(key, value) => onChange(connection.id, key, value)} onRetryTikTok={() => onRetryTikTok(connection.id)} />)}</div>
-        </details> : null}
-      </div>
-
-      {errorMessage ? (
-        <div
-          role="alert"
-          className="mt-3 flex items-start gap-2 rounded-[10px] bg-error/10 px-3 py-2 text-xs font-semibold leading-5 text-error"
-        >
-          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span>{errorMessage}</span>
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
-function PlatformAccountSettings({
-  connection,
-  isPhoto,
-  onChange,
-  onRetryTikTok,
-  settings,
-  tiktokCapabilities,
-}: {
-  connection: SocialConnection;
-  isPhoto: boolean;
-  onChange: (key: string, value: boolean | string) => void;
-  onRetryTikTok: () => void;
-  settings: ConnectionPublishingSettings;
-  tiktokCapabilities?: TikTokCapabilitiesState;
-}) {
-  const accountName =
-    connection.platformAccountUsername ||
-    connection.platformAccountName ||
-    connection.platformAccountId;
-
-  return (
-    <div className="rounded-control border border-border bg-card-muted/45 px-3 py-2.5">
-      {connection.platform === "instagram" ? (
-        <label className="flex cursor-pointer items-start justify-between gap-4">
-          <span className="min-w-0">
-            <span className="block text-sm font-bold text-foreground">
-              Show on profile grid
-            </span>
-            <span className="mt-0.5 block text-xs font-semibold leading-5 text-muted">
-              Also show this Reel in {accountName}&apos;s main feed.
-            </span>
-          </span>
-          <input
-            type="checkbox"
-            checked={getBooleanSetting(settings, "shareToFeed", true)}
-            onChange={(event) => onChange("shareToFeed", event.target.checked)}
-            className="mt-0.5 size-4 shrink-0 accent-primary"
-          />
-        </label>
-      ) : (
-        <>
-          <div className="flex min-w-0 items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <SocialPlatformIcon
-                className="size-4 shrink-0"
-                platform={connection.platform}
-              />
-              <p className="text-sm font-bold text-foreground">
-                {getSchedulePlatformLabel(connection.platform)}
-              </p>
-            </div>
-            <p className="truncate text-xs font-semibold text-muted">{accountName}</p>
-          </div>
-
-      {connection.platform === "youtube" ? (
-        <div className="mt-3 grid gap-3">
-          <label className="block">
-            <span className="text-xs font-bold text-foreground">Visibility</span>
-            <select
-              name={`youtubePrivacyStatus-${connection.id}`}
-              value={getStringSetting(settings, "privacyStatus", "private")}
-              onChange={(event) => onChange("privacyStatus", event.target.value)}
-              className="mt-1.5 h-10 w-full rounded-control border border-border bg-card-muted px-3 text-sm font-semibold text-foreground outline-none transition hover:border-border-strong focus:border-white focus:ring-2 focus:ring-white/25"
-            >
-              <option value="private">Private</option>
-              <option value="unlisted">Unlisted</option>
-              <option value="public">Public</option>
-            </select>
-          </label>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <SettingCheckbox
-              checked={getBooleanSetting(settings, "notifySubscribers", false)}
-              label="Notify subscribers"
-              onChange={(checked) => onChange("notifySubscribers", checked)}
-            />
-            <SettingCheckbox
-              checked={getBooleanSetting(settings, "madeForKids", false)}
-              label="Made for kids"
-              onChange={(checked) => onChange("madeForKids", checked)}
-            />
-          </div>
-          <SettingCheckbox
-            checked={getBooleanSetting(
-              settings,
-              "containsSyntheticMedia",
-              true,
-            )}
-            description="Disclose realistic altered or AI-generated people or events."
-            label="Contains synthetic media"
-            onChange={(checked) =>
-              onChange("containsSyntheticMedia", checked)
-            }
-          />
-        </div>
-      ) : null}
-
-      {connection.platform === "tiktok" ? (
-        <TikTokAccountSettings
-          isPhoto={isPhoto}
-          capabilitiesState={tiktokCapabilities}
-          settings={settings}
-          onChange={onChange}
-          onRetry={onRetryTikTok}
-        />
-      ) : null}
-        </>
-      )}
-    </div>
-  );
-}
-
-function TikTokAccountSettings({
-  capabilitiesState,
-  isPhoto,
-  onChange,
-  onRetry,
-  settings,
-}: {
-  capabilitiesState?: TikTokCapabilitiesState;
-  isPhoto: boolean;
-  onChange: (key: string, value: boolean | string) => void;
-  onRetry: () => void;
-  settings: ConnectionPublishingSettings;
-}) {
-  if (!capabilitiesState || capabilitiesState.status === "loading") {
-    return (
-      <div className="mt-3 flex h-10 items-center gap-2 text-xs font-semibold text-muted">
-        <BlocksSpinner className="size-4" aria-hidden="true" />
-        Loading available TikTok settings…
-      </div>
-    );
-  }
-
-  if (capabilitiesState.status === "error") {
-    return (
-      <div className="mt-3 flex items-center justify-between gap-3 rounded-[10px] bg-error/10 px-3 py-2">
-        <p className="text-xs font-semibold leading-5 text-error">
-          {capabilitiesState.message}
-        </p>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-error transition hover:bg-error/10"
-          aria-label="Retry TikTok publishing settings"
-          title="Retry"
-        >
-          <RefreshCw className="size-4" aria-hidden="true" />
-        </button>
-      </div>
-    );
-  }
-
-  const capabilities = capabilitiesState.capabilities;
-  const privacyLevel = getStringSetting(settings, "privacyLevel", "");
-  const brandedContent = getBooleanSetting(settings, "brandedContent", false);
-
-  return (
-    <div className="mt-3 grid gap-3">
-      {capabilities.creatorUsername || capabilities.creatorNickname ? (
-        <p className="text-xs font-semibold text-muted">
-          Posting as {capabilities.creatorUsername
-            ? `@${capabilities.creatorUsername}`
-            : capabilities.creatorNickname}
-        </p>
-      ) : null}
-      {!capabilities.directPostAudited ? (
-        <p className="rounded-control border border-white/30 px-3 py-2 text-[11px] font-semibold leading-5 text-foreground">
-          {TIKTOK_PRIVATE_TESTING_VISIBILITY_MESSAGE}
-        </p>
-      ) : null}
-      <label className="block">
-        <span className="flex items-center justify-between gap-3 text-xs font-bold text-foreground">
-          <span>Visibility</span>
-          {capabilities.maxVideoDurationSeconds ? (
-            <span className="font-semibold text-muted">
-              Up to {capabilities.maxVideoDurationSeconds}s
-            </span>
-          ) : null}
-        </span>
-        <select
-          value={privacyLevel}
-          onChange={(event) => onChange("privacyLevel", event.target.value)}
-          className="mt-1.5 h-10 w-full rounded-control border border-border bg-card-muted px-3 text-sm font-semibold text-foreground outline-none transition hover:border-border-strong focus:border-white focus:ring-2 focus:ring-white/25"
-        >
-          <option value="">Select visibility</option>
-          {capabilities.privacyLevels.map((level) => (
-            <option
-              key={level}
-              value={level}
-              disabled={brandedContent && level === "SELF_ONLY"}
-            >
-              {getTikTokPrivacyLabel(level)}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <fieldset>
-        <legend className="text-xs font-bold text-foreground">
-          Allow interactions
-        </legend>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          <SettingCheckbox
-            checked={getBooleanSetting(settings, "allowComment", false)}
-            disabled={capabilities.interactions.commentsDisabled}
-            label="Comments"
-            onChange={(checked) => onChange("allowComment", checked)}
-          />
-          {!isPhoto ? <SettingCheckbox
-            checked={getBooleanSetting(settings, "allowDuet", false)}
-            disabled={capabilities.interactions.duetsDisabled}
-            label="Duets"
-            onChange={(checked) => onChange("allowDuet", checked)}
-          /> : null}
-          {!isPhoto ? <SettingCheckbox
-            checked={getBooleanSetting(settings, "allowStitch", false)}
-            disabled={capabilities.interactions.stitchesDisabled}
-            label="Stitches"
-            onChange={(checked) => onChange("allowStitch", checked)}
-          /> : null}
-        </div>
-      </fieldset>
-
-      <details className="rounded-control border border-border p-3">
-        <summary className="cursor-pointer text-xs font-bold text-foreground">AI content disclosure · {getBooleanSetting(settings, "containsSyntheticMedia", true) ? "On" : "Off"}</summary>
-        <div className="mt-2">
-          <SettingCheckbox
-            checked={getBooleanSetting(settings, "containsSyntheticMedia", true)}
-            description="Separate from commercial content disclosure."
-            label="Contains AI-generated content"
-            onChange={(checked) => onChange("containsSyntheticMedia", checked)}
-          />
-        </div>
-        <a href="/settings#preferences" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs text-primary underline underline-offset-4">Set your default in Settings (opens a new tab)</a>
-      </details>
-
-    </div>
-  );
-}
-
-function SettingCheckbox({
-  checked,
-  description,
-  disabled = false,
-  label,
-  onChange,
-}: {
-  checked: boolean;
-  description?: string;
-  disabled?: boolean;
-  label: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label
-      className={cn(
-        "flex min-h-10 items-start gap-2.5 rounded-control border border-border bg-card-muted px-3 py-2",
-        disabled && "cursor-not-allowed bg-card-muted opacity-65",
-      )}
-    >
-      <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.checked)}
-        className="mt-0.5 size-4 shrink-0 accent-primary"
-      />
-      <span className="min-w-0">
-        <span className="block text-xs font-bold text-foreground">{label}</span>
-        {description ? (
-          <span className="mt-0.5 block text-[11px] font-semibold leading-4 text-muted">
-            {description}
-          </span>
-        ) : disabled ? (
-          <span className="mt-0.5 block text-[11px] font-semibold leading-4 text-muted">
-            Disabled in TikTok
-          </span>
-        ) : null}
-      </span>
-    </label>
-  );
-}
-
-function getDefaultPublishingSettings(
-  platform: SchedulePlatform,
-): ConnectionPublishingSettings {
-  return getDefaultScheduleTargetSettings(platform);
-}
-
-function getPublishingSettingsError(params: {
-  connections: SocialConnection[];
-  requireTikTokMusicConfirmation?: boolean;
-  settings: Record<string, ConnectionPublishingSettings>;
-  tiktokCapabilities: Record<string, TikTokCapabilitiesState>;
-}) {
-  return getScheduleTargetSettingsError(params);
-}
-
-function getBooleanSetting(
-  settings: ConnectionPublishingSettings,
-  key: string,
-  fallback: boolean,
-) {
-  return typeof settings[key] === "boolean"
-    ? (settings[key] as boolean)
-    : fallback;
-}
-
-function getStringSetting(
-  settings: ConnectionPublishingSettings,
-  key: string,
-  fallback: string,
-) {
-  return typeof settings[key] === "string"
-    ? (settings[key] as string)
-    : fallback;
 }
 
 function StatusPreview({

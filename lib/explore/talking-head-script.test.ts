@@ -85,7 +85,8 @@ test("new script drafts survive session recovery; old drafts keep their original
 
 test("all selectable short Talking Head defaults and reviewed replacements fit the Omni ReAPI prompt budget", () => {
   const short = visibleTalkingHeadReferences(references.items).filter(source => source.durationSeconds <= 4);
-  assert.equal(short.length, 9);
+  // Six <=2-word reaction clips moved to Hook Video discovery; three >2-word short clips remain in Talking Head.
+  assert.equal(short.length, 3);
   for (const source of short) {
     const input = { workflow: "talking_head" as const, directions: source.generationPrompt, durationSeconds: 4, generateAudio: true, removePhysicalText: true };
     assert.ok(buildStartingFrameAnimationPrompt(input).length <= 2000, source.id);

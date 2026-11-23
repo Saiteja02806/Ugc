@@ -5,7 +5,7 @@ import {
   CheckCircle2,
   XCircle,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -89,7 +89,7 @@ export function BillingActivationStatus() {
 
   return (
     <div className="flex flex-col items-center text-center">
-      <BlocksSpinner
+      <Spinner
         className=" text-primary"
         aria-hidden="true"
       />

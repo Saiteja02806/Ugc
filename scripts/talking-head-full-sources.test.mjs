@@ -9,7 +9,7 @@ const frames = JSON.parse(readFileSync("lib/explore/talking-head-frames.json", "
 const full = [["talking-car-story",48.5],["talking-room-explainer",42.027],["talking-discovery",43.838]];
 test("full Talking Head sources preserve duration, source links and archival recovery", () => {
   const visible = visibleTalkingHeadReferences(catalogue.items);
-  assert.equal(visible.length,24);
+  assert.equal(visible.length,18);
   assert.ok(catalogue.items.some(item => item.id === "talking-studywithsab"));
   assert.ok(!visible.some(item => item.id === "talking-studywithsab"));
   for (const [id,duration] of full) {
@@ -39,7 +39,7 @@ test("Talia's repeated opening keeps its originals archived and uses the new hoo
   const visible = visibleTalkingHeadReferences(catalogue.items);
   assert.ok(!visible.some(item => item.id === short.id));
   assert.ok(!visible.some(item => item.id === long.id));
-  assert.ok(visible.some(item => item.id === "talking-taliameals-hook-v2"));
+  assert.ok(!visible.some(item => item.id === "talking-taliameals-hook-v2"), "<=2-word vocal hook moved to Hook Video");
   assert.ok(visible.some(item => item.id === "talking-discovery-hook-v2"));
   assert.ok(readFileSync("public" + short.videoUrl).length > 0, "saved short references remain recoverable");
 });

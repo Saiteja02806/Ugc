@@ -304,6 +304,16 @@ export async function handleAIStudioImageGeneration(request: Request) {
     );
   }
 
+  if ((model === "seedream_5_pro" || model === "seedream_5_5") && prompt.length > 4_000) {
+    return NextResponse.json(
+      {
+        message: "Shorten the prompt to 4,000 characters or less for Seedream.",
+        ok: false,
+      },
+      { status: 400 },
+    );
+  }
+
   let slideshowReferenceContract: SlideshowReferenceContract | undefined;
   let businessProfile: { businessProfileId: string; businessProfileVersion: number } | undefined;
   let slideshowBusinessContext: SlideshowBusinessContext | undefined;
@@ -429,7 +439,7 @@ export async function handleAIStudioImageGeneration(request: Request) {
           batchSize: totalOutputs,
           generationId,
           model,
-          ...(model === "seedream_5_pro" ? { provider: "openrouter" } : {}),
+          ...(model === "seedream_5_pro" || model === "seedream_5_5" || model === "nano_banana_2" ? { provider: "openrouter" } : {}),
           prompt,
           referenceImageUrl: plannedOutput?.urls[0] ?? referenceImageUrl,
           ...(plannedOutput ? { referenceImageUrls: plannedOutput.urls } : referenceImageUrls ? { referenceImageUrls } : {}),

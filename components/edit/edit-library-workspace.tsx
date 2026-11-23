@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, RefreshCw } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { replaceEqualDeep } from "@tanstack/react-query";
@@ -104,7 +104,7 @@ export function EditLibraryWorkspace() {
             })}
             aria-label="Refresh edit library"
           >
-            {loading ? <BlocksSpinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
+            {loading ? <Spinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
           </button>
           <Link
             href="/avatars?tab=videos"

@@ -13,11 +13,13 @@ export const CharacterImageCountSchema = z.union([z.literal(1), z.literal(2), z.
 
 export const CharacterGenderSchema = z.enum(["male", "female"]);
 export const CharacterImageModelSchema = z.enum(CHARACTER_IMAGE_MODELS);
+export const CharacterAspectRatioSchema = z.enum(["9:16", "16:9"]);
 export const PortraitFramingSchema = z.enum(["full", "half"]);
 
 export const CharacterGenerateRequestSchema = z.strictObject({
   mode: z.literal("custom"),
   model: CharacterImageModelSchema,
+  aspectRatio: CharacterAspectRatioSchema.optional(),
   imageCount: CharacterImageCountSchema.optional(),
   skillIds: z.array(z.string().min(1).max(80)).max(20).refine(ids => new Set(ids).size === ids.length, "Choose each skill only once.").optional(),
   prompt: z.string().trim().min(1, "Describe your influencer before generating.").max(MAX_CHARACTER_PROMPT_LENGTH, "Your description is too long to send. Please shorten it."),
@@ -50,8 +52,8 @@ export const CharacterGenerateRequestSchema = z.strictObject({
   if (ids.length > MAX_CHARACTER_REFERENCES || new Set(ids).size !== ids.length) {
     context.addIssue({ code: "custom", path: ["referenceImageAssetIds"], message: `Choose up to ${MAX_CHARACTER_REFERENCES} different reference images in total.` });
   }
-  if (request.model === "seedream_5_pro" && request.prompt.length > getCharacterPromptLimit(request.model)) {
-    context.addIssue({ code: "custom", path: ["prompt"], message: "Seedream 5.0 Pro supports descriptions up to 4,000 characters. Shorten your description before generating." });
+  if ((request.model === "seedream_5_pro" || request.model === "seedream_5_5") && request.prompt.length > getCharacterPromptLimit(request.model)) {
+    context.addIssue({ code: "custom", path: ["prompt"], message: `${request.model === "seedream_5_5" ? "Seedream 5.5" : "Seedream 5.0 Pro"} supports descriptions up to 4,000 characters. Shorten your description before generating.` });
   }
 });
 

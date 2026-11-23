@@ -17,7 +17,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import dynamic from "next/dynamic";
 import { MediaLibraryButton } from "@/components/media/media-library-dialog";
@@ -59,6 +59,12 @@ import {
   CreativeDecisionActions,
   CreativeEditAction,
 } from "@/components/trending/creative-card-actions";
+import {
+  TRENDING_ACTION_BUTTON_CLASS,
+  TRENDING_BUTTON_SURFACE_CLASS,
+  TRENDING_HEADER_COMPACT_PILL_BUTTON_CLASS,
+  TRENDING_HEADER_PILL_BUTTON_CLASS,
+} from "@/components/trending/trending-button-styles";
 import { PlatformSelectionModalLoading } from "@/components/social/platform-selection-modal-loading";
 import type {
   CarouselSchedulePlatformContext,
@@ -270,6 +276,8 @@ type CarouselHistoryResponse =
         timezone: string;
       } | null;
       items?: TrendingFeedItem[];
+      /** Automatic generation is on hold for this account; nothing will progress. */
+      generationPaused?: boolean;
       profile: CarouselProfileFeed;
       upgradeRequired?: boolean;
     }
@@ -539,7 +547,7 @@ function TrendingCreativeEditorLoading() {
       role="status"
     >
       <div className="flex w-full max-w-sm items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card px-5 py-4 text-sm font-semibold text-foreground shadow-card">
-        <BlocksSpinner
+        <Spinner
           className="size-5 shrink-0 text-primary"
           aria-hidden="true"
         />
@@ -557,7 +565,7 @@ function TrendingContentMixDialogLoading() {
       role="status"
     >
       <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-5 py-4 text-sm font-semibold text-foreground">
-        <BlocksSpinner
+        <Spinner
           className="size-4"
           aria-hidden="true"
         />
@@ -680,6 +688,7 @@ type TrendingFeedMemoryCache = {
   failure: TrendingFeedFailure | null;
   feedProgress: TrendingFeedProgress | null;
   feedState: TrendingDailyFeedState | null;
+  generationPaused: boolean;
   items: TrendingFeedItem[];
   localDate: string;
   profile: CarouselProfileFeed | null;
@@ -760,6 +769,9 @@ export function TrendingWorkspace() {
     });
   const [trendingUpgradeRequired, setTrendingUpgradeRequired] = useState(
     () => existingMemoryCache?.upgradeRequired ?? false,
+  );
+  const [trendingGenerationPaused, setTrendingGenerationPaused] = useState(
+    () => existingMemoryCache?.generationPaused ?? false,
   );
   const [headerActionsRoot, setHeaderActionsRoot] =
     useState<HTMLDivElement | null>(null);
@@ -896,6 +908,7 @@ export function TrendingWorkspace() {
         setTrendingFeedState(null);
         setTrendingFeedProgress(null);
         setTrendingUpgradeRequired(false);
+        setTrendingGenerationPaused(false);
         setCarouselHistoryState("loading");
       }
       setCarouselHistoryError(null);
@@ -957,6 +970,7 @@ export function TrendingWorkspace() {
         setTrendingFeedFailure(data.feed?.failure ?? null);
         setTrendingFeedState(data.feed?.state ?? null);
         setTrendingUpgradeRequired(Boolean(data.upgradeRequired));
+        setTrendingGenerationPaused(Boolean(data.generationPaused));
         const nextFeedProgress = data.feed
           ? {
               feedId: data.feed.id,
@@ -989,6 +1003,7 @@ export function TrendingWorkspace() {
           failure: data.feed?.failure ?? null,
           feedProgress: nextFeedProgress,
           feedState: data.feed?.state ?? null,
+          generationPaused: Boolean(data.generationPaused),
           items: receivedItems,
           localDate: data.feed?.localDate ?? getBrowserLocalDate(),
           profile: data.profile,
@@ -997,6 +1012,7 @@ export function TrendingWorkspace() {
         };
 
         if (shouldPollTrendingFeed({
+          generationPaused: Boolean(data.generationPaused),
           pendingSlotCount: data.feed?.pendingSlotCount ?? 0,
           upgradeRequired: data.upgradeRequired,
         })) {
@@ -1018,6 +1034,7 @@ export function TrendingWorkspace() {
           setTrendingFeedState(null);
           setTrendingFeedProgress(null);
           setTrendingUpgradeRequired(false);
+          setTrendingGenerationPaused(false);
           setCarouselProfile(null);
           setCarouselHistoryError(
             toCarouselDisplayCopy(
@@ -1138,7 +1155,7 @@ export function TrendingWorkspace() {
 
   return (
     <TrendingPreparationContext value={trendingFeedProgress?.preparationState ?? "preparing"}>
-    <section className={cn("min-h-dvh flex-1 bg-background px-4 py-4 text-foreground sm:px-6 lg:px-8 lg:py-5 xl:px-10", reviewLayout.workspace)}>
+    <section className={cn("min-h-dvh flex-1 bg-background px-4 py-4 text-foreground sm:px-6 lg:px-8 lg:py-5 xl:px-10", reviewLayout.workspace, TRENDING_BUTTON_SURFACE_CLASS)}>
       <div className={cn("mx-auto flex min-h-[calc(100dvh-2rem)] max-w-[1360px] flex-col lg:min-h-[calc(100dvh-2.5rem)]", reviewLayout.workspaceContent)}>
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -1153,10 +1170,19 @@ export function TrendingWorkspace() {
                 : "Explore Carousel, Hook, Text on screen, and Reaction Reel content made from your business profile."}
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <MediaLibraryButton label="Manage library" variant="creative-edit" disabled={authLoading || !user} />
+          <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2">
+            <MediaLibraryButton
+              label="Manage library"
+              variant="creative-edit"
+              disabled={authLoading || !user}
+              className={cn(
+                TRENDING_HEADER_PILL_BUTTON_CLASS,
+                "group transition-all duration-200 hover:border-white/50 hover:bg-card hover:text-foreground active:scale-[0.98]",
+              )}
+            />
             <Button
               data-trending-adjust-control
+              data-trending-button="header-pill"
               type="button"
               variant="creative-edit"
               size="creative-edit"
@@ -1164,7 +1190,10 @@ export function TrendingWorkspace() {
               title="Adjust content mix"
               disabled={authLoading || !user}
               onClick={() => setContentMixOpen(true)}
-              className="group transition-all duration-200 hover:border-white/50 hover:bg-card hover:text-foreground active:scale-[0.98]"
+              className={cn(
+                TRENDING_HEADER_PILL_BUTTON_CLASS,
+                "group transition-all duration-200 hover:border-white/50 hover:bg-card hover:text-foreground active:scale-[0.98]",
+              )}
             >
               <SlidersHorizontal
                 data-icon="inline-start"
@@ -1175,6 +1204,7 @@ export function TrendingWorkspace() {
             <div ref={setHeaderActionsRoot} className="flex items-center" />
             <Button
               data-trending-automation-control
+              data-trending-button="header-pill"
               type="button"
               variant="creative-edit"
               size="creative-edit"
@@ -1182,7 +1212,10 @@ export function TrendingWorkspace() {
               title={automationStatus?.owner === user?.uid && automationStatus?.status === "active" ? "Slideshow automation is active" : "Slideshow automation"}
               disabled={authLoading || !user}
               onClick={() => setAutomationOpen(true)}
-              className="group transition-all duration-200 hover:border-white/50 hover:bg-card hover:text-foreground active:scale-[0.98]"
+              className={cn(
+                TRENDING_HEADER_PILL_BUTTON_CLASS,
+                "group transition-all duration-200 hover:border-white/50 hover:bg-card hover:text-foreground active:scale-[0.98]",
+              )}
             >
               <Sparkles
                 data-icon="inline-start"
@@ -1215,6 +1248,7 @@ export function TrendingWorkspace() {
                 remainingCount={trendingFeedProgress?.remainingCount ?? 0}
                 profile={carouselFeedProfile}
                 userId={user?.uid ?? null}
+                generationPaused={trendingGenerationPaused}
                 upgradeRequired={trendingUpgradeRequired}
                 onCompleteProfile={openBusinessProfile}
                 onRetryHistory={() => {
@@ -1255,6 +1289,7 @@ export function TrendingFeedGallery({
   enqueueDecision,
   error,
   failure,
+  generationPaused,
   headerActionsRoot,
   hasPresentedFeed,
   items,
@@ -1272,6 +1307,7 @@ export function TrendingFeedGallery({
   enqueueDecision: (entry: TrendingDecisionOutboxEntry) => void;
   error: string | null;
   failure: TrendingFeedFailure | null;
+  generationPaused: boolean;
   headerActionsRoot: HTMLDivElement | null;
   hasPresentedFeed: boolean;
   items: TrendingFeedItem[];
@@ -1295,7 +1331,7 @@ export function TrendingFeedGallery({
     <div role="status" className="flex flex-wrap items-center justify-center gap-2 px-4 py-2 text-sm text-muted-foreground">
       {quotaHistory.loading ? "Loading earlier posts from this quota…" : quotaHistory.error
         ? "Earlier posts could not be loaded." : "Some earlier posts are no longer available."}
-      {quotaHistory.error ? <Button variant="outline" size="sm" onClick={quotaHistory.retry}>Retry earlier posts</Button> : null}
+      {quotaHistory.error ? <Button variant="outline" size="sm" className={TRENDING_ACTION_BUTTON_CLASS} onClick={quotaHistory.retry}>Retry earlier posts</Button> : null}
     </div>
   ) : null;
   // A right swipe records the decision and removes its card immediately. Keep
@@ -1323,6 +1359,12 @@ export function TrendingFeedGallery({
   }
 
   if (!retainingReviewShell && !showSkeleton && items.length === 0 && upgradeRequired) {
+    return <TrendingPausedEmptyState />;
+  }
+
+  // Automatic generation is on hold for this account, so an empty pack would
+  // otherwise spin forever. Say so plainly instead of polling.
+  if (!retainingReviewShell && !showSkeleton && items.length === 0 && generationPaused) {
     return <TrendingPausedEmptyState />;
   }
 
@@ -1455,7 +1497,7 @@ function TrendingPreparingEmptyState({
 }) {
   const preparationState = useContext(TrendingPreparationContext);
   const copy = getTrendingPreparationCopy(preparationState);
-  const StatusIcon = preparationState === "failed" ? CircleAlert : BlocksSpinner;
+  const StatusIcon = preparationState === "failed" ? CircleAlert : Spinner;
   const remainingLabel =
     pendingSlotCount > 0
       ? `${pendingSlotCount} ${pendingSlotCount === 1 ? "piece" : "pieces"} of content ${pendingSlotCount === 1 ? "is" : "are"}`
@@ -1496,13 +1538,13 @@ function CarouselProfilePrompt({ onAction }: { onAction: () => void }) {
         Complete your profile
       </h2>
       <p className="mt-2 text-sm leading-6 text-muted">
-        Add your business details to prepare personalized Carousel, Hook, and
-        Text on screen content.
+        Add your business details to prepare personalized Carousel, Hook, Text
+        on screen, and Reaction Reel content.
       </p>
       <button
         type="button"
         onClick={onAction}
-        className="mt-5 inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[8px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary-hover active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="mt-5 inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[14px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary-hover active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <Sparkles className="size-4" aria-hidden="true" />
         Complete profile
@@ -1610,9 +1652,11 @@ function TrendingFeed({
       {failure && headerActionsRoot
         ? createPortal(
             <Button
+              data-trending-button="header-pill"
               type="button"
               variant="outline"
               size="sm"
+              className={TRENDING_HEADER_COMPACT_PILL_BUTTON_CLASS}
               aria-label="Retry missing Trending content"
               title="Retry missing content"
               onClick={onRetry}
@@ -2820,7 +2864,7 @@ export function TrendingDeck({
           : "Browser storage is unavailable. Previous posts can only be kept during this visit."}
       </p> : null}
       {!activeCandidate && postHistory.canGoBack ? <Button
-        className="mt-4" variant="secondary"
+        className={cn("mt-4", TRENDING_ACTION_BUTTON_CLASS)} variant="secondary"
         disabled={Boolean(exitDirection || editorCandidate || scheduleContext || actionCandidate || wallTextCandidate)}
         onClick={postHistory.previous}
       >View previous posts</Button> : null}
@@ -3043,7 +3087,10 @@ function CarouselActionDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="carousel-action-dialog-title"
-        className="flex h-[min(700px,calc(100vh-2.5rem))] w-full max-w-[960px] flex-col overflow-hidden rounded-[20px] border border-border bg-card text-foreground shadow-floating"
+        className={cn(
+          "flex h-[min(700px,calc(100vh-2.5rem))] w-full max-w-[960px] flex-col overflow-hidden rounded-[20px] border border-border bg-card text-foreground shadow-floating",
+          TRENDING_BUTTON_SURFACE_CLASS,
+        )}
       >
         <div className="border-b border-border bg-card">
           <div className="flex items-start justify-between gap-4 px-5 py-5 sm:px-6">
@@ -3083,7 +3130,7 @@ function CarouselActionDialog({
               disabled={isBusy}
               icon={
                 isSaving ? (
-                  <BlocksSpinner className="size-5" aria-hidden="true" />
+                  <Spinner className="size-5" aria-hidden="true" />
                 ) : (
                   <Save className="size-5" aria-hidden="true" />
                 )
@@ -3097,7 +3144,7 @@ function CarouselActionDialog({
               disabled={isBusy}
               icon={
                 isScheduling ? (
-                  <BlocksSpinner className="size-5" aria-hidden="true" />
+                  <Spinner className="size-5" aria-hidden="true" />
                 ) : (
                   <CalendarCheck className="size-5" aria-hidden="true" />
                 )
@@ -3109,14 +3156,14 @@ function CarouselActionDialog({
           {actionState.status === "error" ? (
             <div
               role="alert"
-              className="mt-4 rounded-md border border-error/35 bg-error/10 px-4 py-3 text-sm font-semibold text-error"
+              className="mt-4 rounded-[14px] border border-error/35 bg-error/10 px-4 py-3 text-sm font-semibold text-error"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <span>{actionState.message}</span>
                 <button
                   type="button"
                   onClick={onRetry ?? onSaveToLibrary}
-                  className="inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-error px-3 text-xs font-semibold text-error-foreground transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30"
+                  className="inline-flex h-8 shrink-0 items-center justify-center rounded-[14px] bg-error px-3.5 text-xs font-semibold text-error-foreground transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error/30"
                 >
                   {retryLabel}
                 </button>
@@ -3170,7 +3217,7 @@ const CarouselActionOption = forwardRef<
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "group grid min-h-24 w-full grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-4 rounded-[12px] border bg-card-muted px-5 py-4 text-left transition-[background-color,border-color] hover:border-white/50 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-65",
+        "group grid min-h-24 w-full grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-4 rounded-[14px] border bg-card-muted px-5 py-4 text-left transition-[background-color,border-color] hover:border-white/50 hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-65",
         selected ? "border-white ring-2 ring-white/20" : "border-border",
       )}
     >
@@ -3948,7 +3995,7 @@ function TrendingWallTextDeckCard({
               className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center"
             >
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-2.5 py-1 text-xs text-white">
-                <BlocksSpinner className="size-3" aria-hidden="true" />
+                <Spinner className="size-3" aria-hidden="true" />
                 Loading video…
               </span>
             </div>
@@ -3962,7 +4009,7 @@ function TrendingWallTextDeckCard({
               <span>Video could not load.</span>
               <button
                 type="button"
-                className="rounded border px-3 py-1"
+                className="rounded-[14px] border px-3.5 py-1.5"
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => {
                   setVideoRetryKey((current) => current + 1);
@@ -4425,7 +4472,7 @@ function CarouselFeedState({
   title: string;
 }) {
   const Icon =
-    icon === "failed" ? CircleAlert : icon === "preparing" ? BlocksSpinner : Sparkles;
+    icon === "failed" ? CircleAlert : icon === "preparing" ? Spinner : Sparkles;
   const ActionIcon = actionIcon === "refresh" ? RefreshCw : Sparkles;
 
   return (
@@ -4459,7 +4506,7 @@ function CarouselFeedState({
         <button
           type="button"
           onClick={onAction}
-          className="mt-5 inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[8px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary-hover active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="mt-5 inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-[14px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary-hover active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
           <ActionIcon className="size-4" aria-hidden="true" />
           {actionLabel}

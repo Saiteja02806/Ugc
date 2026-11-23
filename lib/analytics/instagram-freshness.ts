@@ -138,3 +138,23 @@ export function getInstagramIncrementalFeedStart(params: {
   // Keep a one-day overlap so delayed Meta feed entries are still discovered.
   return new Date(Math.max(rangeStart.getTime(), feedSyncedTime - ONE_DAY_MS));
 }
+
+/**
+ * Start of the Instagram media feed scan.
+ *
+ * A user-forced refresh scans the WHOLE selected range so that entries the
+ * provider revealed more than one day late are backfilled; an automatic or
+ * visit scan stays incremental (one-day overlap) to bound provider quota.
+ */
+export function getInstagramFeedScanStart(params: {
+  days: InstagramInsightsRangeDays;
+  feedSyncedAt: string | null;
+  force?: boolean;
+  now?: Date;
+}) {
+  if (params.force) {
+    return getInstagramAnalyticsRangeStart(params.days, params.now);
+  }
+
+  return getInstagramIncrementalFeedStart(params);
+}

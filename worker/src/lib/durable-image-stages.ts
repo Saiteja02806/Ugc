@@ -11,6 +11,7 @@ export function createDurableImageStageRunner(params: {
   jobId: string;
   store: SupabaseJobStore;
   checkpoint: (stage: string) => Promise<void>;
+  geminiModel?: string;
   storage?: {
     get: typeof getStoredObject;
     read: typeof downloadStoredObjectBuffer;
@@ -18,14 +19,16 @@ export function createDurableImageStageRunner(params: {
   };
 }): ImageStageRunner {
   const storage = params.storage ?? { get: getStoredObject, read: downloadStoredObjectBuffer, write: uploadBufferToStorage };
+  const provider = params.geminiModel ? "gemini" : "openrouter";
   return async (stage, input, action) => {
-    const operationKey = `openrouter-image-${stage}-v1`;
-    const fingerprint = createGenerationRequestFingerprint({ version: 1, stage, input });
+    const operationKey = `${provider}-image-${stage}-v1`;
+    const fingerprint = createGenerationRequestFingerprint({ version: 1, stage, input,
+      ...(params.geminiModel ? { model: params.geminiModel } : {}) });
     const key = `generation-staging/${params.jobId}/${operationKey}/${fingerprint}.png`;
     const base = { jobId: params.jobId, operationKey };
     await params.checkpoint(`image_${stage}`);
     const reservation = await params.store.reserveGenerationProviderOperation({
-      ...base, provider: "openrouter", requestFingerprint: fingerprint,
+      ...base, provider, requestFingerprint: fingerprint,
       metadata: { pipelineVersion: 1, stage, local: stage === "harmonize" },
     });
     const existing = await storage.get(key);
@@ -39,7 +42,7 @@ export function createDurableImageStageRunner(params: {
         throw new Error("The saved image stage failed its checksum. No generation was resubmitted.");
       }
       const model = previous !== null && typeof previous === "object" && !Array.isArray(previous) && typeof previous.model === "string"
-        ? previous.model : "google/gemini-3-pro-image";
+        ? previous.model : params.geminiModel ?? "google/gemini-3-pro-image";
       await params.store.markGenerationOutputPersisted({ ...base, outputReference: key, outputUrl: existing.url,
         metadata: { pipelineVersion: 1, stage, stagingKey: key, model, sha256 } });
       return { buffer, model, ...(reservation.operation.provider_operation_id ? { requestId: reservation.operation.provider_operation_id } : {}) };

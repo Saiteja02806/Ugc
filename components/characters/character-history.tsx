@@ -5,7 +5,7 @@ import {
   Check,
   History,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { getImageHistoryDateLabel } from "@/lib/ai-studio/image-history";
@@ -33,7 +33,7 @@ export function CharacterHistory({ open, onOpenChange, images, selectedJobId, on
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5">
         {busy ? <p className="mb-4 text-xs text-muted" role="status">You can open an earlier image when your current request finishes.</p> : null}
         {error ? <div className="mb-4 text-sm text-muted" role="alert">{error.message}<Button variant="ghost" size="sm" onClick={onRetry}>Try again</Button></div> : null}
-        {loading && !images.length ? <p className="flex items-center gap-2 text-sm text-muted" role="status"><BlocksSpinner className="size-4" aria-hidden="true" />Loading your images…</p>
+        {loading && !images.length ? <p className="flex items-center gap-2 text-sm text-muted" role="status"><LoadingIndicator className="size-4" aria-hidden="true" />Loading your images…</p>
           : !images.length && !error ? <div className="flex min-h-48 flex-col items-center justify-center px-5 text-center">
             <History className="size-5 text-muted" aria-hidden="true" />
             <p className="mt-3 text-sm font-medium">{signedIn ? "Your character images will be saved here" : "Sign in to see your character history"}</p>
@@ -52,7 +52,7 @@ export function CharacterHistory({ open, onOpenChange, images, selectedJobId, on
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2 block text-sm font-semibold leading-5">{image.displayPrompt ?? image.prompt ?? "AI character"}</span>
               {image.skills?.length ? <span className="mt-1 block truncate text-xs text-muted">{image.skills.map(skill => skill.name).join(" · ")}</span> : null}
-              <span className="mt-1.5 flex items-center gap-1 text-[11px] text-muted">9:16 portrait{image.saved ? <><span> · </span><Check className="size-3" aria-hidden="true" />Saved</> : null}</span>
+              <span className="mt-1.5 flex items-center gap-1 text-[11px] text-muted">{image.ratio === "16:9" || (image.width && image.height && image.width > image.height) ? "16:9 sheet" : "9:16 portrait"}{image.saved ? <><span> · </span><Check className="size-3" aria-hidden="true" />Saved</> : null}</span>
             </span>
             <ArrowUpRight className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
           </button>)}</div>

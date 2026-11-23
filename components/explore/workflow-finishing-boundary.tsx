@@ -244,11 +244,13 @@ export function WorkflowFinishingBoundary({ enabled, ownerId, kind, source, demo
         if (!isCurrent()) return;
         setReceipt(prior);
         if (prior && !prior.scheduleId && !prior.timeRejected) { await send(prior, isCurrent); return; }
+        let archivedPrior = false;
         if (prior?.scheduleId && (prior.input.source.id === finishing.output?.id || !finishing.output)) {
           if (receipt?.scheduleId !== prior.scheduleId) { await check(prior, isCurrent); return; }
           archiveConfirmedSchedule(localStorage, storageKey, prior.input.idempotencyKey!, prior);
-          setReceipt(null); setMessage("Choose your accounts and time, then click Schedule post.");
-          return;
+          archivedPrior = true;
+          setReceipt(null);
+          if (!finishing.output) { setMessage("Choose your accounts and time, then click Schedule post."); return; }
         }
         if (!prior && receipt?.scheduleId) { setReceipt(null); return; }
         if (prior?.timeRejected) {
@@ -267,7 +269,7 @@ export function WorkflowFinishingBoundary({ enabled, ownerId, kind, source, demo
         if (!isCurrent() || currentIdentity.current !== identity) throw new Error("Your video or schedule changed. Check the current selections and click Schedule post again.");
         const saved: ScheduleReceipt = { version: 1, owner: ownerId, kind, input: { caption: submission.caption, source: submission.scheduledSource, targets: submission.targets, title: finishing.output.title, scheduledFor: submission.scheduledFor, scheduledDate: submission.scheduledDate, scheduledTime: submission.scheduledTime, timezone: submission.timezone, ...(submission.useDefaultScheduleTime ? { useDefaultScheduleTime: true } : {}), idempotencyKey: prior?.timeRejected && prior.input.source.id === finishing.output.id ? prior.input.idempotencyKey : `explore:${crypto.randomUUID()}`, metadata: { mediaMode: "single_video", exploreWorkflow: kind } } };
         readScheduleReceipt(JSON.stringify(saved), ownerId, kind);
-        if (prior?.scheduleId) archiveConfirmedSchedule(localStorage, storageKey, prior.input.idempotencyKey!, prior);
+        if (prior?.scheduleId && !archivedPrior) archiveConfirmedSchedule(localStorage, storageKey, prior.input.idempotencyKey!, prior);
         localStorage.setItem(storageKey, JSON.stringify(saved)); setReceipt(saved);
         setMessage("Confirming your scheduling request…");
         await send(saved, isCurrent);

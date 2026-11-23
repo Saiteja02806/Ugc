@@ -6,7 +6,7 @@ import {
   ImageIcon,
   Sparkles,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useState } from "react";
 
 import { buttonClassName } from "@/components/ui/button";
@@ -233,7 +233,7 @@ export function ImageGenerationTester() {
         >
           {status === "loading" ? (
             <>
-              <BlocksSpinner className="mr-2 size-4" />
+              <Spinner className="mr-2 size-4" />
               Generating
             </>
           ) : (

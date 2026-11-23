@@ -33,7 +33,7 @@ test("analytics snapshots are durable, owner scoped, and service-role only", () 
 });
 
 test("content synchronization refreshes incrementally and isolates post failures", () => {
-  assert.match(contentSync, /getInstagramIncrementalFeedStart/);
+  assert.match(contentSync, /getInstagramFeedScanStart/);
   assert.match(contentSync, /isInstagramContentMetricsStale/);
   assert.match(contentSync, /refreshStaleInstagramContentThumbnails/);
   assert.match(contentSync, /maxInstagramThumbnailRefreshesPerAccount = 50/);

@@ -237,6 +237,7 @@ assert.equal(lastRpcArgs.p_amount, 6, "Omni reserves 2 credits/second; the legac
 assert.equal(lastRpcArgs.p_input_json.durationSeconds, 3);
 assert.equal(lastRpcArgs.p_input_json.hookIdea, videoInput.prompt);
 assert.equal(lastRpcArgs.p_input_json.model, "google_omni");
+assert.equal(lastRpcArgs.p_input_json.provider, "openrouter");
 assert.equal(lastRpcArgs.p_input_json.promptMode, "direct");
 assert.equal(lastRpcArgs.p_input_json.userId, "owner-a");
 assert.equal(lastRpcArgs.p_input_json.projectId, "ai-studio");

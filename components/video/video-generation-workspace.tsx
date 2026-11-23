@@ -53,6 +53,7 @@ import { FormatGenerationReferences } from "@/components/explore/format-generati
 import { StartingFrameAnimationReferences } from "@/components/explore/starting-frame-animation-references";
 import { startingFrameAnimationInput, startingFrameFaceReferenceError, UNSUPPORTED_STARTING_FRAME_PHOTOS } from "@/lib/explore/starting-frame-animation-input";
 import { useStartingFramePhotos } from "@/components/explore/use-starting-frame-photos";
+import { useRecentInfluencerPhotos } from "@/components/explore/use-recent-influencer-photos";
 import { WorkflowDurationControl } from "@/components/explore/workflow-duration-control";
 import creation from "@/components/explore/workflow-creation.module.css";
 import { CreatorReferencePicker } from "@/components/video/creator-reference-picker";
@@ -85,9 +86,11 @@ import {
   AI_STUDIO_VIDEO_MODELS,
   AI_STUDIO_VIDEO_RESOLUTIONS,
   getDefaultAIStudioVideoModel,
+  getMotionControlBilledDuration,
   isAIStudioVideoResolutionSupported,
   isAIStudioVideoModelAvailable,
   isFreeVideoPassVideoModelAllowed,
+  isHookOnlyVideoModel,
   getAIStudioVideoModelLabel,
   getAIStudioVideoDurations,
   parseAIStudioVideoModel,
@@ -348,7 +351,8 @@ export function VideoGenerationStudioPanel({
 
   const { loading: authLoading, user } = useAuth();
   const [soundPreference, setSoundPreference] = useState<{ owner: string; format: string; enabled: boolean } | null>(null);
-  const generateAudio = soundPreference?.owner === (user?.uid ?? "preview") && soundPreference?.format === workflowFormat ? soundPreference.enabled : false;
+  const defaultGallerySoundOn = workflowFormat === "hook" && !recreateView?.startingFrame && recreateView?.styleVideo?.defaultSoundOn === true;
+  const generateAudio = soundPreference?.owner === (user?.uid ?? "preview") && soundPreference?.format === workflowFormat ? soundPreference.enabled : defaultGallerySoundOn;
   const metadataOwnerId = user ? workflowFormat ? `${user.uid}.${workflowFormat}` : user.uid : null;
   const discoveredJobIdsRef = useRef(new Set<string>());
   const restoreDiscoveredJobs = useCallback((result: RecoveredGeneration, input: Record<string, unknown>) => {
@@ -371,6 +375,20 @@ export function VideoGenerationStudioPanel({
     (freeVideoPassAvailable || freePassCookieActive) &&
     (creditsRemaining === null || creditsRemaining <= 0);
   const [model, setModel] = useState<AIStudioVideoModel>(() => {
+    if (
+      workflow?.format === "hook" &&
+      !recreateView?.startingFrame &&
+      recreateView?.styleVideo?.motionControlDefault
+    ) {
+      return "kling_motion_control";
+    }
+    if (
+      workflow?.format === "wall_text" &&
+      !recreateView?.startingFrame &&
+      recreateView?.styleVideo?.wallTextAutoDefault
+    ) {
+      return "kling_3_0";
+    }
     if ((freeVideoPassAvailable || hasFreeVideoPassActiveCookie()) && (creditsRemaining === null || creditsRemaining <= 0)) {
       return "kling_3_0";
     }
@@ -381,11 +399,23 @@ export function VideoGenerationStudioPanel({
     }
     if (!searchParams.get("model")) return defaultModel;
     const requested = parseAIStudioVideoModel(searchParams.get("model"));
-    return isAIStudioVideoModelAvailable(requested) ? requested : "kling_3_0";
+    return isAIStudioVideoModelAvailable(requested) && !isHookOnlyVideoModel(requested) ? requested : "kling_3_0";
   });
+  const [explicitModelChoice, setExplicitModelChoice] = useState(false);
   const [directIdentityFrameId, setDirectIdentityFrameId] = useState<string | null>(null);
   const [durationSeconds, setDurationSeconds] =
-    useState<AIStudioVideoDuration>(5);
+    useState<AIStudioVideoDuration>(() => {
+      if (
+        workflow?.format === "wall_text" &&
+        !recreateView?.startingFrame &&
+        recreateView?.styleVideo?.wallTextAutoDefault
+      ) {
+        const raw = recreateView.styleVideo.duration;
+        const target = typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? (raw > 15 ? 10 : Math.round(raw)) : 6;
+        return Math.min(15, Math.max(3, target)) as AIStudioVideoDuration;
+      }
+      return 5;
+    });
   const [resolution, setResolution] =
     useState<AIStudioVideoResolution>("720p");
   const [uploadedReference, setUploadedReference] =
@@ -422,11 +452,44 @@ export function VideoGenerationStudioPanel({
   if (previousGallerySelectionKey !== gallerySelectionKey) {
     setPreviousGallerySelectionKey(gallerySelectionKey);
     setReferenceRecoveryOwner(null);
+    if (workflowFormat === "hook" && !recreateView?.startingFrame) {
+      setSoundPreference(null);
+    }
     if (gallerySelectionKey) {
       // Recreate is an explicit replacement of the source video, including
       // clicking the same card again after an earlier upload.
       setUploadedVideoReference(null);
       setReferenceSelectionError(null);
+      if (
+        workflowFormat === "hook" &&
+        !recreateView?.startingFrame &&
+        recreateView?.styleVideo?.motionControlDefault &&
+        !explicitModelChoice
+      ) {
+        setModel("kling_motion_control");
+        setResolution("720p");
+        setImagePurpose("person");
+      } else if (
+        workflowFormat === "wall_text" &&
+        !recreateView?.startingFrame &&
+        recreateView?.styleVideo?.wallTextAutoDefault
+      ) {
+        const nextModel: AIStudioVideoModel = explicitModelChoice && isHookStartingFrameVideoModel(model) ? model : "kling_3_0";
+        if (!explicitModelChoice) {
+          setModel("kling_3_0");
+          setResolution("720p");
+        }
+        const durations = hookStartingFrameVideoDurations(nextModel);
+        const raw = recreateView.styleVideo.duration;
+        const target = typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? (raw > 15 ? 10 : Math.round(raw)) : 6;
+        const clamped = Math.max(durations[0], Math.min(durations[durations.length - 1], target));
+        const nearest = durations.reduce((best, value) => Math.abs(value - clamped) < Math.abs(best - clamped) ? value : best);
+        setDurationSeconds(nearest as AIStudioVideoDuration);
+        setImagePurpose("person");
+        setWorkflowSourceMode("reference");
+      }
+    } else if (model === "kling_motion_control" && !uploadedVideoReference) {
+      setModel(freePassModelRestricted ? "kling_3_0" : getDefaultAIStudioVideoModel());
     }
   }
   const [referenceImageRequiredDialogOpen, setReferenceImageRequiredDialogOpen] =
@@ -463,8 +526,10 @@ export function VideoGenerationStudioPanel({
     if (startingFrame) {
       // Keep a supported model choice when changing the approved scene.
       if (startingFrame.jobId) setPrompt(formatMotionPromptTimes(startingFrame.motionInstructions));
-      if (!isHookStartingFrameVideoModel(model) || !isAIStudioVideoModelAvailable(model)) setModel("google_omni");
-      setDurationSeconds((workflowFormat === "hook" ? hookStartingFrameSourceDuration(model, startingFrame.sourceDurationSeconds, startingFrame.durationSeconds) : startingFrame.durationSeconds === 6 ? 6 : hookStartingFrameDefaultDuration(model)) as AIStudioVideoDuration); setQuantity(1);
+      const fallbackStartingModel: AIStudioVideoModel = workflowFormat === "hook" ? "kling_3_0" : "google_omni";
+      const effectiveStartingModel = !isHookStartingFrameVideoModel(model) || !isAIStudioVideoModelAvailable(model) ? fallbackStartingModel : model;
+      if (effectiveStartingModel !== model) setModel(effectiveStartingModel);
+      setDurationSeconds((workflowFormat === "hook" ? hookStartingFrameSourceDuration(effectiveStartingModel, startingFrame.sourceDurationSeconds, startingFrame.durationSeconds) : startingFrame.durationSeconds === 6 ? 6 : hookStartingFrameDefaultDuration(effectiveStartingModel)) as AIStudioVideoDuration); setQuantity(1);
       setAspectRatio(startingFrame.width > startingFrame.height ? "16:9" : "9:16");
       setSoundPreference({ owner: startingFrame.ownerId, format: workflowFormat ?? "hook", enabled: startingFrame.generateAudio });
       // Clear stale URLs; restore this frame's owned photos and explicit
@@ -475,9 +540,20 @@ export function VideoGenerationStudioPanel({
       setWorkflowSourceMode("reference");
     }
   }
+  const isMotionControl = workflowFormat === "hook" && !startingFrame && model === "kling_motion_control";
+  const isWallTextAutoScene = workflowFormat === "wall_text" && !startingFrame && !uploadedVideoReference && Boolean(recreateView?.styleVideo?.wallTextAutoDefault && recreateView.styleVideo.id);
   const startingFramePhotos = useStartingFramePhotos(startingFrame, model, Boolean(user && !recreateView?.preview), photos => {
     setUploadedReference(photos[0] ?? null); setAdditionalImageReferences(photos.slice(1));
   }, workflowFormat === "hook");
+  const recentInfluencerPhotos = useRecentInfluencerPhotos(
+    user?.uid ?? null,
+    (isMotionControl || isWallTextAutoScene) && !recreateView?.preview,
+    Boolean(uploadedReference || additionalImageReferences.length > 0),
+    photos => {
+      setUploadedReference(photos[0] ?? null);
+      setAdditionalImageReferences(photos.slice(1));
+    },
+  );
   const storedJobIds = useStoredBackgroundJobIds(user ? `${VIDEO_JOB_STORAGE_PREFIX}${workflowFormat ? `${user.uid}.${workflowFormat}` : user.uid}` : null);
   const [ignoredPersistedJobId, setIgnoredPersistedJobId] = useState<
     string | null
@@ -539,7 +615,7 @@ export function VideoGenerationStudioPanel({
   const galleryVideoReference = workflow && !startingFrame && !startingFramePreparation ? recreateView?.styleVideo : undefined;
   const [automaticHookText, setAutomaticHookText] = useState(true);
   const automaticTextReferenceId = startingFrame ? startingFrame.referenceId : galleryVideoReference?.id ?? referenceContext?.id;
-  const automaticHookTextAvailable = Boolean(automaticTextReferenceId) && (workflowFormat === "hook" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_HOOK_TEXT_ENABLED === "true" ||
+  const automaticHookTextAvailable = Boolean(automaticTextReferenceId) && (workflowFormat === "hook" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_HOOK_TEXT_ENABLED === "true" && !automaticTextReferenceId!.startsWith("explore-hook-vocal-") ||
     workflowFormat === "wall_text" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_WALL_TEXT_ENABLED === "true" && Boolean(wallTextProfile(automaticTextReferenceId!)));
   const automaticTextReadiness = useQuery({ queryKey: ["automatic-hook-text-readiness", user?.uid, automaticTextReferenceId],
     enabled: automaticHookTextAvailable && automaticHookText && Boolean(user) && !recreateView?.preview,
@@ -563,7 +639,7 @@ export function VideoGenerationStudioPanel({
     ? automaticTextReadiness.isPending ? "Checking automatic text…" : automaticTextReadiness.isError ? "Could not check automatic text. Retry or turn it off." : automaticTextReadiness.data : null;
   useEffect(() => { activeGalleryVideoUrl.current = galleryVideoReference?.url; }, [galleryVideoReference?.url]);
   const uploadedReferenceVideo = startingFrame || awaitingStartingFrame || galleryVideoReference ? null : uploadedVideoReference;
-  const hasWorkflowVideoReference = Boolean(workflow && workflowSourceMode === "edit" && (uploadedReferenceVideo || galleryVideoReference));
+  const hasWorkflowVideoReference = Boolean(workflow && !isMotionControl && !isWallTextAutoScene && workflowSourceMode === "edit" && (uploadedReferenceVideo || galleryVideoReference));
   const sourceDuration = uploadedReferenceVideo?.asset.durationSeconds
     ?? (galleryVideoMetadata?.url === galleryVideoReference?.url ? galleryVideoMetadata?.duration : null)
     ?? galleryVideoReference?.duration;
@@ -589,7 +665,9 @@ export function VideoGenerationStudioPanel({
       setResolution("720p");
     }
   }
-  const billedDuration = hasWorkflowVideoReference && sourceDuration ? model === "seedance_2_5" ? Math.ceil(sourceDuration) : Math.max(3, Math.round(sourceDuration)) : durationSeconds;
+  const billedDuration = isMotionControl
+    ? getMotionControlBilledDuration(sourceDuration ?? 4)
+    : hasWorkflowVideoReference && sourceDuration ? model === "seedance_2_5" ? Math.ceil(sourceDuration) : Math.max(3, Math.round(sourceDuration)) : durationSeconds;
   const creditsPerSecond = getVideoModelCreditsPerSecond(model);
   const creditsPerVideo = billedDuration * creditsPerSecond;
   const requiredCredits = creditsPerVideo * quantity;
@@ -624,10 +702,10 @@ export function VideoGenerationStudioPanel({
     ...(uploadedReference ? [uploadedReference] : []),
     ...additionalImageReferences,
   ];
-  const hasVideoReference = Boolean(uploadedReferenceVideo || galleryVideoReference);
+  const hasVideoReference = Boolean(uploadedReferenceVideo || (!isWallTextAutoScene && galleryVideoReference));
   const referencePolicyOptions = { allowOmniVideo: Boolean(workflow), hasTimedReferences: hasVideoReference || audioReferences.length > 0 };
   const referencePolicy = getVideoReferencePolicy(model, referencePolicyOptions);
-  const workflowImageLimit = startingFrame ? STARTING_FRAME_PHOTO_SELECTION_LIMIT : referencePolicy.maxImages;
+  const workflowImageLimit = startingFrame || isWallTextAutoScene ? STARTING_FRAME_PHOTO_SELECTION_LIMIT : referencePolicy.maxImages;
   const referenceLimitError = referenceImages.length > workflowImageLimit ? `Use up to ${workflowImageLimit} image references with these inputs. Remove an image before generating.` : null;
   const referenceTypeError = getVideoReferenceTypeError(model, hasVideoReference, audioReferences.length > 0, referencePolicyOptions);
   const timedReferenceError = referenceTypeError ?? (audioReferences.length > 1 ? "Use one audio reference. Remove an audio before generating." : null)
@@ -663,25 +741,43 @@ export function VideoGenerationStudioPanel({
   const identityPhotosAttached = Boolean(startingFrame && referenceImages.length > 0);
   const frameOnlyWithPhotos = identityPhotosAttached && (model === "kling_3_0" || model === "flux_3");
   function selectVideoModel(nextModel: AIStudioVideoModel, directRoute: boolean) {
-    if (!isAIStudioVideoModelAvailable(nextModel) || (freePassModelRestricted && !isFreeVideoPassVideoModelAllowed(nextModel)) || startingFrame && !isHookStartingFrameVideoModel(nextModel)) return false;
+    if (!isAIStudioVideoModelAvailable(nextModel) || (freePassModelRestricted && !isFreeVideoPassVideoModelAllowed(nextModel)) || (startingFrame || isWallTextAutoScene) && !isHookStartingFrameVideoModel(nextModel)) return false;
+    setExplicitModelChoice(true);
     setDirectIdentityFrameId(directRoute && startingFrame ? startingFrame.assetId : null);
-    const durations = startingFrame ? hookStartingFrameVideoDurations(nextModel) : getAIStudioVideoDurations(nextModel);
+    const durations = startingFrame || isWallTextAutoScene ? hookStartingFrameVideoDurations(nextModel) : getAIStudioVideoDurations(nextModel);
     if (startingFrame) {
       setDurationSeconds((workflowFormat === "hook" ? hookStartingFrameSourceDuration(nextModel, startingFrame.sourceDurationSeconds, startingFrame.durationSeconds) : startingFrame.durationSeconds === 6 ? 6 : hookStartingFrameDefaultDuration(nextModel)) as AIStudioVideoDuration);
     } else if (!durations.includes(durationSeconds)) {
-      setDurationSeconds(Math.min(Math.max(durationSeconds, durations[0]), durations[durations.length - 1]) as AIStudioVideoDuration);
+      const nearest = durations.reduce((best, value) => Math.abs(value - durationSeconds) < Math.abs(best - durationSeconds) ? value : best);
+      setDurationSeconds(nearest as AIStudioVideoDuration);
     }
     if (nextModel === "kling_3_0" && durationSeconds > 15) setDurationSeconds(5);
+    if (nextModel === "kling_motion_control") setImagePurpose("person");
     if (!isAIStudioVideoResolutionSupported(nextModel, resolution)) setResolution("720p");
     setModel(nextModel);
     return true;
   }
   /** Adding or clearing identity photos never changes the selected model. */
   const startingFramePhotosError = startingFrame ? startingFrameFaceReferenceError(model, startingFrame, referenceImages, startingFrameMode) : null;
+  const motionControlError = isMotionControl
+    ? !hasVideoReference
+      ? "Choose a Hook video from the gallery or upload a reference clip."
+      : referenceImages.length === 0
+        ? "Choose an influencer photo to recreate this hook."
+        : null
+    : null;
+  const wallTextAutoError = isWallTextAutoScene
+    ? !isHookStartingFrameVideoModel(model)
+      ? "Choose a supported video model for Text on screen."
+      : referenceImages.length === 0
+        ? "Choose an influencer photo to recreate this Text on screen video."
+        : null
+    : null;
   const referenceReadinessMessage = awaitingStartingFrame ? "Create and approve a starting frame before generating this video."
-    : startingFramePhotos.pending ? "Restoring your selected face photos…" : null;
+    : startingFramePhotos.pending ? "Restoring your selected face photos…"
+    : recentInfluencerPhotos.pending ? "Restoring your influencer photo…" : null;
   const referenceValidationError = startingFramePhotos.error ?? startingFrameError ?? startingFramePhotosError
-    ?? referenceError ?? editReferenceError ?? referenceLimitError ?? timedReferenceError ?? imageReferenceError ?? referenceCreationError;
+    ?? motionControlError ?? wallTextAutoError ?? referenceError ?? editReferenceError ?? referenceLimitError ?? timedReferenceError ?? imageReferenceError ?? referenceCreationError;
   const generationReferenceError = referenceReadinessMessage ?? referenceValidationError;
   const activeReferenceImageUrl = startingFrame?.url ?? (awaitingStartingFrame ? null : uploadedReference?.asset.url ?? (workflow && !uploadedVideoReference ? recreateView?.referenceImageUrl : null)) ?? null;
   function useReferenceInstructionsAlone() {
@@ -696,7 +792,7 @@ export function VideoGenerationStudioPanel({
     setReferencePromptDraft(null); setReferenceSelectionError(null); setSelectedCreatorReferenceId(null);
     setWorkflowSourceMode("reference");
   }
-  const promptMaxLength = getExploreVideoPromptMaxLength({ model, hasReferenceVideo: Boolean(uploadedReferenceVideo || galleryVideoReference), referenceVideoMode: hasWorkflowVideoReference ? "edit" : undefined, format: workflowFormat === "slideshow" ? undefined : workflowFormat, personPhotos: Boolean(workflow && imagePurpose === "person" && referenceImages.length), imageCount: referenceImages.length, generateAudio: supportsWorkflowSound ? generateAudio : undefined });
+  const promptMaxLength = isMotionControl ? 2_500 : isWallTextAutoScene ? 6_000 : getExploreVideoPromptMaxLength({ model, hasReferenceVideo: Boolean(uploadedReferenceVideo || galleryVideoReference), referenceVideoMode: hasWorkflowVideoReference ? "edit" : undefined, format: workflowFormat === "slideshow" ? undefined : workflowFormat, personPhotos: Boolean(workflow && imagePurpose === "person" && referenceImages.length), imageCount: referenceImages.length, generateAudio: supportsWorkflowSound ? generateAudio : undefined });
   const referenceFiles = [...referenceImages, ...(uploadedVideoReference ? [uploadedVideoReference] : []), ...audioReferences];
 
   function handleReferenceFilesChange(selections: AIStudioReferenceMedia[]) {
@@ -715,6 +811,7 @@ export function VideoGenerationStudioPanel({
       if (changedKind === "image") {
         const images = selection ? [...referenceImages.filter(image => image.asset.id !== selection.asset.id), selection] : [];
         startingFramePhotos.remember(images);
+        if (isMotionControl || isWallTextAutoScene) recentInfluencerPhotos.remember(images);
         setUploadedReference(images[0] ?? null); setAdditionalImageReferences(images.slice(1));
       }
       if (changedKind === "video") setUploadedVideoReference(selection);
@@ -722,7 +819,7 @@ export function VideoGenerationStudioPanel({
       if (!selection && !changedKind) { setUploadedReference(null); setAdditionalImageReferences([]); setUploadedVideoReference(null); }
       if (selection?.kind === "video") {
         recreateView?.onClearReference?.();
-        if (model === "google_omni" && (selection.asset.ratio === "9:16" || selection.asset.ratio === "16:9")) setAspectRatio(selection.asset.ratio);
+        if ((model === "google_omni" || model === "kling_motion_control") && (selection.asset.ratio === "9:16" || selection.asset.ratio === "16:9")) setAspectRatio(selection.asset.ratio);
       }
       return;
     }
@@ -732,6 +829,7 @@ export function VideoGenerationStudioPanel({
 
   function handleImageReferencesChange(selections: AIStudioReferenceMedia[]) {
     startingFramePhotos.remember(selections);
+    if (isMotionControl || isWallTextAutoScene) recentInfluencerPhotos.remember(selections);
     submissionKeyRef.current = null;
     setReferenceSelectionError(null);
     setSelectedCreatorReferenceId(null);
@@ -1083,14 +1181,14 @@ export function VideoGenerationStudioPanel({
   async function handleSubmit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
 
-    const trimmedPrompt = normalizeAIStudioPrompt(combinedPrompt);
+    const trimmedPrompt = normalizeAIStudioPrompt(isMotionControl ? prompt : combinedPrompt);
     const promptLengthError = getAIStudioPromptLengthError(
       trimmedPrompt,
       promptMaxLength,
     );
 
     if (
-      recreateView?.preview || (!pendingSubmission && (generationLocked || hasInsufficientCredits || !trimmedPrompt || referenceFilesPending || creatorReferenceUploadPending)) ||
+      recreateView?.preview || (!pendingSubmission && (generationLocked || hasInsufficientCredits || (!trimmedPrompt && !isMotionControl) || referenceFilesPending || creatorReferenceUploadPending)) ||
       isGenerating || recoveringJobs || submittingRef.current
     ) {
       return;
@@ -1151,16 +1249,26 @@ export function VideoGenerationStudioPanel({
           exploreFormat: workflow?.format,
           ...(automaticHookTextAvailable ? { automaticHookText } : {}),
           ...(supportsWorkflowSound ? { generateAudio } : {}),
-          ...(startingFrame ? startingFrameAnimationInput(startingFrame, referenceImages, startingFrameMode, model) : {
+          ...(startingFrame ? startingFrameAnimationInput(startingFrame, referenceImages, startingFrameMode, model) : isWallTextAutoScene ? {
+            wallTextAutoReference: {
+              referenceId: galleryVideoReference!.id!,
+              ...(galleryVideoReference?.sourceSha256 ? { sourceSha256: galleryVideoReference.sourceSha256 } : {}),
+            },
+            referenceImageUrls: referenceImages.map((image) => image.asset.url),
+            imageReferencePurpose: "person" as const,
+            referenceId: galleryVideoReference!.id!,
+            referenceType: referenceContext?.type ?? null,
+            referenceUrl: referenceContext?.sourceUrl ?? null,
+          } : {
             avatarImageUrl: activeReferenceImageUrl,
             referenceImageUrls: referenceImages.length ? referenceImages.map((image) => image.asset.url) : activeReferenceImageUrl ? [activeReferenceImageUrl] : [],
-            ...(workflow && referenceImages.length ? { imageReferencePurpose: imagePurpose } : {}),
+            ...(workflow && referenceImages.length ? { imageReferencePurpose: isMotionControl ? "person" : imagePurpose } : {}),
             referenceAudioUrls: audioReferences.map((audio) => audio.asset.url),
             referenceAudioAssetIds: audioReferences.map((audio) => audio.asset.id),
             referenceVideoDurationSeconds: uploadedReferenceVideo?.asset.durationSeconds ?? null,
             referenceVideoUrl: uploadedReferenceVideo?.asset.url ?? null,
             referenceVideoAssetId: uploadedReferenceVideo?.asset.id ?? null,
-            ...(workflow && hasVideoReference ? { referenceVideoMode: hasWorkflowVideoReference ? "edit" : "reference" } : {}),
+            ...(workflow && hasVideoReference && !isMotionControl ? { referenceVideoMode: hasWorkflowVideoReference ? "edit" : "reference" } : {}),
             ...(hasWorkflowVideoReference || galleryVideoReference ? { useGalleryVideoReference: Boolean(galleryVideoReference) } : {}),
             referenceId: galleryVideoReference?.id ?? referenceContext?.id ?? null,
             referenceType: referenceContext?.type ?? null,
@@ -1422,7 +1530,7 @@ export function VideoGenerationStudioPanel({
       </Popover>
     </span>
   ) : undefined;
-  const durationSetting = startingFrame ? <AiStudioSettingSelect ariaLabel="Video duration" fieldLabel="Duration" fieldLayout="classic" size="sm" fieldHint={durationHint}
+  const durationSetting = startingFrame || isWallTextAutoScene ? <AiStudioSettingSelect ariaLabel="Video duration" fieldLabel="Duration" fieldLayout="classic" size="sm" fieldHint={durationHint}
     disabled={generationLocked && !recreateView?.preview || isGenerating} icon={<Clock3 className="size-3.5" aria-hidden="true" />}
     options={hookStartingFrameVideoDurations(model).map(seconds => ({ value: String(seconds), label: `${seconds} sec · ${seconds * creditsPerSecond} credits`, triggerLabel: `${seconds} sec` }))}
     value={String(durationSeconds)} onChange={value => { const seconds = Number(value); if (hookStartingFrameVideoDurations(model).includes(seconds)) { submissionKeyRef.current = null; setDurationSeconds(seconds as AIStudioVideoDuration); } }} />
@@ -1462,6 +1570,74 @@ export function VideoGenerationStudioPanel({
               }}
             />);
 
+  const soundSwitchControl = supportsWorkflowSound ? <button type="button" role="switch" aria-checked={generateAudio} aria-label="Generate sound" title={isMotionControl ? (generateAudio ? "Sound on: keeps the reference video's original reaction audio" : "Sound off: the finished video will be completely silent") : generateAudio ? "Sound on: use your instructions and chosen audio references" : "Sound off: the finished video will be completely silent"} disabled={isGenerating || Boolean(pendingSubmission) || (generationLocked && !recreateView?.preview)} onClick={() => {
+    submissionKeyRef.current = null;
+    setActionError(null);
+    setSoundPreference({ owner: user?.uid ?? "preview", format: workflowFormat, enabled: !generateAudio });
+  }} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2 text-xs focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50", generateAudio ? "text-primary" : "text-muted")}>
+    {generateAudio ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
+    Sound {generateAudio ? "on" : "off"}
+  </button> : undefined;
+
+  const modelSelectControl = (
+    <AiStudioSettingSelect
+      ariaLabel="Video model"
+      fieldLabel={workflow ? "Model" : undefined}
+      fieldLayout={workflow ? "classic" : undefined}
+      disabled={generationLocked && !recreateView?.preview || isGenerating || referenceFilesPending || creatorReferenceUploadPending}
+      size="sm"
+      options={[...(startingFrame && workflow?.format !== "hook" ? [{ value: "google_omni_direct", label: "Gemini Omni" }] : []), ...AI_STUDIO_VIDEO_MODELS.filter((value) => (isAIStudioVideoModelAvailable(value) || value === model) && !(workflow?.format === "hook" && value === "google_omni") && (!isHookOnlyVideoModel(value) || (workflow?.format === "hook" && !startingFrame))).map((value) => {
+        const restrictedByFreePass = freePassModelRestricted && !isFreeVideoPassVideoModelAllowed(value);
+        return {
+          label: restrictedByFreePass ? `${getAIStudioVideoModelLabel(value)} (Paid plan)` : getAIStudioVideoModelLabel(value),
+          disabled: !isAIStudioVideoModelAvailable(value) || restrictedByFreePass || Boolean((startingFrame || isWallTextAutoScene) && !isHookStartingFrameVideoModel(value)),
+          value,
+        };
+      })]}
+      value={startingFrameMode ? "google_omni_direct" : model}
+      onChange={(value) => {
+        if (isGenerating || referenceFilesPending || creatorReferenceUploadPending) return;
+        submissionKeyRef.current = null;
+        selectVideoModel((value === "google_omni_direct" ? "google_omni" : value) as AIStudioVideoModel, value === "google_omni_direct");
+      }}
+    />
+  );
+
+  const quantitySelectControl = (
+    <AiStudioSettingSelect
+      ariaLabel="Number of videos"
+      fieldLabel={workflow ? "Videos" : undefined}
+      fieldLayout={workflow ? "classic" : undefined}
+      disabled={generationLocked && !recreateView?.preview || isGenerating}
+      size="sm"
+      icon={<Video className="size-3.5" aria-hidden="true" />}
+      options={AI_STUDIO_GENERATION_QUANTITIES.map((count) => ({
+        label: `${count} video${count === 1 ? "" : "s"}`,
+        triggerLabel: workflow ? `${count} video${count === 1 ? "" : "s"}` : String(count),
+        value: String(count),
+      }))}
+      value={String(quantity)}
+      onChange={(value) => {
+        submissionKeyRef.current = null;
+        setQuantity(Number(value) as AIStudioGenerationQuantity);
+      }}
+    />
+  );
+
+  const ratioPickerControl = (
+    <AiStudioRatioPicker
+      fieldLabel={workflow ? "Ratio" : undefined}
+      fieldLayout={workflow ? "classic" : undefined}
+      size="sm"
+      value={aspectRatio}
+      onChange={(value) => {
+        submissionKeyRef.current = null;
+        setAspectRatio(value as AIStudioVideoAspectRatio);
+      }}
+      allowedRatios={startingFrame ? [startingFrame.width > startingFrame.height ? "16:9" : "9:16"] : ["9:16", "16:9"]}
+      disabled={generationLocked && !recreateView?.preview || isGenerating}
+    />
+  );
 
   const generationActions = (
     <>
@@ -1615,16 +1791,9 @@ export function VideoGenerationStudioPanel({
       <AiStudioComposer
         portalTarget={workflow?.controlsTarget}
         actionsTarget={workflow?.actionsTarget}
-        promptHelper={awaitingStartingFrame ? "Choose and approve your starting image first. Then review the motion instructions here." : startingFrame ? "The approved starting frame supplies the person and scene. Describe the actions, expression and camera movement. Sound starts off." : workflow ? hasWorkflowVideoReference ? "Describe your changes. The video supplies the performance; person photos supply facial identity. Enable Sound for audio." : workflow.format === "wall_text" ? "Describe the background; add your text in Edit. Enable Sound for audio." : "Describe the scene and actions. Enable Sound for speech or music." : undefined}
-        promptLabel={workflow ? "Your instructions" : undefined}
-        promptAction={supportsWorkflowSound ? <button type="button" role="switch" aria-checked={generateAudio} aria-label="Generate sound" title={generateAudio ? "Sound on: use your instructions and chosen audio references" : "Sound off: the finished video will be completely silent"} disabled={isGenerating || Boolean(pendingSubmission) || (generationLocked && !recreateView?.preview)} onClick={() => {
-          submissionKeyRef.current = null;
-          setActionError(null);
-          setSoundPreference({ owner: user?.uid ?? "preview", format: workflowFormat, enabled: !generateAudio });
-        }} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2 text-xs focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50", generateAudio ? "text-primary" : "text-muted")}>
-          {generateAudio ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}
-          Sound {generateAudio ? "on" : "off"}
-        </button> : undefined}
+        promptHelper={awaitingStartingFrame ? "Choose and approve your starting image first. Then review the motion instructions here." : startingFrame ? "The approved starting frame supplies the person and scene. Describe the actions, expression and camera movement. Sound starts off." : isMotionControl ? "Optional: add a quick note if you want a small tweak. Leave blank to recreate this hook as-is." : isWallTextAutoScene ? "Attach your influencer photo(s) and review the prompt. Clicking Generate automatically creates a clean starting frame and animates it with your chosen model." : workflow ? hasWorkflowVideoReference ? "Describe your changes. The video supplies the performance; person photos supply facial identity. Enable Sound for audio." : workflow.format === "wall_text" ? "Describe the background; add your text in Edit. Enable Sound for audio." : "Describe the scene and actions. Enable Sound for speech or music." : undefined}
+        promptLabel={isMotionControl ? "Optional note" : workflow ? "Your instructions" : undefined}
+        promptAction={isMotionControl ? undefined : soundSwitchControl}
         promptSupplement={workflow ? <>
           {!referenceReadinessMessage && referenceValidationError && !startingFramePhotos.error && !referenceError ? <div className="mb-3 space-y-2">
             <p className="text-xs leading-5 text-muted">{referenceValidationError}</p>
@@ -1636,7 +1805,7 @@ export function VideoGenerationStudioPanel({
           {frameOnlyWithPhotos ? <p className="mb-3 text-xs leading-5 text-muted">{model === "flux_3"
             ? "FLUX 3 animates your approved frame as a single keyframe and does not upload extra identity photos. Choose Kling 4.0, Seedance 2.5 or WAN 3.0 to attach them to the video too."
             : `Kling 3.0 animates your approved frame and has no reference-photo slot. Your identity photos were already used to create that frame; choose ${workflowFormat === "hook" ? "Kling 4.0, Seedance 2.5 or WAN 3.0" : "Kling 4.0, Seedance 2.5, WAN 3.0 or Omni"} to attach them to the video too.`}</p> : null}
-          {hasVideoReference ? <div className="mb-3 space-y-1.5">
+          {hasVideoReference && !isMotionControl ? <div className="mb-3 space-y-1.5">
             <label className="flex flex-wrap items-center justify-between gap-2 text-sm">Use source video
               <select aria-label="Source video task" value={workflowSourceMode} disabled={isGenerating || Boolean(pendingSubmission)} onChange={event => {
                 submissionKeyRef.current = null;
@@ -1648,7 +1817,7 @@ export function VideoGenerationStudioPanel({
             </label>
             <p className="text-xs leading-5 text-muted">{hasWorkflowVideoReference ? "Change the person’s face using your main photo and supporting views, while following the source performance and scene. Check the generated result before using it." : "Generate a new clip inspired by this video. The original footage and timing may change."}</p>
           </div> : null}
-          {suggestedReferencePrompt && gallerySelectionKey ? <section aria-label="Reference prompt" className={cn(creation.referencePromptSection, "mb-3 space-y-2 rounded-lg border border-border p-3")}>
+          {suggestedReferencePrompt && gallerySelectionKey && !isMotionControl ? <section aria-label="Reference prompt" className={cn(creation.referencePromptSection, "mb-3 space-y-2 rounded-lg border border-border p-3")}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-medium">Reference prompt</span>
             <button type="button" disabled={isGenerating || Boolean(pendingSubmission)} className={cn(creation.referencePromptAction, "rounded underline focus-visible:outline-2 focus-visible:outline-focus")} onClick={() => {
@@ -1668,14 +1837,14 @@ export function VideoGenerationStudioPanel({
         </section> : null}</> : undefined}
         estimatedCredits={workflow && !awaitingStartingFrame && !generationLocked && !recreateView?.preview && (!hasWorkflowVideoReference || sourceDuration) ? requiredCredits : undefined}
         outputSummary={workflow ? `${resolution} · ${quantity} video${quantity === 1 ? "" : "s"}` : undefined}
-        settingsSummary={workflow ? `${model === "google_omni" ? "Google Omni" : getAIStudioVideoModelLabel(model)} · ${hasWorkflowVideoReference ? `${sourceDuration ? `${sourceDuration.toFixed(1)}s clip` : "Source clip"} · Edit` : `${durationSummary}`} · ${hasWorkflowVideoReference && model === "seedance_2_5" ? "Source shape" : aspectRatio} · ${quantity} video${quantity === 1 ? "" : "s"}` : undefined}
+        settingsSummary={workflow ? `${model === "google_omni" ? "Google Omni" : getAIStudioVideoModelLabel(model)} · ${isMotionControl ? (sourceDuration ? `${sourceDuration.toFixed(1)}s clip` : "Auto length") : hasWorkflowVideoReference ? `${sourceDuration ? `${sourceDuration.toFixed(1)}s clip` : "Source clip"} · Edit` : `${durationSummary}`} · ${hasWorkflowVideoReference && model === "seedance_2_5" ? "Source shape" : aspectRatio} · ${quantity} video${quantity === 1 ? "" : "s"}` : undefined}
         referenceControls={awaitingStartingFrame && !referenceInstructionsDismissed ? <section aria-label="Reference instructions" className="relative space-y-3 rounded-xl border border-border p-3 pr-10"><button type="button" onClick={() => setDismissedReferenceInstructions(startingFramePreparation?.referenceId ?? null)} aria-label="Close" className="absolute right-2 top-2 inline-flex size-6 items-center justify-center rounded-md text-muted transition-colors hover:bg-card hover:text-foreground-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><X className="size-3.5" aria-hidden="true" /></button><p className="text-sm font-medium">Use this reference’s instructions</p><p className="text-xs leading-5 text-muted">Copy its video prompt into Your instructions, then edit it and generate your video.</p><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" size="sm" disabled={isGenerating || Boolean(pendingSubmission) || referenceFilesPending || creatorReferenceUploadPending || !startingFramePreparation?.instructions?.trim() || !startingFramePreparation.onUseInstructionsAlone} onClick={useReferenceInstructionsAlone}>Use instructions alone</Button><Button type="button" variant="ghost" size="sm" disabled={isGenerating || Boolean(pendingSubmission)} onClick={recreateView?.onClearReference}>Clear reference</Button></div>{!startingFramePreparation?.instructions?.trim() ? <p className="text-xs leading-5 text-muted">This reference’s instructions are unavailable. Choose another reference.</p> : null}</section> : workflow && startingFrame ? <StartingFrameAnimationReferences key={user?.uid ?? "preview"}
           compact frame={startingFrame} model={model} photos={referenceImages} onPhotosChange={handleImageReferencesChange}
           onSelectFrame={recreateView?.onSelectStartingFrame} onClearFrame={recreateView?.onClearStartingFrame}
           previewFrames={recreateView?.previewStartingFrames} previewInfluencers={recreateView?.previewFaceReferenceImages}
           ownerId={user?.uid} preview={Boolean(recreateView?.preview)} active={workflow.controlsActive}
           disabled={isGenerating || Boolean(pendingSubmission) || (!recreateView?.preview && generationLocked)}
-          onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} /> : workflow && !awaitingStartingFrame ? <FormatGenerationReferences startingFrame={startingFrame} onSelectStartingFrame={recreateView?.onSelectStartingFrame} onClearStartingFrame={recreateView?.onClearStartingFrame} previewStartingFrames={recreateView?.previewStartingFrames} heading={startingFrame ? "Starting frame" : "Optional references"} imagePurpose={imagePurpose} onImagePurposeChange={setImagePurpose} key={user?.uid ?? "preview"} active={workflow.controlsActive} selection={uploadedReference} imageSelection={uploadedReference} imageSelections={referenceImages} onImagesChange={handleImageReferencesChange} maxImages={workflowImageLimit} maxImageBytes={referencePolicy.maxImageBytes} videoSelection={uploadedReferenceVideo} audioSelection={audioReferences[0] ?? null} onChange={handleReferenceChange} onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} disabled={isGenerating || Boolean(pendingSubmission) || (!recreateView?.preview && generationLocked)} preview={Boolean(recreateView?.preview)} ownerId={user?.uid} styleVideo={galleryVideoReference} onStyleVideoDurationChange={reportGalleryVideoDuration} onClearStyle={recreateView?.onClearReference} videoInputEnabled={!startingFrame && referencePolicy.allowedKinds.includes("video")} audioInputEnabled={!startingFrame && referencePolicy.allowedKinds.includes("audio")} maxVideoDuration={referencePolicy.maxVideoDuration} maxAudioDuration={referencePolicy.maxAudioDuration} maxVideoBytes={referencePolicy.maxVideoBytes} maxAudioBytes={referencePolicy.maxAudioBytes} preserveVideoTiming={hasWorkflowVideoReference} /> : undefined}
+          onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} /> : workflow && !awaitingStartingFrame ? <FormatGenerationReferences startingFrame={startingFrame} onSelectStartingFrame={recreateView?.onSelectStartingFrame} onClearStartingFrame={recreateView?.onClearStartingFrame} onPrepareStartingFrame={recreateView?.onOpenCustomStartingFrame} previewStartingFrames={recreateView?.previewStartingFrames} heading={startingFrame ? "Starting frame" : isMotionControl ? "Hook video & influencer" : isWallTextAutoScene ? "Reference video & influencer" : "Optional references"} imagePurpose={isMotionControl || isWallTextAutoScene ? "person" : imagePurpose} onImagePurposeChange={isMotionControl || isWallTextAutoScene ? undefined : setImagePurpose} key={user?.uid ?? "preview"} active={workflow.controlsActive} selection={uploadedReference} imageSelection={uploadedReference} imageSelections={referenceImages} onImagesChange={handleImageReferencesChange} maxImages={workflowImageLimit} maxImageBytes={referencePolicy.maxImageBytes} videoSelection={uploadedReferenceVideo} audioSelection={audioReferences[0] ?? null} onChange={handleReferenceChange} onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} disabled={isGenerating || Boolean(pendingSubmission) || (!recreateView?.preview && generationLocked)} preview={Boolean(recreateView?.preview)} ownerId={user?.uid} styleVideo={galleryVideoReference} onStyleVideoDurationChange={reportGalleryVideoDuration} onClearStyle={recreateView?.onClearReference} videoInputEnabled={!startingFrame && !isWallTextAutoScene && referencePolicy.allowedKinds.includes("video")} audioInputEnabled={!startingFrame && !isMotionControl && !isWallTextAutoScene && referencePolicy.allowedKinds.includes("audio")} maxVideoDuration={referencePolicy.maxVideoDuration} maxAudioDuration={referencePolicy.maxAudioDuration} maxVideoBytes={referencePolicy.maxVideoBytes} maxAudioBytes={referencePolicy.maxAudioBytes} preserveVideoTiming={hasWorkflowVideoReference} /> : undefined}
         compact={Boolean(recreateView)}
         accessMessage={!generationLocked && generationReferenceError ? generationReferenceError : workflow && !generationLocked && !hasInsufficientCredits ? null : composerMessage}
         active={workflow?.controlsActive ?? active}
@@ -1726,8 +1895,8 @@ export function VideoGenerationStudioPanel({
           recreateView?.preview || (!pendingSubmission && (!isAIStudioVideoModelAvailable(model) ||
           generationLocked ||
           hasInsufficientCredits ||
-          !combinedPrompt.trim() ||
-          Boolean(getAIStudioPromptLengthError(combinedPrompt, promptMaxLength)) ||
+          (!isMotionControl && !combinedPrompt.trim()) ||
+          Boolean(getAIStudioPromptLengthError(isMotionControl ? prompt : combinedPrompt, promptMaxLength)) ||
           creatorReferenceUploadPending ||
           Boolean(generationReferenceError) || Boolean(automaticTextProblem) ||
           referenceFilesPending)) ||
@@ -1762,9 +1931,9 @@ export function VideoGenerationStudioPanel({
               onErrorChange={reportReferenceError}
             />
         }
-        maxLength={promptMaxLength === undefined ? undefined : Math.max(0, promptMaxLength - (referencePrompt.trim() ? referencePrompt.trim().length + 2 : 0))}
+        maxLength={isMotionControl ? 2_500 : promptMaxLength === undefined ? undefined : Math.max(0, promptMaxLength - (referencePrompt.trim() ? referencePrompt.trim().length + 2 : 0))}
         name="videoPrompt"
-        placeholder={workflow ? workflow.format === "wall_text" ? "A quiet café at sunset,\nwith a slow camera pan…" : "A creator speaks to camera: “Here’s one thing I wish I knew…”" : recreateView ? "What would you like to change?" : "Describe the video you want to create…"}
+        placeholder={isMotionControl ? "Optional note (leave blank to match this hook as-is)…" : workflow ? workflow.format === "wall_text" ? "A quiet café at sunset,\nwith a slow camera pan…" : "A creator speaks to camera: “Here’s one thing I wish I knew…”" : recreateView ? "What would you like to change?" : "Describe the video you want to create…"}
         prompt={prompt}
         onPromptChange={(nextPrompt) => {
           submissionKeyRef.current = null;
@@ -1776,75 +1945,77 @@ export function VideoGenerationStudioPanel({
         secondaryActions={workflow ? undefined : generationActions}
 
         settings={
-          <>
-            <AiStudioSettingSelect
-              ariaLabel="Video model"
-              fieldLabel={workflow ? "Model" : undefined}
-              fieldLayout={workflow ? "classic" : undefined}
-              disabled={generationLocked && !recreateView?.preview || isGenerating || referenceFilesPending || creatorReferenceUploadPending}
-              size="sm"
-              options={[...(startingFrame && workflow?.format !== "hook" ? [{ value: "google_omni_direct", label: "Gemini Omni" }] : []), ...AI_STUDIO_VIDEO_MODELS.filter((value) => (isAIStudioVideoModelAvailable(value) || value === model) && !(workflow?.format === "hook" && value === "google_omni")).map((value) => {
-                const restrictedByFreePass = freePassModelRestricted && !isFreeVideoPassVideoModelAllowed(value);
-                return {
-                  label: restrictedByFreePass ? `${getAIStudioVideoModelLabel(value)} (Paid plan)` : getAIStudioVideoModelLabel(value),
-                  disabled: !isAIStudioVideoModelAvailable(value) || restrictedByFreePass || Boolean(startingFrame && !isHookStartingFrameVideoModel(value)),
-                  value,
-                };
-              })]}
-              value={startingFrameMode ? "google_omni_direct" : model}
-              onChange={(value) => {
-                if (isGenerating || referenceFilesPending || creatorReferenceUploadPending) return;
-                submissionKeyRef.current = null;
-                selectVideoModel((value === "google_omni_direct" ? "google_omni" : value) as AIStudioVideoModel, value === "google_omni_direct");
-              }}
-            />
-            {workflow ? durationSetting : qualitySetting}
-            {workflow ? qualitySetting : durationSetting}
-            {workflow ? null : <CreatorReferencePicker
-              active={active}
-              iconOnly
-              disabled={
-                generationLocked || isGenerating || creatorReferenceUploadPending || referenceFilesPending ||
-                (!uploadedReference && referenceImages.length >= referencePolicy.maxImages)
-              }
-              selection={uploadedReference}
-              selectedCreatorId={selectedCreatorReferenceId}
-              onChange={handleReferenceChange}
-              onPendingChange={setCreatorReferenceUploadPending}
-              onSelectedCreatorChange={setSelectedCreatorReferenceId}
-              required={isExploreRecreate}
-            />}
-            <AiStudioSettingSelect
-              ariaLabel="Number of videos"
-              fieldLabel={workflow ? "Videos" : undefined}
-              fieldLayout={workflow ? "classic" : undefined}
-              disabled={generationLocked && !recreateView?.preview || isGenerating}
-              size="sm"
-              icon={<Video className="size-3.5" aria-hidden="true" />}
-              options={AI_STUDIO_GENERATION_QUANTITIES.map((count) => ({
-                label: `${count} video${count === 1 ? "" : "s"}`,
-                triggerLabel: workflow ? `${count} video${count === 1 ? "" : "s"}` : String(count),
-                value: String(count),
-              }))}
-              value={String(quantity)}
-              onChange={(value) => {
-                submissionKeyRef.current = null;
-                setQuantity(Number(value) as AIStudioGenerationQuantity);
-              }}
-            />
-            <AiStudioRatioPicker
-              fieldLabel={workflow ? "Ratio" : undefined}
-              fieldLayout={workflow ? "classic" : undefined}
-              size="sm"
-              value={aspectRatio}
-              onChange={(value) => {
-                submissionKeyRef.current = null;
-                setAspectRatio(value as AIStudioVideoAspectRatio);
-              }}
-              allowedRatios={startingFrame ? [startingFrame.width > startingFrame.height ? "16:9" : "9:16"] : ["9:16", "16:9"]}
-              disabled={generationLocked && !recreateView?.preview || isGenerating}
-            />
-          </>
+          isMotionControl ? (
+            <details
+              data-hook-advanced-settings
+              className="col-span-full rounded-xl border border-border bg-card/40 px-3 py-2.5"
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-muted">
+                <span>Advanced</span>
+                <span className="truncate text-[11px] font-normal text-muted">
+                  {getAIStudioVideoModelLabel(model)} · {sourceDuration ? `${Number(sourceDuration.toFixed(1))}s` : "Auto"} · {aspectRatio} · {quantity} video{quantity === 1 ? "" : "s"}{generateAudio ? " · Sound on" : ""}
+                </span>
+              </summary>
+              <div className="mt-3 space-y-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {modelSelectControl}
+                  {quantitySelectControl}
+                  {ratioPickerControl}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {soundSwitchControl}
+                  {recreateView?.onOpenCustomStartingFrame ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-open-custom-starting-frame
+                      disabled={isGenerating || Boolean(pendingSubmission) || (generationLocked && !recreateView?.preview)}
+                      onClick={recreateView.onOpenCustomStartingFrame}
+                    >
+                      Prepare custom starting frame
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </details>
+          ) : (
+            <>
+              {modelSelectControl}
+              {workflow ? durationSetting : qualitySetting}
+              {workflow ? qualitySetting : durationSetting}
+              {workflow ? null : <CreatorReferencePicker
+                active={active}
+                iconOnly
+                disabled={
+                  generationLocked || isGenerating || creatorReferenceUploadPending || referenceFilesPending ||
+                  (!uploadedReference && referenceImages.length >= referencePolicy.maxImages)
+                }
+                selection={uploadedReference}
+                selectedCreatorId={selectedCreatorReferenceId}
+                onChange={handleReferenceChange}
+                onPendingChange={setCreatorReferenceUploadPending}
+                onSelectedCreatorChange={setSelectedCreatorReferenceId}
+                required={isExploreRecreate}
+              />}
+              {quantitySelectControl}
+              {ratioPickerControl}
+              {(workflowFormat === "hook" || workflowFormat === "wall_text") && !startingFrame && recreateView?.onOpenCustomStartingFrame ? (
+                <div className="col-span-full flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-open-custom-starting-frame
+                    disabled={isGenerating || Boolean(pendingSubmission) || (generationLocked && !recreateView?.preview)}
+                    onClick={recreateView.onOpenCustomStartingFrame}
+                  >
+                    Prepare custom starting frame
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          )
         }
       />
 
@@ -1928,7 +2099,7 @@ function OptimisticVideoCard({
         <div className={resultLayout.prompt}>
           <VideoPromptBubble
             createdAt={createdAt}
-            prompt={prompt || "Creating presenter video…"}
+            prompt={prompt || (modelLabel === "Kling Motion Control" ? "Recreating hook video…" : "Creating presenter video…")}
           />
         </div>
       </div>

@@ -15,6 +15,7 @@ import {
 import type { RecreateReference, ReferenceSlide } from "./recreate-types";
 import { getReferenceVideoPrompt } from "./reference-video-prompts";
 import { getHookReferenceViews } from "./hook-reference-views";
+import { getWallTextAutoMetadata } from "./wall-text-auto-scene";
 import { getSlideshowReferenceViews } from "./slideshow-reference-views";
 import { buildPublicStorageUrl } from "@/lib/storage/storage";
 import { getHookReferenceReleaseItems, isHookReferenceReleaseActive } from "@/worker/src/lib/explore-hook-reference-release";
@@ -63,6 +64,7 @@ export function getRecreateReferences(includeArchivedHooks = false): RecreateRef
       ...(item.previewVideoUrl ? { previewVideoUrl: item.previewVideoUrl } : {}),
       ...(item.durationSeconds === undefined ? {} : { durationSeconds: item.durationSeconds }),
       ...(item.pairedAudio ? { pairedAudio: item.pairedAudio } : {}),
+      ...(item.defaultSoundOn ? { defaultSoundOn: true } : {}),
     };
   });
   const existingWallText = getExploreWallTextVideos().map((item, index): RecreateReference => ({
@@ -85,7 +87,14 @@ export function getRecreateReferences(includeArchivedHooks = false): RecreateRef
   // Published imported Hooks already enter through the dedicated Hook library.
   const references = [...hooks, ...existingWallText, ...importedItems.filter((item) => item.format !== "hook").map((item) => toImportedReference(item))].map(item => {
     const generationPrompt = getReferenceVideoPrompt(item.id, item.videoUrl);
-    return generationPrompt ? { ...item, generationPrompt } : item;
+    const wallMeta = item.format === "wall_text" ? getWallTextAutoMetadata(item.id) : undefined;
+    const effectivePrompt = generationPrompt ?? wallMeta?.defaultPrompt;
+    return {
+      ...item,
+      ...(wallMeta && item.durationSeconds === undefined ? { durationSeconds: wallMeta.durationSeconds } : {}),
+      ...(wallMeta && !item.sourceSha256 ? { sourceSha256: wallMeta.sourceSha256 } : {}),
+      ...(effectivePrompt ? { generationPrompt: effectivePrompt } : {}),
+    };
   });
   return applyReferenceUploadBatches(references, uploadBatches.batches as ReferenceUploadBatch[]);
 }

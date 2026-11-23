@@ -1,8 +1,8 @@
 "use client";
 
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import Image from "next/image";
-import { Bookmark } from "lucide-react";
+import { Bookmark, LayoutGrid } from "lucide-react";
 import type {
   InfluencerSelectionState,
   InfluencerTrait,
@@ -14,10 +14,11 @@ import styles from "./influencer-studio.module.css";
 
 interface InfluencerCanvasProps {
   userId: string | null;
-  selection: InfluencerSelectionState;
+  selection?: InfluencerSelectionState;
   activeJobs: CharacterJobStatusResponse["job"][];
   isGenerating: boolean;
   onSaveCharacter: (jobId: string) => void;
+  onCreateCharacterSheet?: (job: CharacterJobStatusResponse["job"]) => void;
   savingJobId: string | null;
   onReturnToSession?: () => void;
   savedCharacterIds?: Set<string>;
@@ -29,6 +30,7 @@ export function InfluencerCanvas({
   activeJobs,
   isGenerating,
   onSaveCharacter,
+  onCreateCharacterSheet,
   savingJobId,
   onReturnToSession,
   savedCharacterIds = new Set(),
@@ -53,10 +55,10 @@ export function InfluencerCanvas({
       {/* Generating State */}
       {isGenerating && (
         <div className={styles.generatingState}>
-          <BlocksSpinner className="size-16 text-zinc-100" />
-          <div className={styles.generatingText}>Synthesizing your AI Influencer...</div>
+          <LoadingIndicator className="size-16 text-zinc-100" />
+          <div className={styles.generatingText}>Creating your AI influencer...</div>
           <div className={styles.generatingSubtext}>
-            Sculpting facial geometry, applying selected proportions & rendering 8K portrait
+            Rendering natural skin detail, lighting, and portrait composition
           </div>
         </div>
       )}
@@ -71,16 +73,38 @@ export function InfluencerCanvas({
           {completedJobs.map((job) => {
             const isSaved = savedCharacterIds.has(job.output!.mediaAssetId) || savedCharacterIds.has(job.id);
             const isSaving = savingJobId === job.id;
+            const isLandscapeSheet =
+              job.output!.ratio === "16:9" ||
+              ((job.output!.width ?? 0) > 0 &&
+                (job.output!.height ?? 0) > 0 &&
+                (job.output!.width ?? 0) > (job.output!.height ?? 0));
 
             return (
-              <div key={job.id} className={styles.candidateResultCard}>
-                <div className={styles.candidateImageFrame}>
+              <div
+                key={job.id}
+                className={
+                  isLandscapeSheet
+                    ? `${styles.candidateResultCard} ${styles.candidateResultCardWide}`
+                    : styles.candidateResultCard
+                }
+              >
+                <div
+                  className={
+                    isLandscapeSheet
+                      ? `${styles.candidateImageFrame} ${styles.candidateImageFrameWide}`
+                      : styles.candidateImageFrame
+                  }
+                >
                   <Image
                     src={job.output!.url}
-                    alt="Generated AI Influencer"
+                    alt={isLandscapeSheet ? "Generated AI Character Sheet" : "Generated AI Influencer"}
                     fill
-                    sizes="(max-width: 768px) 100vw, 360px"
-                    className={styles.candidateImage}
+                    sizes={isLandscapeSheet ? "(max-width: 768px) 100vw, 960px" : "(max-width: 768px) 100vw, 360px"}
+                    className={
+                      isLandscapeSheet
+                        ? `${styles.candidateImage} ${styles.candidateImageContain}`
+                        : styles.candidateImage
+                    }
                     unoptimized
                   />
                 </div>
@@ -102,6 +126,17 @@ export function InfluencerCanvas({
                     label="Download"
                     className={styles.actionButtonSecondary}
                   />
+                  {onCreateCharacterSheet ? (
+                    <button
+                      type="button"
+                      className={styles.actionButtonSecondary}
+                      data-make-character-sheet
+                      onClick={() => onCreateCharacterSheet(job)}
+                    >
+                      <LayoutGrid className="w-4 h-4" aria-hidden="true" />
+                      Character sheet
+                    </button>
+                  ) : null}
                 </div>
               </div>
             );
@@ -136,8 +171,8 @@ export function InfluencerCanvas({
             YOUR VIRAL HIT
           </h2>
           <p className={styles.heroSubtitle}>
-            Build your AI influencer with the face, body, and style you want.
-            Choose traits on the left dock and tap Generate to bring them to life in 4K.
+            Describe your AI influencer on the left and tap Generate. Save any portrait to My
+            Influencers, or optionally create a multi-angle character sheet.
           </p>
         </div>
       )}

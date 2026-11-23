@@ -30,7 +30,8 @@ const hookComposer = readProjectFile(
 );
 
 test("Creative Assets exposes a durable Saved route and tab", () => {
-  assert.match(avatarsPage, /tab === "saved"/);
+  assert.match(avatarsPage, /<AvatarsWorkspace \/>/);
+  assert.match(workspace, /tabParam === "saved"/);
   assert.match(workspace, /"videos" \| "images" \| "saved"/);
   assert.match(workspace, /id: "saved", label: "Saved"/);
   assert.match(workspace, /<SavedCreativeAssetsTab \/>/);

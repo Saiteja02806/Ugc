@@ -25,7 +25,7 @@ import {
   ShieldCheck,
   TriangleAlert,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import {
   useCallback,
@@ -401,7 +401,7 @@ export function InstagramAnalyticsWorkspace() {
               className="w-full rounded-full sm:w-auto"
             >
               {activeRefreshInProgress ? (
-                <BlocksSpinner data-icon="inline-start" />
+                <Spinner data-icon="inline-start" />
               ) : (
                 <RefreshCw data-icon="inline-start" aria-hidden="true" />
               )}
@@ -998,17 +998,23 @@ function InstagramPerformanceTrendChart({
       ),
     [contentAccounts],
   );
-  const contentMarkers = availablePoints.flatMap((point) => {
+  const contentMarkerEntries = positionedPoints.flatMap((point) => {
     const items = sortContentForPerformanceMarker(
       contentByDate.get(point.date) ?? [],
       metric,
     );
-    const previewItem = items.find((item) => item.thumbnailUrl);
 
-    return previewItem ? [{ items, point, previewItem }] : [];
+    if (items.length === 0) {
+      return [];
+    }
+
+    const previewItem =
+      items.find((item) => item.thumbnailUrl) ?? items[0] ?? null;
+
+    return [{ items, point, previewItem }];
   });
   const contentMarkerDates = new Set(
-    contentMarkers.map((marker) => marker.point.date),
+    contentMarkerEntries.map((marker) => marker.point.date),
   );
   const selectedDateItems = selectedContentDate
     ? sortContentForPerformanceMarker(
@@ -1080,7 +1086,7 @@ function InstagramPerformanceTrendChart({
           }
           point={firstPoint}
         />
-        <ContentDayPickerDialog
+        <InstagramContentDayPickerDialog
           date={selectedContentDate}
           items={selectedDateItems}
           metric={metric}
@@ -1244,7 +1250,7 @@ function InstagramPerformanceTrendChart({
           ) : null}
         </svg>
 
-        {contentMarkers.map((marker) => (
+        {contentMarkerEntries.map((marker) => (
           <PerformanceContentMarker
             key={marker.point.date}
             active={activePoint?.date === marker.point.date}
@@ -1323,7 +1329,7 @@ function InstagramPerformanceTrendChart({
         />
       </dl>
 
-      <ContentDayPickerDialog
+      <InstagramContentDayPickerDialog
         date={selectedContentDate}
         items={selectedDateItems}
         metric={metric}
@@ -1425,7 +1431,7 @@ function PerformanceContentMarker({
   onActivate: (date: string | null) => void;
   onSelect: () => void;
   peak: boolean;
-  point: AvailablePerformanceTrendPoint;
+  point: PositionedPerformanceTrendPoint;
   previewItem: InstagramContentItem;
 }) {
   const multiple = items.length > 1;
@@ -1498,7 +1504,7 @@ function PerformanceContentMarker({
         </span>
       ) : null}
       <span className="sr-only">
-        {formatNumber(point.value)}{" "}
+        {point.value === null ? "No" : formatNumber(point.value)}{" "}
         {performanceMetricLabels[metric].toLowerCase()}
       </span>
     </button>
@@ -2236,7 +2242,8 @@ function ContentPerformancePagination({
   );
 }
 
-function ContentDayPickerDialog({
+/** Exported for the development-only analytics day-dialog preview (`/e2e/analytics-day-dialog-preview`). */
+export function InstagramContentDayPickerDialog({
   date,
   items,
   metric,
@@ -2256,7 +2263,7 @@ function ContentDayPickerDialog({
       open={Boolean(date && items.length > 1)}
       onOpenChange={onOpenChange}
     >
-      <DialogContent className="max-h-[min(80dvh,640px)] gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DialogContent className="flex max-h-[min(80dvh,640px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="border-b border-border px-5 py-5 pr-14 sm:px-6">
           <DialogTitle className="text-lg font-bold leading-6 tracking-[-0.02em] text-foreground-strong">
             Posts from {formatFullDate(date ?? "")}
@@ -2267,7 +2274,7 @@ function ContentDayPickerDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <ul className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
+        <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-3 sm:p-4">
           {items.map((item) => (
             <li key={`${item.connectionId}:${item.id}`}>
               <button

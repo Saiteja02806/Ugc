@@ -7,6 +7,14 @@ import { downloadReferenceImageBytes, downloadReferenceImageContext } from "./re
 const DEFAULT_IMAGE_MODEL = "gpt-image-2";
 export const SLIDESHOW_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 export const SLIDESHOW_FLARE_IMAGE_MODEL = "gpt-image-2.5-flare";
+export const GPT_IMAGE_2_6_SUNBURST_MODEL = "gpt-image-2.6-sunburst";
+export const GPT_IMAGE_2_6_FLARE_MODEL = "gpt-image-2.6-flare";
+
+export type OpenAiImageModelOverride =
+  | typeof SLIDESHOW_IMAGE_MODEL
+  | typeof SLIDESHOW_FLARE_IMAGE_MODEL
+  | typeof GPT_IMAGE_2_6_SUNBURST_MODEL
+  | typeof GPT_IMAGE_2_6_FLARE_MODEL;
 
 let openaiClient: OpenAI | null = null;
 
@@ -14,7 +22,7 @@ export async function generateOpenAiImageBuffer(
   prompt: string,
   aspectRatio: AIStudioImageRatio = "9:16",
   referenceImageUrl?: string | string[],
-  modelOverride?: typeof SLIDESHOW_IMAGE_MODEL | typeof SLIDESHOW_FLARE_IMAGE_MODEL,
+  modelOverride?: OpenAiImageModelOverride,
   nativeAspectRatio = false,
   referenceLabels?: string[],
 ) {

@@ -1,0 +1,44 @@
+{
+  "method": "One actual OpenAI writer call using v14 and saved Vidmake profilev4, medium reasoning,4000completiontokenlimit,zeroautomaticretries. Uses current Hook Remix prompt builders and real app output validators. API transport and receipt storage separately verified with mocked infrastructure.",
+  "promptVersion": 14,
+  "businessName": "Vidmake",
+  "businessProfileVersion": 4,
+  "model": "gpt-5.6-luna",
+  "original": "They made a YOUTUBE for Your textbook?😳",
+  "previous": {
+    "blocks": [
+      "They made a library for your app?😳"
+    ],
+    "heading": "",
+    "body": ""
+  },
+  "generated": {
+    "blocks": [
+      "They made a video reference library?😳"
+    ],
+    "heading": "",
+    "body": ""
+  },
+  "providerResponseId": "chatcmpl-EkM8AhdrgPBjS3L3axyQCfmj5AFGy",
+  "providerModel": "gpt-5.6-luna",
+  "usage": {
+    "prompt_tokens": 1288,
+    "completion_tokens": 547,
+    "total_tokens": 1835,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "cache_write_tokens": 1285,
+      "audio_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 512,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    }
+  },
+  "valid": true,
+  "onlyPromptDifference": "When that resource is a collection of content or video references, explicitly name a content reference library or video reference library. A bare library for your app can sound like a programming library and fails clarity. Keep the surprised discovery question; shorten its introduction to fit the character budget instead of dropping the content/video reference qualifier.",
+  "assessment": "Video reference library clearly names the source collection. They made ... ? and the surprised emoji retain discovery. No SaaS/founder wording, unsupported usage history, result or YouTube-hosting claim. Output passes schema and source-relative length checks.",
+  "hostedAcceptance": "OPEN; not deployed"
+}

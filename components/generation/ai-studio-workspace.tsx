@@ -1,21 +1,50 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 
 import { useAIStudioAccess } from "@/components/generation/use-ai-studio-access";
 import { useBillingSubscription } from "@/components/billing/use-billing-subscription";
 import { CreditIcon } from "@/components/icons/credit-icon";
 import { Badge } from "@/components/ui/badge";
-import { VideoGenerationStudioPanel } from "@/components/video/video-generation-workspace";
-import { ImageGenerationStudioPanel } from "@/components/workspace/ugc-chat-workspace";
+import { Spinner } from "@/components/ui/spinner";
 import {
   getAIStudioAccessMessage,
   type AIStudioAccessState,
 } from "@/lib/ai-studio/access-policy";
 import { DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND } from "@/lib/billing/generation-credit-policy";
 import { cn } from "@/lib/utils";
+
+function AIStudioPanelLoading() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-64 flex-1 items-center justify-center gap-2.5 text-sm text-muted"
+    >
+      <Spinner className="size-4" aria-hidden="true" />
+      Loading studio…
+    </div>
+  );
+}
+
+const ImageGenerationStudioPanel = dynamic(
+  () =>
+    import("@/components/workspace/ugc-chat-workspace").then(
+      (module) => module.ImageGenerationStudioPanel,
+    ),
+  { loading: AIStudioPanelLoading },
+);
+
+const VideoGenerationStudioPanel = dynamic(
+  () =>
+    import("@/components/video/video-generation-workspace").then(
+      (module) => module.VideoGenerationStudioPanel,
+    ),
+  { loading: AIStudioPanelLoading },
+);
 
 export type AIStudioMode = "images" | "videos";
 
@@ -34,14 +63,20 @@ const studioModes: Array<{
 ];
 
 export function AIStudioWorkspace({
-  initialMode,
+  initialMode = "images",
 }: {
-  initialMode: AIStudioMode;
+  initialMode?: AIStudioMode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
   const mode = toAIStudioMode(searchParams.get("mode") ?? initialMode);
+  const [visitedModes, setVisitedModes] = useState<{ images: boolean; videos: boolean }>(() => ({
+    images: mode === "images" || Boolean(searchParams.get("imageJob")),
+    videos: mode === "videos" || Boolean(searchParams.get("videoJob")),
+  }));
+  const mountImages = visitedModes.images || mode === "images";
+  const mountVideos = visitedModes.videos || mode === "videos";
   const accessState = useAIStudioAccess();
   const subscriptionQuery = useBillingSubscription({ refreshOnFocus: true });
   const subscription = subscriptionQuery.data;
@@ -49,6 +84,9 @@ export function AIStudioWorkspace({
   const accessMessage = getAIStudioAccessMessage(accessState, subscription?.status);
 
   function selectMode(nextMode: AIStudioMode) {
+    setVisitedModes((current) =>
+      current[nextMode] ? current : { ...current, [nextMode]: true },
+    );
     const params = new URLSearchParams(searchParams.toString());
     params.set("mode", nextMode);
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
@@ -89,23 +127,27 @@ export function AIStudioWorkspace({
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col pb-1">
-          <ImageGenerationStudioPanel
-            accessState={accessState}
-            accessMessage={accessMessage}
-            active={mode === "images"}
-            creditCost={subscription?.imageGenerationCreditCost ?? 1}
-            creditsRemaining={subscription?.creditsRemaining ?? null}
-          />
-          <VideoGenerationStudioPanel
-            accessState={accessState}
-            accessMessage={accessMessage}
-            active={mode === "videos"}
-            creditsPerSecond={
-              subscription?.videoGenerationCreditsPerSecond ??
-              DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND
-            }
-            creditsRemaining={subscription?.creditsRemaining ?? null}
-          />
+          {mountImages ? (
+            <ImageGenerationStudioPanel
+              accessState={accessState}
+              accessMessage={accessMessage}
+              active={mode === "images"}
+              creditCost={subscription?.imageGenerationCreditCost ?? 1}
+              creditsRemaining={subscription?.creditsRemaining ?? null}
+            />
+          ) : null}
+          {mountVideos ? (
+            <VideoGenerationStudioPanel
+              accessState={accessState}
+              accessMessage={accessMessage}
+              active={mode === "videos"}
+              creditsPerSecond={
+                subscription?.videoGenerationCreditsPerSecond ??
+                DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND
+              }
+              creditsRemaining={subscription?.creditsRemaining ?? null}
+            />
+          ) : null}
         </div>
       </div>
     </section>

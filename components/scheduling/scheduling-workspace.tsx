@@ -17,7 +17,7 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -1351,7 +1351,7 @@ export function SchedulingWorkspace() {
           className="inline-flex h-11 w-fit items-center justify-center gap-2 rounded-control bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-[0_10px_24px_rgb(225_101_64_/_0.18)] transition hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-wait disabled:opacity-70"
         >
           {checkingScheduleAccess ? (
-            <BlocksSpinner
+            <Spinner
               className="size-4"
               aria-hidden="true"
             />
@@ -1399,7 +1399,7 @@ export function SchedulingWorkspace() {
               aria-busy={schedulesRefreshing}
               onClick={() => void loadSchedules({ force: true })}
             >
-              {schedulesRefreshing ? <BlocksSpinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
+              {schedulesRefreshing ? <Spinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
               {schedulesRefreshing ? "Retrying…" : "Retry"}
             </Button>
           </div>
@@ -1599,7 +1599,7 @@ function ScheduleEditorLoading() {
       role="status"
     >
       <div className="flex w-full max-w-sm items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card px-5 py-4 text-sm font-semibold text-foreground shadow-card">
-        <BlocksSpinner
+        <Spinner
           aria-hidden="true"
           className="size-5 shrink-0 text-primary"
         />
@@ -2289,7 +2289,7 @@ function ScheduleDraftActions({
             disabled={isRendering}
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-control bg-primary px-3 text-xs font-bold text-primary-foreground transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isRendering ? <BlocksSpinner className="size-3.5" /> : <RotateCcw className="size-3.5" aria-hidden="true" />}
+            {isRendering ? <Spinner className="size-3.5" /> : <RotateCcw className="size-3.5" aria-hidden="true" />}
             {isRendering
               ? "Preparing…"
               : draft.status === "render_failed"
@@ -2305,7 +2305,7 @@ function ScheduleDraftActions({
             disabled={!canScheduleFinal || isSchedulingFinal}
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-control bg-primary px-3 text-xs font-bold text-primary-foreground transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isSchedulingFinal ? <BlocksSpinner className="size-3.5" /> : <RotateCcw className="size-3.5" aria-hidden="true" />}
+            {isSchedulingFinal ? <Spinner className="size-3.5" /> : <RotateCcw className="size-3.5" aria-hidden="true" />}
             {isSchedulingFinal ? "Retrying…" : "Retry scheduling"}
           </button>
         ) : null}
@@ -2443,7 +2443,7 @@ function CancelScheduleDialog({
             className="inline-flex h-10 items-center justify-center gap-2 rounded-control bg-error px-4 text-sm font-bold text-white transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
           >
             {cancelling ? (
-              <BlocksSpinner className="size-4" aria-hidden="true" />
+              <Spinner className="size-4" aria-hidden="true" />
             ) : (
               <Ban className="size-4" aria-hidden="true" />
             )}
@@ -2618,7 +2618,7 @@ function ScheduleTargetStatusList({
                   onClick={() => onRetryPublishing(draft, target)}
                   className="inline-flex h-7 w-fit items-center justify-center gap-1.5 rounded-control bg-primary px-2.5 text-[11px] font-bold text-primary-foreground transition hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
                 >
-                  {isRetrying ? <BlocksSpinner className="size-3.5" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
+                  {isRetrying ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
                   {isRetrying ? "Retrying…" : "Retry publishing"}
                 </button>
               ) : null}

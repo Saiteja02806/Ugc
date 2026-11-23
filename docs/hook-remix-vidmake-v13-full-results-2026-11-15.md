@@ -1,0 +1,22 @@
+# Vidmake full v13 Hook Remix live test — 15 November 2026
+
+All eight cases ran again with the same final v13 prompt and current local payload builder. Used saved Vidmake profile v4, configured gpt-5.6-luna with medium reasoning, maximum4,000completiontokens each and zero automatic retries. Eight provider calls completed with11,851totaltokens. All raw outputs are retained with provider response IDs and usage in the companion JSON. No runtime changes, website build, deployment, application receipt writes or reviewer calls were made.
+
+Verification is source-to-output editorial review plus real schema and source-relative length validation. All8pass structural checks. Zero outputs insert SaaS, founder or B2B labels. The social joke remains human, the creator callout stays, the nine-year claim is removed and the Claude-to-Vidmake replacement preserves exact source structure. No new numerical result, guarantee, time-saving metric or product-usage history was found. First-person discovery/how-to copy remains a creative draft and must not be presented as independently verified testimony.
+
+Seven outputs meet the intended source mechanism and business relevance in this review. Case8isPARTIAL. Its surprised discovery question remains, but library for your app can sound like a programming library and does not make content-reference discovery clear. This is a clarity weakness, not proof of an invented YouTube capability. The supplied fact supports a content-reference library; no website host or code-library feature was independently tested.
+
+| Case | Original | Exact final v13 output | Assessment |
+| --- | --- | --- | --- |
+| 1 | Is this even legal?... | Is this even legal?... | PASS — Rhetorical disbelief retained exactly. No new factual claim. |
+| 2 | pov: you’re dating an IT guy | pov: you’re dating an IT guy | PASS — Fictional relationship joke and IT-guy role retained exactly. Read as a fictional POV, not a verified personal relationship. |
+| 3 | 9 years using Canva and I JUST found this?... 💀💀💀 | I JUST found this viral format?... 💀💀💀 | PASS — Late-discovery surprise and dramatic emojis retained; removes the unsupported effort/history setup. Nine years and product-usage history removed. Informal discovery copy is not verified customer testimony. |
+| 4 | How I study Math in 2026📚 | How I find posts in 2026🔎 | PASS — First-person how-to frame retained, with search replacing study. Finding content references is supported. No invented duration, outcome or personal achievement. Final demo should actually show finding posts. |
+| 5 | POV: you finally understand<br>how to use Claude<br>for marketing | POV: you finally understand<br>how to use Vidmake<br>for marketing | PASS — The realization setup and exact sentence/line structure retained. Claude replaced with Vidmake for the supported marketing context. |
+| 6 | UGC creators, are we cooked? | UGC creators, are we cooked? | PASS — Creator concern/joke retained exactly. Does not narrow creators into founders. |
+| 7 | POV: you're about to quit game dev until you found THIS | POV: about to quit making content till you found THIS | PASS — Frustration-to-discovery turn retained. Hypothetical POV about content creation, no claimed result. |
+| 8 | They made a YOUTUBE for Your textbook?😳 | They made a library for your app?😳 | PARTIAL — Astonished discovery question retained. No YouTube hosting/network capability claimed. 'Library for your app' is ambiguous and may be read as a programming library; needs clearer content-reference wording. |
+
+Compared using the previously supplied screenshot-transcription hook library, pattern guidance and prior real failure receipts. The same exact eight source strings were used. The final v13 full-batch acceptance gap from the previous report is now closed for this one sample per case. Optional reviewer, hosted UI/API consumption, repeated stochastic reliability and broader-library quality remain OPEN. Virality and retention were not measured.
+
+Feature runtime files were unchanged during this task. New local pilot script/receipt are .tmp/vidmake-hook-real-test-v13-full.mjs and .tmp/vidmake-hook-real-results-v13-full-2026-11-15.json. Added this report and companion JSON. Append-only project/global memory records UGC-TEXT-20261115-HOOK-AUDIENCE-SPECIFICITY. The final v13 code's previously passing87scopedtests, TypeScript and lint were not rerun because this task changed only test execution and evidence.

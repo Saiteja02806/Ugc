@@ -151,7 +151,7 @@ export function registerGenerationMcpTools(server: McpServer) {
             kind: "image", prompt: args.prompt, aspectRatio: args.aspect_ratio,
             count: args.count, referenceAssetId: args.reference_asset_id,
           }),
-          input: { aspectRatio: args.aspect_ratio, model: parseAIStudioImageModel(undefined), prompt: args.prompt, referenceImageUrl },
+          input: { aspectRatio: args.aspect_ratio, model: parseAIStudioImageModel(undefined), provider: "openrouter", prompt: args.prompt, referenceImageUrl },
         });
       },
     });
@@ -185,8 +185,8 @@ export function registerGenerationMcpTools(server: McpServer) {
           input: {
             aspectRatio: args.aspect_ratio, durationSeconds: args.duration_seconds,
             avatarImageUrl: referenceImageUrl, hookIdea: args.prompt,
-            // Omni supports the complete V1 3-10 second range; Seedance starts at 4.
-            model: "google_omni", promptMode: "direct", projectId: "ai-studio", userId,
+            // OpenRouter Omni preserves the complete V1 3–10-second range.
+            model: "google_omni", provider: "openrouter", promptMode: "direct", projectId: "ai-studio", userId,
           },
         });
       },

@@ -6,7 +6,7 @@ import {
   Scissors,
   Video,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -148,7 +148,7 @@ function StatusMessage({
         ) : status === "success" ? (
           <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
         ) : working ? (
-          <BlocksSpinner className="mt-0.5 size-4 shrink-0" />
+          <Spinner className="mt-0.5 size-4 shrink-0" />
         ) : null}
         <p>{message}</p>
       </div>
@@ -191,7 +191,7 @@ function VideoPreview({
         </div>
       ) : working ? (
         <div className="text-center">
-          <BlocksSpinner className="mx-auto size-8 text-primary" />
+          <Spinner className="mx-auto size-8 text-primary" />
           <p className="mt-4 text-sm font-semibold text-muted">{label}</p>
         </div>
       ) : (
@@ -489,7 +489,7 @@ export function VideoGenerationPanel({
         >
           {isWorking(hookStatus) ? (
             <>
-              <BlocksSpinner className="mr-2 size-4" />
+              <Spinner className="mr-2 size-4" />
               Generating
             </>
           ) : (

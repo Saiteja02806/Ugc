@@ -16,6 +16,9 @@ export type CharacterHistoryImage = CharacterJobReceipt & CharacterPromptPresent
   model: CharacterImageModel;
   createdAt: string;
   saved: boolean;
+  width?: number | null;
+  height?: number | null;
+  ratio?: string | null;
 };
 export type CharacterHistoryPage = { ok: true; images: CharacterHistoryImage[]; nextCursor: string | null };
 export type CharacterGenerationResponse = {

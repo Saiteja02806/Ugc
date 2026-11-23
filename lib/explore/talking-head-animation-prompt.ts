@@ -4,11 +4,13 @@ type TalkingHeadAnimation = {
   spokenScript?: string; removePhysicalText?: boolean;
 };
 
-/** Keep the timing and delivery cues when the user supplies replacement words. */
+/** The source's performance wording stays; only the quoted source line is replaced, because
+ * Create supplies the approved words separately. Never drop the measured delivery. */
 export function talkingHeadPerformanceDirections(directions: string) {
   return directions
     .replace(/(?:Speak this line out loud:|SPOKEN SCRIPT:)\s*"[^"\n]+"[.!]?\s*/giu, "")
-    .replace(/\bspeaks once, out loud:\s*“[^”]+”/giu, "speaks the approved line once")
+    .replace(/\bspeaks once, out loud:\s*“[^”]+”/giu, "speaks the approved line once.")
+    .replace(/once\.\s*\./gu, "once.")
     .trim();
 }
 

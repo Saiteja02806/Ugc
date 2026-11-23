@@ -28,6 +28,7 @@ function load(file, imports = {}, globals = {}) {
     // hook in starting-frame-photo-carryover.test.mjs. These fixtures isolate
     // composer controls and manual submission after restoration has settled.
     if (name === "@/components/explore/use-starting-frame-photos") return { useStartingFramePhotos: () => ({ pending: false, error: null, remember() {} }) };
+    if (name === "@/components/explore/use-recent-influencer-photos") return { useRecentInfluencerPhotos: () => ({ pending: false, remember() {} }) };
     if (name === "@/lib/explore/starting-frame-animation-input") return startingFrameAnimation;
     if (name === "@/lib/explore/slideshow-generation-recovery") return load("lib/explore/slideshow-generation-recovery.ts");
     if (name in imports) return imports[name];
@@ -141,7 +142,7 @@ function harness(format, { reference = true, referenceUrls, slideshowSources, sl
     return null;
   }
   const render = () => { let tree; do { stateChanged = false; rendering = true; cursor = 0; refCursor = 0; effectCursor = 0; tree = Panel(props); rendering = false; } while (stateChanged); return { composer: find(tree, "AiStudioComposer"), output: find(tree, "AiStudioResults") }; };
-  return { setQuestions(items) { responseQuestions = items; }, changePreparationInstructions(text) { props.recreateView.startingFramePreparation.instructions = text; }, events, controls, results, requests, errors, readyVideos, selectedVersions, autoVersions, stored, selectStartingFrame(selection) { props.recreateView.startingFrame = selection; return render(); }, selectGallery(video) { props.recreateView.styleVideo = video; return render(); }, clearGallery() { props.recreateView.onClearReference(); return render(); }, flushEffects: async () => { for (const effect of effects.splice(0)) effect(); await new Promise(resolve => setImmediate(resolve)); }, render, ...render() };
+  return { setQuestions(items) { responseQuestions = items; }, changePreparationInstructions(text) { props.recreateView.startingFramePreparation.instructions = text; }, events, controls, results, requests, errors, readyVideos, selectedVersions, autoVersions, stored, selectStartingFrame(selection) { props.recreateView.startingFrame = selection; return render(); }, selectGallery(video, extraView = {}) { props.recreateView.styleVideo = video; Object.assign(props.recreateView, extraView); return render(); }, clearGallery() { props.recreateView.onClearReference(); return render(); }, flushEffects: async () => { for (const effect of effects.splice(0)) effect(); await new Promise(resolve => setImmediate(resolve)); }, render, ...render() };
 }
 
 function resultNodes(tree) {
@@ -1100,7 +1101,7 @@ test("slideshow defaults to Flare and offers Sunburst and Nano Banana", async ()
   const settings = [h.composer.props.settings.props.children].flat(Infinity);
   const selector = settings.find(node => node.props?.ariaLabel === "Image model");
   assert.equal(selector.props.value, "gpt_image_2_5_flare");
-  assert.deepEqual(Array.from(selector.props.options, option => option.value), ["gpt_image_2_5_flare", "gpt_image_2_5", "nano_banana_2"]);
+  assert.deepEqual(Array.from(selector.props.options, option => option.value), ["gpt_image_2_6_flare", "gpt_image_2_6", "gpt_image_2_5_flare", "gpt_image_2_5", "nano_banana_2"]);
   await h.composer.props.onSubmit({ preventDefault() {} });
   await new Promise(setImmediate);
   assert.equal(h.requests.length, 1, JSON.stringify(h.errors));
@@ -1361,4 +1362,169 @@ test("Free Video Pass keeps one complete slideshow generation enabled", () => {
   assert.equal(h.composer.props.generateDisabled, false, "One complete slideshow can start on the pass");
   assert.equal(h.composer.props.generateLabel, "Generate 2 slides");
   assert.match(h.composer.props.accessMessage ?? "", /Covered by your 1 free generation pass/);
+});
+
+test("Public Hook with motionControlDefault activates 1-click Motion Control, allows empty prompt with influencer photo, and hides prose Reference prompt", async () => {
+  const h = harness("hook", { reference: false, captureRequests: true, seedanceEnabled: true });
+  h.selectGallery({
+    id: "hook-02",
+    url: "https://owned.test/hook-02.mp4",
+    name: "Hook 02",
+    duration: 2.434,
+    generationPrompt: "Giant old prose prompt that must stay hidden in 1-click Motion Control.",
+    motionControlDefault: true,
+  });
+  let composer = h.render().composer;
+  // Clear the harness auto-seeded prompt to verify 1-click empty-prompt submission.
+  composer.props.onPromptChange("");
+  composer = h.render().composer;
+  assert.equal(composer.props.promptLabel, "Optional note");
+  // Giant Reference prompt and Use source video dropdown stay hidden.
+  const supplementNodes = resultNodes(composer.props.promptSupplement);
+  assert.equal(supplementNodes.some(node => node.props?.["aria-label"] === "Reference prompt"), false);
+  assert.equal(supplementNodes.some(node => node.props?.["aria-label"] === "Source video task"), false);
+  // Before choosing an influencer photo, Generate is disabled with clear guidance.
+  assert.equal(composer.props.generateDisabled, true);
+  assert.match(composer.props.accessMessage ?? "", /Choose an influencer photo/);
+  assert.equal(composer.props.referenceControls.props.heading, "Hook video & influencer");
+  assert.equal(composer.props.referenceControls.props.imagePurpose, "person");
+  // Adding an influencer photo immediately enables 1-click generation with empty prompt!
+  composer.props.referenceControls.props.onImagesChange([
+    { kind: "image", asset: { id: "inf-1", url: "https://owned.test/influencer.png", title: "Influencer" } },
+  ]);
+  composer = h.render().composer;
+  assert.equal(composer.props.generateDisabled, false);
+  await composer.props.onSubmit({ preventDefault() {} });
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests[0].body.model, "kling_motion_control");
+  assert.equal(h.requests[0].body.exploreFormat, "hook");
+  assert.equal(h.requests[0].body.useGalleryVideoReference, true);
+  assert.equal(h.requests[0].body.imageReferencePurpose, "person");
+  assert.equal(h.requests[0].body.prompt, "");
+  assert.equal(h.requests[0].body.durationSeconds, 4);
+  assert.equal(h.requests[0].body.referenceVideoMode, undefined);
+  assert.deepEqual(h.requests[0].body.referenceImageUrls, ["https://owned.test/influencer.png"]);
+});
+
+test("1-click Motion Control keeps Model selector, Sound, and Prepare custom starting frame inside collapsed Advanced disclosure", () => {
+  const h = harness("hook", { reference: false, captureRequests: true, seedanceEnabled: true });
+  let openedStartingFrame = 0;
+  h.selectGallery(
+    {
+      id: "hook-03",
+      url: "https://owned.test/hook-03.mp4",
+      name: "Hook 03",
+      duration: 3.467,
+      motionControlDefault: true,
+    },
+    { onOpenCustomStartingFrame: () => { openedStartingFrame += 1; } },
+  );
+  // Verify collapsed Advanced <details> node wraps Model selector, Sound toggle, and Prepare custom starting frame.
+  const composerBefore = h.render().composer;
+  assert.equal(typeof composerBefore.props.referenceControls.props.onPrepareStartingFrame, "function");
+  const detailsNode = composerBefore.props.settings;
+  assert.equal(detailsNode.type, "details");
+  assert.equal(detailsNode.props["data-hook-advanced-settings"], true);
+  const advancedNodes = resultNodes(detailsNode);
+  const modelSelect = advancedNodes.find(node => node.props?.ariaLabel === "Video model");
+  assert.ok(modelSelect, "Video model selector is available inside Advanced");
+  assert.equal(modelSelect.props.value, "kling_motion_control");
+  assert.ok(modelSelect.props.options.some(option => option.value === "kling_4_0"));
+  assert.ok(advancedNodes.some(node => node.props?.["aria-label"] === "Generate sound"));
+  const customFrameInAdvanced = advancedNodes.find(node => node.props?.["data-open-custom-starting-frame"] === true);
+  assert.ok(customFrameInAdvanced, "Prepare custom starting frame is inside Advanced");
+  customFrameInAdvanced.props.onClick();
+  assert.equal(openedStartingFrame, 1);
+  // Switching to Kling 4.0 exits Motion Control, restores flat controls, and keeps Prepare custom starting frame reachable!
+  modelSelect.props.onChange("kling_4_0");
+  const composerAfter = h.render().composer;
+  const nextSettings = composerAfter.props.settings;
+  assert.equal(nextSettings.type, "Fragment");
+  const customFrameAfterSwitch = resultNodes(nextSettings).find(node => node.props?.["data-open-custom-starting-frame"] === true);
+  assert.ok(customFrameAfterSwitch, "Prepare custom starting frame stays reachable after switching models");
+  customFrameAfterSwitch.props.onClick();
+  assert.equal(openedStartingFrame, 2);
+});
+
+test("Wall of Text and standalone AI Studio never offer Hook-only Kling Motion Control", () => {
+  for (const format of ["wall_text", "studio"]) {
+    const h = harness(format, { reference: false, seedanceEnabled: true });
+    const selector = resultNodes(h.composer.props.settings).find(node => node.props?.ariaLabel === "Video model");
+    assert.ok(selector);
+    assert.equal(selector.props.options.some(option => option.value === "kling_motion_control"), false);
+  }
+});
+
+test("Public Wall of Text with wallTextAutoDefault defaults to Kling 3.0, requires influencer photos, caps >15s clips to 10s, and submits wallTextAutoReference", async () => {
+  const h = harness("wall_text", { reference: false, captureRequests: true, seedanceEnabled: true });
+  let openedCustomFrame = 0;
+  const sha = "a".repeat(64);
+  h.selectGallery(
+    {
+      id: "explore-wall-text-01",
+      url: "https://owned.test/wall-01.mp4",
+      name: "Wall 01",
+      duration: 7.4,
+      sourceSha256: sha,
+      generationPrompt: "0.0s–7.4s: Creator adjusts hoodie and glances thoughtfully toward the window.",
+      wallTextAutoDefault: true,
+    },
+    { onOpenCustomStartingFrame: () => { openedCustomFrame += 1; } },
+  );
+  let composer = h.render().composer;
+  const setting = (label) => resultNodes(composer.props.settings).find(node => node.props?.ariaLabel === label);
+  assert.equal(setting("Video model").props.value, "kling_3_0");
+  assert.equal(setting("Video duration").props.value, "7");
+  assert.equal(composer.props.referenceControls.props.heading, "Reference video & influencer");
+  assert.equal(composer.props.referenceControls.props.imagePurpose, "person");
+  assert.equal(composer.props.referenceControls.props.maxImages, 5);
+  assert.equal(composer.props.referenceControls.props.videoInputEnabled, false);
+  assert.equal(composer.props.referenceControls.props.audioInputEnabled, false);
+  // Edit source video selector stays hidden in 1-click auto mode.
+  assert.equal(resultNodes(composer.props.promptSupplement).some(node => node.props?.["aria-label"] === "Source video task"), false);
+  // Escape hatch to manual starting frame stays reachable.
+  const customBtn = resultNodes(composer.props.settings).find(node => node.props?.["data-open-custom-starting-frame"] === true);
+  assert.ok(customBtn, "Prepare custom starting frame button should stay available");
+  customBtn.props.onClick();
+  assert.equal(openedCustomFrame, 1);
+  // Blocked until an influencer photo is attached.
+  assert.equal(composer.props.generateDisabled, true);
+  assert.match(composer.props.accessMessage ?? "", /Choose an influencer photo/);
+  // Attach 2 influencer photos -> 1-click Generate enabled.
+  composer.props.referenceControls.props.onImagesChange([
+    { kind: "image", asset: { id: "inf-1", url: "https://owned.test/inf-1.png", title: "Inf 1" } },
+    { kind: "image", asset: { id: "inf-2", url: "https://owned.test/inf-2.png", title: "Inf 2" } },
+  ]);
+  composer = h.render().composer;
+  assert.equal(composer.props.generateDisabled, false);
+  await composer.props.onSubmit({ preventDefault() {} });
+  assert.equal(h.requests.length, 1);
+  const body = h.requests[0].body;
+  assert.equal(body.model, "kling_3_0");
+  assert.equal(body.exploreFormat, "wall_text");
+  assert.equal(body.durationSeconds, 7);
+  assert.equal(body.generateAudio, false);
+  assert.deepEqual(body.wallTextAutoReference, { referenceId: "explore-wall-text-01", sourceSha256: sha });
+  assert.deepEqual(body.referenceImageUrls, ["https://owned.test/inf-1.png", "https://owned.test/inf-2.png"]);
+  assert.equal(body.imageReferencePurpose, "person");
+  assert.equal(body.useGalleryVideoReference, undefined);
+  assert.equal(body.referenceVideoUrl, undefined);
+
+  // Switching to Google Omni snaps duration 7 -> 6 or 8 (valid Omni duration).
+  setting("Video model").props.onChange("google_omni");
+  composer = h.render().composer;
+  assert.equal(setting("Video model").props.value, "google_omni");
+  assert.ok(["4", "6", "8", "10"].includes(setting("Video duration").props.value));
+
+  // Selecting an unusually long (>15s) Wall reference caps default duration to 10s.
+  h.selectGallery({
+    id: "explore-wall-text-42",
+    url: "https://owned.test/wall-42.mp4",
+    name: "Wall 42",
+    duration: 63.56,
+    sourceSha256: "b".repeat(64),
+    wallTextAutoDefault: true,
+  });
+  composer = h.render().composer;
+  assert.equal(setting("Video duration").props.value, "10");
 });

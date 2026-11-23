@@ -5,6 +5,7 @@ import {
   getAIStudioVideoModelLabel,
   getAIStudioVideoResolutions,
   isAIStudioVideoModelAvailable,
+  isHookOnlyVideoModel,
   parseAIStudioGenerationQuantity,
   parseAIStudioVideoAspectRatio,
   parseAIStudioVideoDuration,
@@ -31,7 +32,7 @@ const wanIsEnabled = () => process.env.NEXT_PUBLIC_ENABLE_OPENROUTER_WAN === "tr
 /** Application integration limits, not a claim about every provider capability. */
 export function getWorkflowVideoModels(seedanceEnabled = seedanceIsEnabled(), wanEnabled = wanIsEnabled()) {
   return AI_STUDIO_VIDEO_MODELS
-    .filter((model) => isAIStudioVideoModelAvailable(model, seedanceEnabled, wanEnabled))
+    .filter((model) => !isHookOnlyVideoModel(model) && isAIStudioVideoModelAvailable(model, seedanceEnabled, wanEnabled))
     .map((model) => ({ value: model, label: getAIStudioVideoModelLabel(model) }));
 }
 

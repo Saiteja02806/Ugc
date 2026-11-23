@@ -8,7 +8,7 @@ import { isUploadedStartingFrame, UPLOADED_STARTING_FRAME_PROJECT, uploadedStart
 export const USER_REFERENCE_IMAGE_PROJECT = "explore-reference";
 export const CATALOG_REFERENCE_IMAGE_PROJECT = "explore-catalog-reference";
 
-const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+const imageTypes = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
 
 export function isUserReferenceImage(asset: MediaAsset) {
   return asset.collection === "image" && asset.status === "ready" &&
@@ -16,6 +16,13 @@ export function isUserReferenceImage(asset: MediaAsset) {
     // Positive provenance: unrelated uploads and unclassified legacy files stay
     // in the media library, but must not leak into Explore's reference picker.
     asset.projectId === USER_REFERENCE_IMAGE_PROJECT;
+}
+
+export function isOwnedInfluencerReferenceImage(asset: MediaAsset) {
+  return (asset.collection === "influencer" || asset.collection === "image") &&
+    asset.status === "ready" &&
+    asset.sourceType === "generated_image" &&
+    imageTypes.has(asset.mimeType);
 }
 
 export async function fetchFormatReferenceImages(ownerId: string, signal?: AbortSignal): Promise<MediaAsset[]> {
@@ -43,7 +50,11 @@ async function fetchOwnedImageUploads(ownerId: string, project: string, filter: 
 
 /** Resolve the current owned record before reusing a possibly stale gallery tile. */
 export async function fetchFormatReferenceImage(assetId: string, ownerId: string): Promise<MediaAsset> {
-  return fetchOwnedImageUpload(assetId, ownerId, isUserReferenceImage);
+  return fetchOwnedImageUpload(
+    assetId,
+    ownerId,
+    (asset) => isUserReferenceImage(asset) || isOwnedInfluencerReferenceImage(asset),
+  );
 }
 
 export async function fetchUploadedStartingFrame(assetId: string, ownerId: string, signal?: AbortSignal) {

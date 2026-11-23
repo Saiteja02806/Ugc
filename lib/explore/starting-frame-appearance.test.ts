@@ -4,6 +4,18 @@ import { isStartingFrameReferenceOptions, canonicalStartingFrameReferenceOptions
 import { hookKeyframeProviderImageLabels } from "../../worker/src/lib/hook-keyframe-image-labels.ts";
 import { buildOriginalOpeningImagePrompt, buildHookKeyframeStage2Prompt } from "./hook-keyframe-image-prompt.ts";
 
+test("Stage 2 preview copies primary hair color only for opt-in job policy with source hairstyle", () => {
+  const base = { stage2Version: 2, identityPhotoMode: "full" } as const;
+  const referenceOptions = { background: "source", outfit: "source", hairstyle: "source" } as const;
+  const prompt = buildHookKeyframeStage2Prompt({ ...base, referenceOptions, identityHairColor: true });
+  assert.match(prompt, /HAIR COLOR — Use the visible hair color of the main influencer in Image 2/);
+  assert.match(prompt, /Keep Image 1's hairstyle, length, parting, texture, volume/);
+  assert.doesNotMatch(buildHookKeyframeStage2Prompt({ ...base, referenceOptions }), /HAIR COLOR —/);
+  assert.doesNotMatch(buildHookKeyframeStage2Prompt({
+    ...base, referenceOptions: { ...referenceOptions, hairstyle: "photo" }, identityHairColor: true,
+  }), /HAIR COLOR —/);
+});
+
 test("appearance accepts legacy two roles and independent hairstyle values, but rejects malformed roles", () => {
   assert.equal(isStartingFrameReferenceOptions({ background: "source", outfit: "photo" }), true);
   assert.deepEqual(canonicalStartingFrameReferenceOptions({ background: "source", outfit: "photo" }), { background: "source", outfit: "photo" });

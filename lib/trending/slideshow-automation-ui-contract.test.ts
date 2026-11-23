@@ -85,3 +85,37 @@ test("implements 4-step guided setup, Option A naming, exact daily counts, colle
   assert.match(automationUi, /Upload images to collection/);
   assert.match(automationUi, /Pause slideshow automation\?/);
 });
+
+test("appearance opens on request so the setup stops leading with two dense control blocks", () => {
+  // The step states the current look first, then offers the same controls.
+  assert.match(automationUi, /const \[appearanceExpanded, setAppearanceExpanded\] = useState\(false\)/);
+  assert.match(automationUi, /Using the current look/);
+  assert.match(automationUi, /aria-expanded=\{appearanceExpanded\}/);
+  assert.match(automationUi, /aria-label="Step 2: Appearance"[\s\S]*Using the current look/);
+  assert.match(
+    automationUi,
+    /Using the current look[\s\S]*\{appearanceExpanded \? \(\s*<>\s*\{?\/\* Background Sourcing \*\/\}/,
+  );
+  // The summary names the real stored choices, so the collapsed state is
+  // never silent about a collection that still needs images.
+  assert.match(automationUi, /config\.backgrounds\.collectionName \|\| "no collection selected"/);
+  assert.match(automationUi, /no collection images yet/);
+  assert.match(automationUi, /"Add background images"/);
+  assert.match(automationUi, /"Customise appearance"/);
+  assert.match(automationUi, /"Hide appearance settings"/);
+  // Nothing was removed: both control groups still ship.
+  assert.match(automationUi, /1\. Slide Backgrounds/);
+  assert.match(automationUi, /Visual Style \(Font, Size, Colors & Placement\)/);
+  // Navigation stays outside the disclosure, so the step is completable
+  // without ever opening it.
+  const collapseEnd = automationUi.indexOf(") : null}", automationUi.indexOf("Using the current look"));
+  const continueButton = automationUi.indexOf("Continue to Posting");
+  assert.ok(collapseEnd > 0 && continueButton > collapseEnd);
+});
+
+test("the remaining slideshow-only limits are stated where the user meets them", () => {
+  // Known gap until the multi-format automation ships: every daily slot is a
+  // slideshow, so the step says so rather than implying full coverage.
+  assert.match(automationUi, /How many slideshows should we schedule each day\?/);
+  assert.match(automationUi, /Total slideshows scheduled per day/);
+});

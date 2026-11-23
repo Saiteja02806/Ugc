@@ -26,9 +26,10 @@ export type RecreateGenerationView = {
     stale?: boolean;
   };
   referenceTitle?: string;
-  styleVideo?: { id?: string; selectionRevision?: number; url: string; name: string; duration: number | null; generationPrompt?: string };
+  styleVideo?: { id?: string; selectionRevision?: number; url: string; name: string; duration: number | null; generationPrompt?: string; motionControlDefault?: boolean; wallTextAutoDefault?: boolean; sourceSha256?: string; defaultSoundOn?: boolean };
   startingFrame?: StartingFrameSelection;
   startingFramePreparation?: { referenceId: string; instructions?: string; onOpen: () => void; onUseInstructionsAlone?: () => boolean };
+  onOpenCustomStartingFrame?: () => void;
   onClearStartingFrame?: () => void;
   onSelectStartingFrame?: (frame: StartingFrameSelection) => boolean | void;
   previewStartingFrames?: HookStartingFrameSelection[];

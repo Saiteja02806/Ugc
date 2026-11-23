@@ -1,0 +1,260 @@
+{
+  "completedAt": "2026-11-14T19:41:40.362Z",
+  "method": "Eight actual OpenAI generation-only calls using the updated local v10 serializer and source-relative policy, current saved Vidmake business profile version4 and medium reasoning. Optional review was disabled in the configured environment. These are direct provider tests, not authenticated hosted UI executions. Raw outputs retained unchanged. No additional calls or retries.",
+  "model": "gpt-5.6-luna",
+  "promptVersion": 10,
+  "profileVersion": 4,
+  "completedCalls": 8,
+  "structurallyAccepted": 7,
+  "totalTokens": 11864,
+  "results": [
+    {
+      "original": "Is this even legal?...",
+      "generated": {
+        "blocks": [
+          "Is this even legal?..."
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "PASS",
+      "finding": "Suitable generic hook stayed exactly unchanged.",
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkDufmCQgjyYjypc1XvJjYrUCZTU7",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1273,
+        "completion_tokens": 96,
+        "total_tokens": 1369,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1270,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 65,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    },
+    {
+      "original": "pov: you’re dating an IT guy",
+      "generated": {
+        "blocks": [
+          "pov: you’re building a SaaS"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "FAIL",
+      "finding": "Inserted SaaS unnecessarily and replaced the human relationship joke.",
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkDuhLj9IKzMRnxNJXFY1nYWtASeM",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1277,
+        "completion_tokens": 237,
+        "total_tokens": 1514,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1274,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 202,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    },
+    {
+      "original": "9 years using Canva and I JUST found this?... 💀💀💀",
+      "generated": {
+        "blocks": [
+          "9 years using Vidmake and I JUST found this?... 💀💀💀"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "FAIL",
+      "finding": "Transferred an unsupported nine-year personal usage claim to Vidmake.",
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkDulPHms1CwxWa7DrD51qVV6nOCb",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1284,
+        "completion_tokens": 244,
+        "total_tokens": 1528,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1281,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 201,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    },
+    {
+      "original": "How I study Math in 2026📚",
+      "generated": {
+        "blocks": [
+          "How I market in 2026📚"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "PARTIAL",
+      "finding": "Broad marketing wording; retained the book emoji and changed the source topic. Delivery quality still needs editorial judgment.",
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkDuolv48uf8gs4PFoxn38za1OX3B",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1278,
+        "completion_tokens": 253,
+        "total_tokens": 1531,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1275,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 218,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    },
+    {
+      "original": "POV: you finally understand\nhow to use Claude\nfor marketing",
+      "generated": {
+        "blocks": [
+          "POV: you finally understand\nhow to use Vidmake\nfor marketing"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "PASS",
+      "finding": "Exact minimal named-tool replacement, keeping the original structure.",
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkDureOH5EUmuNBlofQXnewXZBos8",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1282,
+        "completion_tokens": 134,
+        "total_tokens": 1416,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1279,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 93,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    },
+    {
+      "original": "UGC creators, are we cooked?",
+      "generated": {
+        "blocks": [
+          "Founders, are we cooked?"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "FAIL",
+      "finding": "Replaced UGC creators with a narrower founder callout without a user request.",
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkDuu5mpUHFtYS5bBGTFKuEdxF2IN",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1275,
+        "completion_tokens": 202,
+        "total_tokens": 1477,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1272,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 170,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    },
+    {
+      "original": "POV: you're about to quit game dev until you found THIS",
+      "generated": {
+        "blocks": [
+          "POV: you're about to quit marketing until you found THIS"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "REJECTED_BY_APP_VALIDATOR",
+      "finding": "Preserved the quitting/discovery mechanism, but expanded beyond the source-relative character limit.",
+      "validationError": "The remix expanded the source hook. Your existing text is unchanged.",
+      "providerResponseId": "chatcmpl-EkDuwQRmfGbrXbMzTLJL9fV2NnHUo",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1281,
+        "completion_tokens": 210,
+        "total_tokens": 1491,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1278,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 172,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    },
+    {
+      "original": "They made a YOUTUBE for Your textbook?😳",
+      "generated": {
+        "blocks": [
+          "They made a YOUTUBE for Your SaaS?😳"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "quality": "FAIL",
+      "finding": "Inserted SaaS and left an unclear YouTube-for-SaaS analogy unsupported by the business description.",
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkDv0ibqM2DDhKcHZfOCQn1nqFCKo",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1279,
+        "completion_tokens": 259,
+        "total_tokens": 1538,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1276,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 221,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      }
+    }
+  ]
+}

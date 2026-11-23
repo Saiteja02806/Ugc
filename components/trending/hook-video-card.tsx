@@ -5,7 +5,7 @@ import {
   Play,
   Video,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import { useEffect, useRef, type CSSProperties } from "react";
 
@@ -175,7 +175,7 @@ export function HookVideoCard({
       {previewLoading ? (
         <div className="absolute inset-0 flex items-center justify-center bg-black/48 text-white">
           <span className="flex size-11 items-center justify-center rounded-full bg-black/55">
-            <BlocksSpinner className="size-5" aria-hidden="true" />
+            <Spinner className="size-5" aria-hidden="true" />
           </span>
         </div>
       ) : null}

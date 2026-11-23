@@ -3,7 +3,7 @@ import { getHookKeyframeMotionReviewDraft } from "./hook-keyframe-motion.ts";
 import { getPublicMiddleFrameMotionEntry, type MiddleFrameMotionEntry } from "./hook-middle-frame-motion.ts";
 import { getHookFullRecreationPilot } from "./hook-full-recreation-pilot.ts";
 import { reviewedStartingFrameScene } from "../../worker/src/lib/starting-frame-reviewed-scene.ts";
-import type { StartingFrameReferenceOptions } from "../../worker/src/lib/starting-frame-reference-options.ts";
+import { STARTING_FRAME_IDENTITY_HAIR_COLOR, type StartingFrameReferenceOptions } from "../../worker/src/lib/starting-frame-reference-options.ts";
 
 export const HOOK_KEYFRAME_IMAGE_PROMPT_VERSION = 4;
 // Explicit test candidate; application requests keep the user-selected v4 baseline.
@@ -148,26 +148,45 @@ export function buildHookKeyframeStage2Prompt(input: {
   supportingImageCount?: number;
   referenceOptions?: StartingFrameReferenceOptions;
   stage2Version?: 2;
+  identityPhotoMode?: "full";
+  identityHairColor?: true;
   referenceId?: string;
   sourceSha256?: string;
 } = {}) {
   const instructions = input.instructions?.trim() ?? "";
   const supporting = Math.max(0, Math.floor(input.supportingImageCount ?? 0));
   if (input.stage2Version === 2) {
+    const fullPhotos = input.identityPhotoMode === "full";
+    const copyHairColor = fullPhotos && input.identityHairColor === true && input.referenceOptions?.hairstyle !== "photo";
     const supportingCropLine = supporting === 0
-      ? "Image 2 is the only close-up identity face photo."
+      ? fullPhotos ? "Image 2 is the only influencer identity photo." : "Image 2 is the only close-up identity face photo."
       : supporting === 1
-        ? "Image 3 is another close-up face photo of the same person as Image 2. Use it only to confirm that person's facial features from another angle."
-        : `Images 3 through ${2 + supporting} are other close-up face photos of the same person as Image 2. Use them only to confirm that person's facial features from other angles.`;
+        ? fullPhotos
+          ? "Image 3 is another photo of the same person as Image 2. Use it only to confirm that person's facial features from another angle."
+          : "Image 3 is another close-up face photo of the same person as Image 2. Use it only to confirm that person's facial features from another angle."
+        : fullPhotos
+          ? `Images 3 through ${2 + supporting} are other photos of the same person as Image 2. Use them only to confirm that person's facial features from other angles.`
+          : `Images 3 through ${2 + supporting} are other close-up face photos of the same person as Image 2. Use them only to confirm that person's facial features from other angles.`;
     return [
-      "STAGE 2 IDENTITY LOCK (FACE SWAP & CAPTION CLEANUP ONLY):",
+      copyHairColor
+        ? "STAGE 2 IDENTITY LOCK (FACE SWAP, HAIR COLOR & CAPTION CLEANUP):"
+        : "STAGE 2 IDENTITY LOCK (FACE SWAP & CAPTION CLEANUP ONLY):",
       "Image 1 is the scene photograph. Keep 100% of its composition, camera angle and tilt, crop, subject size and screen position, background room, visible furniture and objects, lighting, shadows, jewelry, wardrobe, and hairstyle.",
-      "POSE, HAND & EXPRESSION LOCK — Keep Image 1's exact body pose, head tilt, eye gaze direction, and mouth opening/expression. Keep any raised hand on its original screen side with the same finger positions and separation from the mouth. Do not mirror, recenter, straighten, zoom, frontalize, move the hand to the other side, or place fingers on the lips or chin if Image 1 does not show that contact. Do not copy the closed mouth or neutral expression from Image 2.",
+      fullPhotos
+        ? "POSE, HAND & EXPRESSION LOCK — Match Image 1's exact head size, crown height (preserving the same space above the hair), and head-to-shoulder proportion; do not enlarge the head to Image 2's closer selfie scale or paste a flat cutout head onto Image 1's neck. Keep Image 1's exact body pose, head tilt, eye gaze direction, and mouth opening/expression. Keep any raised hand on its original screen side with the same finger positions and separation from the mouth. Do not mirror, recenter, straighten, zoom, frontalize, move the hand to the other side, or place fingers on the lips or chin if Image 1 does not show that contact. Do not copy the closed mouth or neutral expression from Image 2."
+        : "POSE, HAND & EXPRESSION LOCK — Keep Image 1's exact body pose, head tilt, eye gaze direction, and mouth opening/expression. Keep any raised hand on its original screen side with the same finger positions and separation from the mouth. Do not mirror, recenter, straighten, zoom, frontalize, move the hand to the other side, or place fingers on the lips or chin if Image 1 does not show that contact. Do not copy the closed mouth or neutral expression from Image 2.",
       reviewedStartingFrameScene(input.referenceId, input.sourceSha256, input.referenceOptions),
-      "Image 2 is the close-up influencer face reference. It decides the face.",
+      fullPhotos
+        ? "Image 2 is the influencer's photo, supplied whole and unmodified. It decides the face. It is not the output scene: never copy its room, background, clothing, hairstyle, body pose, camera angle or lighting."
+        : "Image 2 is the close-up influencer face reference. It decides the face.",
       supportingCropLine,
-      "IDENTITY REPLACEMENT — Replace only the visible face in Image 1 with the person shown in Image 2. Copy the facial features that photo actually shows: facial bone structure, eye shape, eye spacing, iris color, brows, nose, natural freckles/skin detail, lip shape (adapted to Image 1's exact mouth opening), and jawline. Do not import any background, clothing, or hairstyle from the face crops.",
-      "LIGHTING HARMONY — Relight that swapped face to Image 1 so the face, neck, and hands share the same physical scene light.",
+      copyHairColor ? STARTING_FRAME_IDENTITY_HAIR_COLOR : "",
+      fullPhotos
+        ? "IDENTITY REPLACEMENT — Photograph the person from Image 2 naturally inside Image 1's shot as one continuous human being so the output unmistakably depicts Image 2's person (never leave Image 1's original performer's face in place, even on tight framing or strong expressions). Copy the facial features that photo actually shows: facial bone structure, eye shape, eye spacing, iris color, brows, nose, glasses if worn in Image 2, natural freckles/skin detail, facial hair/mustache/beard if present in Image 2, lip shape (opened or shaped to match Image 1's exact mouth opening and visible teeth), and jawline, with a natural forehead, hairline, and ear integration at Image 1's exact head scale (omit earbuds/AirPods from Image 2 unless Image 1 shows them). Keep 100% of Image 1's shirt, collar, neckline, shoulders, and background behind the shoulders; do not import any background, chair, clothing, collar, pattern, or hairstyle from the identity photos."
+        : "IDENTITY REPLACEMENT — Replace only the visible face in Image 1 with the person shown in Image 2. Copy the facial features that photo actually shows: facial bone structure, eye shape, eye spacing, iris color, brows, nose, natural freckles/skin detail, lip shape (adapted to Image 1's exact mouth opening), and jawline. Do not import any background, clothing, or hairstyle from the face crops.",
+      fullPhotos
+        ? "SKIN TONE & LIGHTING HARMONY — Recolor the exposed skin already visible in Image 1 (face, forehead, ears, visible neck above Image 1's original collar, and any visible hands) to match one continuous natural skin tone and undertone of Image 2's person with a seamless anatomical chin-to-neck transition and no cutout outline, pink ears, or mismatched neck seam, without changing Image 1's clothing neckline. Relight the entire head, glasses, hair, and neck purely into Image 1's exact physical scene light and shadows, removing any frontal flash hotspot or screen reflection from Image 2."
+        : "LIGHTING HARMONY — Relight that swapped face to Image 1 so the face, neck, and hands share the same physical scene light.",
       instructions ? `USER IMAGE INSTRUCTIONS:\n${instructions}` : "",
     ].filter(Boolean).join("\n\n");
   }

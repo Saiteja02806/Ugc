@@ -158,7 +158,7 @@ function SettingField({ label, children }: { label: string; children: ReactNode 
   return <div className={creation.settingField}><span className="text-sm font-medium">{label}</span>{children}</div>;
 }
 
-function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, tile = false, onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes }: {
+export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, tile = false, onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes }: {
   creator: WorkflowAttachment; imageReferences?: WorkflowImageAttachment; ownerId?: string | null; tile?: boolean;
   onStartingFrameSelect?: (frame: StartingFrameSelection) => boolean | void;
   onStartingFramePendingChange?: (pending: boolean) => void; startingFrameMaxBytes: number;

@@ -41,6 +41,30 @@ test("Sound off adds no voice-delivery instructions; legacy dialogue and identit
   assert.match(reviewed, /Image 2 is the main face identity reference/u);
 });
 
+test("a default line's measured stretch survives the approved words and a replacement", () => {
+  const directions = 'Hold the pose. 0.57–1.31s: say the first word. Speak this line out loud: "No way". LINE DELIVERY: the two words are drawn out over about 1.6 seconds with a real pause between them. Follow the user\'s own spoken message.';
+  const legacy = buildTalkingHeadAnimationPrompt({ ...base, directions, spokenScript: undefined });
+  assert.match(legacy, /LINE DELIVERY: the two words are drawn out over about 1\.6 seconds/u);
+  for (const spokenScript of ["no way!", "Can this work for my business instead?"]) {
+    const prompt = buildTalkingHeadAnimationPrompt({ ...base, directions, spokenScript });
+    assert.match(prompt, /LINE DELIVERY: the two words are drawn out over about 1\.6 seconds/u, spokenScript);
+    assert.doesNotMatch(prompt, /Speak this line out loud:/u, spokenScript);
+    assert.doesNotMatch(prompt, / {2}/u, spokenScript);
+    assert.match(prompt, /0\.57–1\.31s: say the first word/u, spokenScript);
+    assert.match(prompt, /Follow the user's own spoken message/u, spokenScript);
+    assert.equal(prompt.split(JSON.stringify(spokenScript)).length - 1, 1, spokenScript);
+  }
+});
+
+test("a default quoted source line becomes one complete approved-line sentence", () => {
+  const directions = 'She speaks once, out loud: “What?” LINE DELIVERY: stretch the single word over about 0.8 seconds on one long open vowel instead of clipping it. Keep the room and light.';
+  for (const spokenScript of ["What?", "Can this work for my business?"]) {
+    const prompt = buildTalkingHeadAnimationPrompt({ ...base, directions, spokenScript });
+    assert.match(prompt, /She speaks the approved line once\. LINE DELIVERY: stretch the single word over about 0\.8 seconds[\s\S]+Keep the room and light\./u, spokenScript);
+    assert.doesNotMatch(prompt, /once\s+[A-Z]|speaks once, out loud:|“What\?”/u, spokenScript);
+  }
+});
+
 test("all short catalog defaults retain their full directions within the tightest applicable character safeguard", () => {
   const catalog = JSON.parse(readFileSync(new URL("./talking-head-reference-catalog.json", import.meta.url), "utf8"));
   const items = catalog.items.filter((item: { durationSeconds: number }) => item.durationSeconds <= 4);

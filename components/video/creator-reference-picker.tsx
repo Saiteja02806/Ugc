@@ -8,7 +8,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import type { ChangeEvent } from "react";
 import { useRef, useState } from "react";
 
@@ -182,7 +182,7 @@ export function CreatorReferencePicker({
         )}
         <span className={iconOnly ? "sr-only" : "truncate"}>{isPending ? "Preparing" : triggerLabel}</span>
         {isPending ? (
-          <BlocksSpinner
+          <Spinner
             className="size-3 shrink-0 text-muted"
             aria-hidden="true"
           />
@@ -215,7 +215,7 @@ export function CreatorReferencePicker({
             </p>
           </div>
           {isPending ? (
-            <BlocksSpinner
+            <Spinner
               className="mt-0.5 size-3.5 shrink-0 text-muted"
               aria-label="Preparing creator reference"
             />
@@ -298,7 +298,7 @@ export function CreatorReferencePicker({
                 </span>
                 {loading ? (
                   <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white">
-                    <BlocksSpinner
+                    <Spinner
                       className="size-4"
                       aria-hidden="true"
                     />

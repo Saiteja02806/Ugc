@@ -287,11 +287,12 @@ export type TrendingWallTextLayout = {
 };
 
 export function getWallTextRenderBlocks(content: TrendingWallTextContent): WallTextLayoutBlock[] {
-  return (
-    content.finalLayout?.blocks ??
-    content.segments.map((segment) => ({
-      lines: segment.lines,
-      role: "prose" as const,
-    }))
-  );
+  const blocks = content.finalLayout?.blocks;
+  if (blocks?.length) {
+    return blocks;
+  }
+  return (content.segments ?? []).map((segment) => ({
+    lines: segment.lines,
+    role: "prose" as const,
+  }));
 }

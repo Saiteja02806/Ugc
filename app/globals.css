@@ -541,3 +541,66 @@ p {
   }
 }
 
+
+/* Generation wait visual. The media frame stays reserved at its final size so
+   the result never jumps into place; the sweep, scan line, corner brackets and
+   progress track are decoration only (aria-hidden). The global reduced-motion
+   rule above collapses every one of them to a single static frame. */
+@keyframes generation-sweep {
+  0% { transform: translate3d(-120%, 0, 0) rotate(8deg); opacity: 0; }
+  15% { opacity: 0.55; }
+  85% { opacity: 0.55; }
+  100% { transform: translate3d(120%, 0, 0) rotate(8deg); opacity: 0; }
+}
+
+@keyframes generation-scanline {
+  0% { top: 4%; opacity: 0; }
+  12% { opacity: 0.7; }
+  88% { opacity: 0.7; }
+  100% { top: 96%; opacity: 0; }
+}
+
+@keyframes generation-track {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.generation-progress-sweep {
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / 0.14) 50%, transparent 65%);
+  animation: generation-sweep 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.generation-progress-scanline {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(251 191 36 / 0.85), transparent);
+  box-shadow: 0 0 12px rgb(251 191 36 / 0.45);
+  animation: generation-scanline 3.2s ease-in-out infinite;
+}
+
+.generation-progress-corners {
+  border-radius: 10px;
+  background:
+    linear-gradient(to right, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) top left / 100% 1px no-repeat,
+    linear-gradient(to bottom, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) top left / 1px 100% no-repeat,
+    linear-gradient(to left, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) top right / 100% 1px no-repeat,
+    linear-gradient(to bottom, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) top right / 1px 100% no-repeat,
+    linear-gradient(to right, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) bottom left / 100% 1px no-repeat,
+    linear-gradient(to top, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) bottom left / 1px 100% no-repeat,
+    linear-gradient(to left, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) bottom right / 100% 1px no-repeat,
+    linear-gradient(to top, rgb(255 255 255 / 0.22) 0 14px, transparent 14px) bottom right / 1px 100% no-repeat;
+}
+
+.generation-progress-track {
+  height: 2px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.generation-progress-track::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgb(251 191 36 / 0.9), transparent);
+  animation: generation-track 1.8s ease-in-out infinite;
+}

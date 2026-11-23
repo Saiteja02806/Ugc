@@ -393,7 +393,8 @@ export function FormatDemoSection({ format, videoId, contentDemoId = null, openi
         pendingUpload.current ??= { draft, selectionChanged, touched: demoDraftTouched.current, mode: previousMode, preview };
         setVideoError(null);
         selection.setMode("upload");
-        const accepted = await selection.chooseUpload(file);
+        let rejectedReason: string | null = null;
+        const accepted = await selection.chooseUpload(file, reason => { rejectedReason = reason; });
         if (!alive.current || attempt !== uploadAttempt.current) return;
         if (accepted) prepareSelection();
         else {
@@ -403,8 +404,9 @@ export function FormatDemoSection({ format, videoId, contentDemoId = null, openi
             setNaturalDuration(0); setNaturalSize(null); setPreviewTime(0);
             if (!previous?.preview) selection.removeUpload();
             selection.setMode(previous?.mode ?? previousMode);
-            if (preview) selection.clearUploadError();
-            setVideoError(preview ? "The replacement could not be added. Your previous demo is kept. Try another video." : "This video could not be added. Try another MP4, MOV or WebM clip.");
+            // Keep the specific validation reason (for example "Choose an MP4, MOV or WebM video up to 100 MB.")
+            // so the overview card and the Demo controls both name the size limit instead of a generic failure.
+            setVideoError(rejectedReason ?? (previous?.preview ? "The replacement could not be added. Your previous demo is kept. Try another video." : "This video could not be added. Try another MP4, MOV or WebM clip."));
         }
     }
     async function chooseAudio(file: File) {
@@ -596,11 +598,11 @@ export function FormatDemoSection({ format, videoId, contentDemoId = null, openi
           <p aria-live="polite">{selection.busy ? "Preparing your demo…" : draft.demoId ? localPreview ? "This preview clip is unavailable. Upload or choose another demo." : "Restoring your demo…" : active ? "Upload or choose a demo to preview it here." : "Your demo plays after the opening."}</p>
         </div>
         <div className={styles.emptyClipActions}><WorkflowClipSourceActions tone="neutral" library="content" label="demo video" disabled={setupBusy} onUpload={chooseVideo} onChooseAssets={() => setAssetsOpen(true)} /></div>
-        {selection.error || videoError ? <p role="alert" className="col-span-full text-xs text-destructive">{videoError ?? selection.error}</p> : null}
+        {selection.error || videoError ? <p role="alert" className="col-span-full text-xs text-destructive">{selection.error ?? videoError}</p> : null}
       </div>}
       {preview ? <ClipPreviewControls player={editPlayer} onMute={muted => { if (editPlayer.current) editPlayer.current.muted = muted; if (editAudio.current) editAudio.current.muted = muted; }} timeMs={previewTime} startMs={draft.editing.trimStartMs} endMs={draft.editing.trimEndMs} onSeek={timeMs => { editPlayer.current?.pause(); editAudio.current?.pause(); if (editPlayer.current) editPlayer.current.currentTime = (draft.editing.trimStartMs + timeMs) / 1000; setPreviewTime(timeMs); }} /> : null}
       {previewAudioUrl ? <audio ref={editAudio} src={previewAudioUrl} loop={draft.playback === "repeat"} preload="metadata" aria-label="Demo added audio preview" /> : null}
-      {!editActive && preview ? <><p className="max-w-full truncate text-xs text-muted" title={preview.name}>{preview.name}</p><div className={styles.clipCardActions}><Button type="button" variant="outline" data-edit-clip="demo" disabled={!onEdit} onClick={onEdit}>Edit demo video</Button><WorkflowClipSourceActions library="content" label="demo video" triggerLabel="Change" disabled={setupBusy} onUpload={chooseVideo} onChooseAssets={() => setAssetsOpen(true)} /></div>{selection.busy ? <p role="status" className="text-xs text-muted">Uploading demo… Editing is available.</p> : null}{draft.framing ? <p className="text-xs leading-5 text-muted">Full clip preview. Your crop applies when you save.</p> : null}</> : editActive && draft.framing ? <p className="max-w-md text-center text-xs leading-5 text-muted">Full clip preview. Saved framing applies when prepared; reset it in Demo to use the full clip.</p> : null}
+      {!editActive && preview ? <><p className="max-w-full truncate text-xs text-muted" title={preview.name}>{preview.name}</p><div className={styles.clipCardActions}><Button type="button" variant="outline" data-edit-clip="demo" disabled={!onEdit} onClick={onEdit}>Edit demo video</Button><WorkflowClipSourceActions library="content" label="demo video" triggerLabel="Change" disabled={setupBusy} onUpload={chooseVideo} onChooseAssets={() => setAssetsOpen(true)} /></div>{selection.busy ? <p role="status" className="text-xs text-muted">Uploading demo… Editing is available.</p> : null}{!selection.busy && (videoError || selection.error) ? <p role="alert" className="w-full text-xs text-destructive">{selection.error ?? videoError}</p> : null}{draft.framing ? <p className="text-xs leading-5 text-muted">Full clip preview. Your crop applies when you save.</p> : null}</> : editActive && draft.framing ? <p className="max-w-md text-center text-xs leading-5 text-muted">Full clip preview. Saved framing applies when prepared; reset it in Demo to use the full clip.</p> : null}
     </section>;
     const scheduleDisabled = pendingSource || selection.busy || !sourcePreview && !opening && !demo || Boolean(validation && preview);
     const scheduleButton = <Button type="button" className="h-11 w-full font-semibold shadow-sm hover:shadow transition-shadow" disabled={scheduleDisabled} onClick={onContinue}>Schedule video</Button>;

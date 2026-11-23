@@ -8,7 +8,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import {
   useCallback,
@@ -382,7 +382,7 @@ export function InstagramAccountManager() {
               disabled={loading || isConnecting}
               className="h-9 rounded-full px-3.5"
             >
-              {loading ? <BlocksSpinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" aria-hidden="true" />}
+              {loading ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" aria-hidden="true" />}
               Refresh
             </Button>
             {accountLimitReached ? (
@@ -398,7 +398,7 @@ export function InstagramAccountManager() {
                 className="h-9 rounded-full px-4"
               >
                 {isAdding ? (
-                  <BlocksSpinner
+                  <Spinner
                     data-icon="inline-start"
                     
                     aria-hidden="true"
@@ -567,7 +567,7 @@ export function InstagramAccountManager() {
               disabled={Boolean(disconnectingId)}
             >
               {disconnectingId ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                   aria-hidden="true"
@@ -642,7 +642,7 @@ function InstagramConnectionRow({
           className="h-8 flex-1 rounded-full px-3 lg:flex-none"
         >
           {reconnecting ? (
-            <BlocksSpinner
+            <Spinner
               data-icon="inline-start"
               
               aria-hidden="true"

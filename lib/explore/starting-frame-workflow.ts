@@ -35,7 +35,7 @@ export function buildStartingFrameAnimationPrompt(input: {
   if (input.workflow === "hook") return buildHookAnimationPrompt(input);
   if (typeof input.directions !== "string" || !input.directions.trim() || input.directions.length > 6_000 ||
     /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(input.directions)) throw new Error("Describe the video within 6,000 characters.");
-  const maxDuration = input.workflow === "talking_head" ? input.maxDurationSeconds ?? 15 : 15;
+  const maxDuration = input.maxDurationSeconds ?? 15;
   if (!Number.isSafeInteger(input.durationSeconds) || input.durationSeconds < 3 || input.durationSeconds > maxDuration || typeof input.generateAudio !== "boolean") throw new Error("Choose a supported animation duration and sound setting.");
   if (input.workflow === "talking_head") return buildTalkingHeadAnimationPrompt(input);
   return [

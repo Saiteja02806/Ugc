@@ -1,12 +1,15 @@
 import { assertSourceRelativeHookLength } from "./hook-remix-source-relative.ts";
 import { fitInitialHookText, HOOK_INITIAL_TEXT_LAYOUT_VERSION } from "./hook-initial-text-layout.ts";
 import { DEFAULT_FORMAT_TEXT_STYLE, REFERENCE_FORMAT_TEXT_STYLE, formatTextEmojiError, formatTextLayout, parseExploreFormatEdit, type ExploreFormatEdit } from "./explore-format-edit.ts";
+import { SNAPCHAT_CLASSIC_HOOK_TEXT_STYLE, type HookCaptionStyle } from "./hook-caption-styles.ts";
 import { initialWallText, initialWallHeadingBody, initialWallRegions, type WallTextProfile } from "./wall-initial-text-layout.ts";
 
 export type AutomaticHookTextPlan = {
   version: 1; requestKey: string; model: string; systemPrompt: string; userPrompt: string; promptVersion: number;
   layoutVersion?: typeof HOOK_INITIAL_TEXT_LAYOUT_VERSION;
   textStyleVersion?: 1;
+  /** Frozen from the reviewed reference caption style; absent keeps reference-social. */
+  textPreset?: HookCaptionStyle;
   wallLayout?: WallTextProfile;
   wallHeadingFitVersion?: 1;
   source: { referenceId: string; sourceSha256: string; format: string; status: string; blocks: { text: string; startMs: number | null; endMs: number | null }[] };
@@ -33,6 +36,8 @@ export function validateAutomaticHookText(value: unknown, plan: AutomaticHookTex
 }
 /** Uses the same layout as browser previews and final renders. Never truncates copy. */
 export function automaticHookEdit(output: AutomaticHookTextOutput, plan: AutomaticHookTextPlan, durationSeconds: number, ratio: string): ExploreFormatEdit {
+  if (plan.textStyleVersion !== undefined && plan.textStyleVersion !== 1) throw new Error("This saved text style is not supported.");
+  if (plan.textPreset !== undefined && !["snapchat-classic", "reference-social"].includes(plan.textPreset)) throw new Error("This saved Hook text preset is not supported.");
   if (plan.source.format === "wall_text") {
     const checked = validateAutomaticHookText(output, plan), durationMs = Math.floor(durationSeconds * 1000);
     if (!plan.wallLayout || plan.wallLayout.referenceId !== plan.source.referenceId || plan.wallLayout.sourceSha256 !== plan.source.sourceSha256 || ratio !== "9:16") throw new Error("Review the Wall reference's layout before using this video.");
@@ -42,7 +47,6 @@ export function automaticHookEdit(output: AutomaticHookTextOutput, plan: Automat
       textOverlays: overlays });
   }
   if (plan.source.format !== "hook") throw new Error("Choose a supported automatic text format.");
-  if (plan.textStyleVersion !== undefined && plan.textStyleVersion !== 1) throw new Error("This saved text style is not supported.");
   if (plan.layoutVersion !== undefined && plan.layoutVersion !== HOOK_INITIAL_TEXT_LAYOUT_VERSION) throw new Error("This saved Hook text layout version is not supported.");
   const checked = validateAutomaticHookText(output, plan), duration = Math.floor(durationSeconds * 1000);
   const width=1080, height=ratio === "16:9" ? 608 : 1920;
@@ -51,7 +55,7 @@ export function automaticHookEdit(output: AutomaticHookTextOutput, plan: Automat
     const source=plan.source.blocks[i];
     const startMs=checked.blocks.length===1 ? 0 : Math.min(duration-1,Math.round((source.startMs ?? 0)/sourceDuration*duration));
     const endMs=checked.blocks.length===1 ? duration : Math.min(duration,Math.max(startMs+1,Math.round((source.endMs ?? sourceDuration)/sourceDuration*duration)));
-    const text={value,width:.84,y:.18,fontSize:48,...(plan.textStyleVersion === 1 ? REFERENCE_FORMAT_TEXT_STYLE : DEFAULT_FORMAT_TEXT_STYLE),startMs,endMs};
+    const text={value,width:.84,y:.18,fontSize:48,...(plan.textPreset === "snapchat-classic" ? SNAPCHAT_CLASSIC_HOOK_TEXT_STYLE : plan.textStyleVersion === 1 ? REFERENCE_FORMAT_TEXT_STYLE : DEFAULT_FORMAT_TEXT_STYLE),startMs,endMs};
     if (plan.layoutVersion === HOOK_INITIAL_TEXT_LAYOUT_VERSION) return fitInitialHookText(text, width, height);
     while(text.fontSize>24 && (!formatTextLayout(text,width,height).fits || text.y*height+formatTextLayout(text,width,height).lines.length*formatTextLayout(text,width,height).lineHeight>height*.72)) text.fontSize-=2;
     const layout=formatTextLayout(text,width,height);

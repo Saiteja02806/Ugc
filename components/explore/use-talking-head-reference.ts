@@ -15,7 +15,13 @@ export function useTalkingHeadReference({ ownerId, enabled, session, updateSessi
   settings: WorkflowGenerationSettings; onSettingsChange: (patch: Partial<WorkflowGenerationSettings>) => void;
 }) {
   const media = useLocalWorkflowMedia("video");
-  const query = useQuery({ queryKey: ["talking-head-references", ownerId], enabled: Boolean(ownerId && enabled), queryFn: ({ signal }) => fetchTalkingHeadReferences(signal) });
+  const query = useQuery({
+    queryKey: ["talking-head-references", ownerId],
+    enabled: Boolean(ownerId && enabled),
+    queryFn: ({ signal }) => fetchTalkingHeadReferences(signal, ownerId ?? undefined),
+    staleTime: 30 * 60_000,
+    gcTime: 60 * 60_000,
+  });
   const [selectedId, setSelectedId] = useState(session.talkingReferenceId ?? null);
   const [instructions, setInstructions] = useState(session.referenceInstructions ?? "");
   const [error, setError] = useState<string | null>(null);

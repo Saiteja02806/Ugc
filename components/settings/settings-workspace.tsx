@@ -21,7 +21,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -289,7 +289,7 @@ export function SettingsWorkspace() {
               className="w-full justify-start text-muted hover:text-foreground-strong"
             >
               {isSigningOut ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                   aria-hidden="true"
@@ -381,7 +381,7 @@ export function SettingsWorkspace() {
                 className="w-full justify-start"
               >
                 {isSigningOut ? (
-                  <BlocksSpinner
+                  <Spinner
                     data-icon="inline-start"
                     
                     aria-hidden="true"
@@ -471,7 +471,7 @@ export function SettingsWorkspace() {
                       disabled={isOpeningBilling}
                     >
                       {isOpeningBilling ? (
-                        <BlocksSpinner
+                        <Spinner
                           data-icon="inline-start"
                           
                           aria-hidden="true"

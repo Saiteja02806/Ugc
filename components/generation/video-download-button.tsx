@@ -3,7 +3,7 @@
 import {
   Download,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import { useEffect, useRef, useState } from "react";
 
@@ -70,7 +70,7 @@ function OwnedVideoDownloadButton({ assetId, className, title, url, userId, labe
       aria-label={`Download ${title}`} aria-busy={busy}
       title={busy ? "Preparing download…" : userId ? "Download video" : "Sign in to download your video"}
       className={`${className} disabled:cursor-wait disabled:opacity-50`}>
-      {busy ? <BlocksSpinner className="size-3.5" aria-hidden="true" />
+      {busy ? <Spinner className="size-3.5" aria-hidden="true" />
         : <Download className="size-3.5" aria-hidden="true" />}
       {label}
     </button>

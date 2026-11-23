@@ -7,7 +7,7 @@ import {
   Route,
   Save,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -240,7 +240,7 @@ export function CarouselAdminSettings() {
           disabled={isRefreshing || isSaving}
           className="w-full sm:w-auto"
         >
-          {isRefreshing ? <BlocksSpinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" aria-hidden="true" />}
+          {isRefreshing ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" aria-hidden="true" />}
           Refresh
         </Button>
       </header>
@@ -333,7 +333,7 @@ export function CarouselAdminSettings() {
                 className="w-full sm:w-auto"
               >
                 {isSaving ? (
-                  <BlocksSpinner
+                  <Spinner
                     data-icon="inline-start"
                     
                     aria-hidden="true"

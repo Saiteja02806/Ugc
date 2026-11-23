@@ -8,7 +8,7 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import {
   useCallback,
   useEffect,
@@ -298,7 +298,7 @@ export function SupportFeedbackSettings({
                 }
               >
                 {isSubmitting ? (
-                  <BlocksSpinner
+                  <Spinner
                     data-icon="inline-start"
                     
                     aria-hidden="true"
@@ -430,7 +430,7 @@ function FeedbackOwnerInbox() {
             disabled={isRefreshing}
             className="w-full sm:w-auto"
           >
-            {isRefreshing ? <BlocksSpinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" aria-hidden="true" />}
+            {isRefreshing ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" aria-hidden="true" />}
             Refresh
           </Button>
         </header>
@@ -587,7 +587,7 @@ function FeedbackAttachmentPreview({
           disabled={isLoading}
         >
           {isLoading ? (
-            <BlocksSpinner
+            <Spinner
               data-icon="inline-start"
               
               aria-hidden="true"

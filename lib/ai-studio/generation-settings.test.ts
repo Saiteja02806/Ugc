@@ -30,7 +30,13 @@ test("new video defaults prefer enabled Seedance without selecting a disabled mo
 
 test("slideshows default to Flare and preserve the existing Sunburst model identity", () => {
   assert.equal(DEFAULT_SLIDESHOW_IMAGE_MODEL, "gpt_image_2_5_flare");
-  assert.deepEqual(SLIDESHOW_IMAGE_MODELS, ["gpt_image_2_5_flare", "gpt_image_2_5", "nano_banana_2"]);
+  assert.deepEqual(SLIDESHOW_IMAGE_MODELS, ["gpt_image_2_6_flare", "gpt_image_2_6", "gpt_image_2_5_flare", "gpt_image_2_5", "nano_banana_2"]);
+  assert.equal(parseAIStudioImageModel("gpt_image_2_6_flare"), "gpt_image_2_6_flare");
+  assert.equal(parseAIStudioImageModel("gpt_image_2_6"), "gpt_image_2_6");
+  assert.equal(parseAIStudioImageModel("seedream_5_5"), "seedream_5_5");
+  assert.equal(getAIStudioImageModelLabel("gpt_image_2_6_flare"), "GPT Image 2.6 Flare");
+  assert.equal(getAIStudioImageModelLabel("gpt_image_2_6"), "GPT Image 2.6 Sunburst");
+  assert.equal(getAIStudioImageModelLabel("seedream_5_5"), "Seedream 5.5");
   assert.equal(parseAIStudioImageModel("gpt_image_2_5_flare"), "gpt_image_2_5_flare");
   assert.equal(parseAIStudioImageModel("gpt_image_2_5"), "gpt_image_2_5");
   assert.equal(getAIStudioImageModelLabel("gpt_image_2_5_flare"), "GPT Image 2.5 Flare");
@@ -103,4 +109,16 @@ test("WAN capabilities support three-second hooks independently of Seedance's ro
   assert.ok(!getAIStudioVideoDurations("google_omni").includes(2));
   assert.ok(!getAIStudioVideoDurations("kling_3_0").includes(2));
   assert.ok(!getAIStudioVideoDurations("seedance_2_5").includes(3));
+});
+
+test("Kling Motion Control is supported for 3-30s 720p Hook video recreation without changing global defaults", () => {
+  assert.equal(parseAIStudioVideoModel("kling_motion_control"), "kling_motion_control");
+  assert.equal(getAIStudioVideoModelLabel("kling_motion_control"), "Kling Motion Control");
+  assert.deepEqual(getAIStudioVideoResolutions("kling_motion_control"), ["720p"]);
+  assert.equal(isAIStudioVideoResolutionSupported("kling_motion_control", "720p"), true);
+  assert.equal(isAIStudioVideoResolutionSupported("kling_motion_control", "1080p"), false);
+  assert.equal(getAIStudioVideoDurations("kling_motion_control")[0], 3);
+  assert.equal(getAIStudioVideoDurations("kling_motion_control").at(-1), 30);
+  assert.equal(isAIStudioVideoModelAvailable("kling_motion_control", false, false), true);
+  assert.equal(getDefaultAIStudioVideoModel(false), "kling_3_0");
 });

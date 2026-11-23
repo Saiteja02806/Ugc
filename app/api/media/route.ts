@@ -71,7 +71,7 @@ export async function GET(request: Request) {
         )
         .map((job) => [
           job.id,
-          job.jobType === "generate_hook_video" ? getGeneratedVideoHistoryMetadata(job.input) : getGeneratedImageHistoryMetadata(job.input),
+          job.jobType === "generate_hook_video" ? getGeneratedVideoHistoryMetadata(job.input, job.output) : getGeneratedImageHistoryMetadata(job.input),
         ]),
     );
 

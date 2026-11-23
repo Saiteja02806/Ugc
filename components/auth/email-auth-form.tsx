@@ -6,7 +6,7 @@ import {
   Lock,
   Mail,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
@@ -205,7 +205,7 @@ export function EmailAuthForm({
           })}
         >
           {isSubmitting ? (
-            <BlocksSpinner className="size-4" aria-hidden="true" />
+            <Spinner className="size-4" aria-hidden="true" />
           ) : (
             <ArrowRight className="size-4" aria-hidden="true" />
           )}

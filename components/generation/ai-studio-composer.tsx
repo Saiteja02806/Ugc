@@ -324,6 +324,8 @@ export function AiStudioComposer({
             ) : null}
           </Field>
 
+          {referenceControls}
+
           <div
             data-slot={compact ? "composer-actions" : undefined}
             className={cn(

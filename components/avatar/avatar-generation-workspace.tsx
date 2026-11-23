@@ -7,7 +7,7 @@ import {
   RefreshCw,
   UserRound,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useState } from "react";
 
 import { buttonClassName } from "@/components/ui/button";
@@ -330,7 +330,7 @@ export function AvatarGenerationWorkspace({
         >
           {isWorking ? (
             <>
-              <BlocksSpinner className="mr-2 size-4" />
+              <Spinner className="mr-2 size-4" />
               Generating
             </>
           ) : imageUrl ? (
@@ -359,7 +359,7 @@ export function AvatarGenerationWorkspace({
             ) : status === "success" ? (
               <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
             ) : isWorking ? (
-              <BlocksSpinner className="mt-0.5 size-4 shrink-0" />
+              <Spinner className="mt-0.5 size-4 shrink-0" />
             ) : null}
             <p>{message}</p>
           </div>

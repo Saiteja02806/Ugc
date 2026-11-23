@@ -28,10 +28,22 @@ test("builds authenticated YouTube Data API requests for recent uploads", () => 
   assert.equal(channelUrl.searchParams.get("part"), "contentDetails");
   assert.equal(playlistUrl.pathname, "/youtube/v3/playlistItems");
   assert.equal(playlistUrl.searchParams.get("playlistId"), "uploads-playlist");
-  assert.equal(playlistUrl.searchParams.get("maxResults"), "20");
+  assert.equal(playlistUrl.searchParams.get("maxResults"), "50");
+  assert.equal(playlistUrl.searchParams.get("pageToken"), null);
   assert.equal(videoUrl.pathname, "/youtube/v3/videos");
   assert.equal(videoUrl.searchParams.get("id"), "video-a,video-b");
   assert.equal(videoUrl.searchParams.get("part"), "snippet,statistics");
+});
+
+test("follows a playlist page token so older uploads are reachable", () => {
+  const url = buildYouTubeUploadsPlaylistUrl({
+    apiBaseUrl: "https://www.googleapis.com/youtube/v3",
+    pageToken: "next-page",
+    playlistId: "uploads-playlist",
+  });
+
+  assert.equal(url.searchParams.get("pageToken"), "next-page");
+  assert.equal(url.searchParams.get("maxResults"), "50");
 });
 
 test("preserves uploaded-video order and explicit zero analytics", () => {

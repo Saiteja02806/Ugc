@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { buildOriginalOpeningImagePrompt } from "./hook-keyframe-image-prompt.ts";
+import { buildOriginalOpeningImagePrompt, buildHookKeyframeStage2Prompt } from "./hook-keyframe-image-prompt.ts";
 import { withStartingFrameReferenceOptions } from "../../worker/src/lib/starting-frame-reference-options.ts";
 import { reviewedStartingFrameScene } from "../../worker/src/lib/starting-frame-reviewed-scene.ts";
 import { parseHookKeyframeGenerationReceipt, hookKeyframeGenerationInputKey } from "../../worker/src/lib/hook-keyframe-generation-contract.ts";
@@ -87,4 +87,23 @@ test("stage2Version 2 prompt locks spatial sides, hand separation, and open-mout
   });
   assert.doesNotMatch(unmatched, /raised hand is on screen-left/);
   assert.match(unmatched, /Image 2 is the only close-up identity face photo/);
+});
+
+test("new whole-photo requests describe the influencer photos truthfully and keep the scene lock", () => {
+  const prompt = buildHookKeyframeStage2Prompt({
+    stage2Version: 2,
+    supportingImageCount: 1,
+    identityPhotoMode: "full",
+    referenceId: "explore-paired-hook-17133540b2315e0a3a05bfbd",
+    sourceSha256: "fef0dfdcf3482917368e74bea434b0918144662f5924ccc6b05c4eff86beb9fd",
+  });
+  assert.match(prompt, /Image 2 is the influencer's photo, supplied whole and unmodified\. It decides the face\./);
+  assert.match(prompt, /never copy its room, background, clothing, hairstyle, body pose, camera angle or lighting/);
+  assert.match(prompt, /never leave Image 1's original performer's face in place/);
+  assert.match(prompt, /SKIN TONE & LIGHTING HARMONY — Recolor the exposed skin already visible in Image 1/);
+  assert.match(prompt, /Image 3 is another photo of the same person as Image 2/);
+  assert.match(prompt, /from the identity photos/);
+  assert.match(prompt, /raised hand is on screen-left/);
+  assert.doesNotMatch(prompt, /close-up/);
+  assert.doesNotMatch(prompt, /face crops/);
 });

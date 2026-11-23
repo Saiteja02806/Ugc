@@ -4,7 +4,7 @@ import {
   AlertCircle,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
@@ -122,7 +122,7 @@ export function AiStudioResults({
             aria-live="polite"
           >
             {status.tone === "progress" ? (
-              <BlocksSpinner
+              <Spinner
                 data-icon="inline-start"
                 
                 aria-hidden="true"
@@ -173,9 +173,11 @@ export function AiStudioResults({
           role="status"
           aria-live="polite"
         >
-          <EmptyMedia variant="icon" className="size-11 rounded-xl">
-            <BlocksSpinner
-              className="size-5"
+          <EmptyMedia variant="icon" className="relative size-11 overflow-hidden rounded-xl ring-1 ring-primary/25">
+            <span aria-hidden="true" className="generation-progress-sweep pointer-events-none absolute inset-0" />
+            <span aria-hidden="true" className="generation-progress-scanline pointer-events-none absolute inset-x-0" />
+            <Spinner
+              className="relative z-10 size-5"
               aria-hidden="true"
             />
           </EmptyMedia>

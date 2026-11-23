@@ -5,10 +5,14 @@ export const STARTING_FRAME_HARMONIZER_GRAIN = 0.012;
 
 export type HarmonizerOptions = {
   grainIntensity?: number;
+  /** Default true for historical callers; new whole-photo starting frames set false to avoid lifting face brightness toward lighter bodies or warm backgrounds. */
+  matchFaceLightness?: boolean;
 };
 
 const FACE_OUTER = { x0: 0.18, x1: 0.82, y0: 0.05, y1: 0.58 };
 const FACE_INNER = { x0: 0.3, x1: 0.7, y0: 0.12, y1: 0.46 };
+const BODY_SKIN_OUTER = { x0: 0.12, x1: 0.88, y0: 0.34, y1: 0.84 };
+const BODY_SKIN_INNER = { x0: 0.18, x1: 0.84, y0: 0.40, y1: 0.78 };
 const MAX_L_SHIFT = 12;
 const MIN_TEXTURE_SCALE = 0.8;
 const MAX_TEXTURE_SCALE = 1.4;
@@ -53,19 +57,28 @@ export async function harmonizeStartingFrameImage(
   const skin = new Uint8Array(pixelCount);
   let faceCount = 0;
   let referenceCount = 0;
+  let coreFaceA = 0;
+  let coreFaceB = 0;
+  let coreFaceChromaCount = 0;
   for (let y = 0; y < height; y += 1) {
     const ny = (y + 0.5) / height;
     for (let x = 0; x < width; x += 1) {
+      const nx = (x + 0.5) / width;
       const index = y * width + x;
       const labOffset = index * 3;
       if (!isSkin(lab[labOffset], lab[labOffset + 1], lab[labOffset + 2])) continue;
       skin[index] = 1;
-      const weight = faceRegionWeight((x + 0.5) / width, ny);
+      const weight = faceRegionWeight(nx, ny);
       faceWeight[index] = weight;
       const bin = Math.max(0, Math.min(100, Math.round(lab[labOffset])));
       if (weight >= 0.999) {
         faceHistogram[bin] += 1;
         faceCount += 1;
+        if (ny >= 0.24 && ny <= 0.50) {
+          coreFaceA += lab[labOffset + 1];
+          coreFaceB += lab[labOffset + 2];
+          coreFaceChromaCount += 1;
+        }
       } else if (weight === 0) {
         referenceHistogram[bin] += 1;
         referenceCount += 1;
@@ -75,7 +88,7 @@ export async function harmonizeStartingFrameImage(
 
   const minimum = Math.max(48, Math.round(pixelCount * 0.002));
   let shift = 0;
-  if (faceCount >= minimum && referenceCount >= minimum) {
+  if (options.matchFaceLightness !== false && faceCount >= minimum && referenceCount >= minimum) {
     const gap = medianFromHistogram(referenceHistogram, referenceCount) - medianFromHistogram(faceHistogram, faceCount);
     // Darkening toward a shadowed hand made the lit face dull and speckled.
     // Only lift a face that is darker than the other skin.
@@ -89,27 +102,44 @@ export async function harmonizeStartingFrameImage(
     ? referenceSkinTextureScale(lightness, skin, faceWeight, width, height)
     : null;
 
+  const harmonizeBodyChroma = options.matchFaceLightness === false && coreFaceChromaCount >= minimum;
+  const targetFaceA = harmonizeBodyChroma ? coreFaceA / coreFaceChromaCount : 0;
+  const targetFaceB = harmonizeBodyChroma ? coreFaceB / coreFaceChromaCount : 0;
+
   const intensity = options.grainIntensity ?? STARTING_FRAME_HARMONIZER_GRAIN;
   const grain = Math.max(0, intensity) * 100;
   const nextGaussian = grain > 0 ? createGaussian(42) : null;
   const output = Buffer.alloc(pixelCount * 4);
   for (let y = 0; y < height; y += 1) {
+    const ny = (y + 0.5) / height;
     for (let x = 0; x < width; x += 1) {
+      const nx = (x + 0.5) / width;
       const index = y * width + x;
       const labOffset = index * 3;
       const weight = faceWeight[index];
       let l = lab[labOffset];
+      let a = lab[labOffset + 1];
+      let b = lab[labOffset + 2];
       if (texture && weight > 0 && skin[index]) {
         l += texture.residual[index] * (texture.scale - 1) * weight;
       }
       if (weight > 0 && skin[index]) l += shift * weight;
+      if (harmonizeBodyChroma && isPeripheralSkin(l, a, b)) {
+        const bw = bodySkinRegionWeight(nx, ny) * (1 - weight);
+        if (bw > 0) {
+          const conf = Math.min(1, Math.min((a - 6) / 4, (42 - a) / 4, (b - 3) / 3, (35 - b) / 4));
+          const blend = bw * Math.max(0, conf) * 0.88;
+          a += (targetFaceA - a) * blend;
+          b += (targetFaceB - b) * blend;
+        }
+      }
       if (nextGaussian) l += nextGaussian() * grain;
       l = Math.max(0, Math.min(100, l));
-      const [r, g, b] = labToRgb(l, lab[labOffset + 1], lab[labOffset + 2]);
+      const [r, g, bl] = labToRgb(l, a, b);
       const offset = index * 4;
       output[offset] = r;
       output[offset + 1] = g;
-      output[offset + 2] = b;
+      output[offset + 2] = bl;
       output[offset + 3] = source[offset + 3];
     }
   }
@@ -200,6 +230,13 @@ function faceRegionWeight(nx: number, ny: number) {
   );
 }
 
+function bodySkinRegionWeight(nx: number, ny: number) {
+  return Math.min(
+    axisWeight(nx, BODY_SKIN_OUTER.x0, BODY_SKIN_INNER.x0, BODY_SKIN_INNER.x1, BODY_SKIN_OUTER.x1),
+    axisWeight(ny, BODY_SKIN_OUTER.y0, BODY_SKIN_INNER.y0, BODY_SKIN_INNER.y1, BODY_SKIN_OUTER.y1),
+  );
+}
+
 function axisWeight(value: number, outerStart: number, innerStart: number, innerEnd: number, outerEnd: number) {
   if (value <= outerStart || value >= outerEnd) return 0;
   if (value >= innerStart && value <= innerEnd) return 1;
@@ -209,6 +246,10 @@ function axisWeight(value: number, outerStart: number, innerStart: number, inner
 
 function isSkin(l: number, a: number, b: number) {
   return l >= 20 && l <= 90 && a >= 6 && a <= 30 && b >= 8 && b <= 35;
+}
+
+function isPeripheralSkin(l: number, a: number, b: number) {
+  return l >= 20 && l <= 90 && a >= 6 && a <= 42 && b >= 3 && b <= 35 && a + b >= 14;
 }
 
 function medianFromHistogram(histogram: Uint32Array, count: number) {

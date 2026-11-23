@@ -1,4 +1,5 @@
 import { REFERENCE_FORMAT_TEXT_STYLE, formatTextOverlays, parseExploreFormatEdit, type ExploreFormatEdit } from "../../worker/src/lib/explore-format-edit.ts";
+import { hookCaptionStyle, SNAPCHAT_CLASSIC_HOOK_TEXT_STYLE } from "../../worker/src/lib/hook-caption-styles.ts";
 import { validateRemixDraft, type ReferenceText, type RemixOutput } from "./reference-text.ts";
 import { hookRemixResult, repairHookRemixEdit } from "./hook-remix-source.ts";
 import { fitInitialHookText } from "../../worker/src/lib/hook-initial-text-layout.ts";
@@ -60,7 +61,10 @@ export function applyVideoTextRemix(edit: ExploreFormatEdit, output: RemixOutput
     const block = source.blocks[i];
     const startMs = Math.min(duration - 1, Math.round((block.startMs ?? 0) / sourceDuration * duration));
     const endMs = Math.min(duration, Math.max(startMs + 1, Math.round((block.endMs ?? sourceDuration) / sourceDuration * duration)));
-    const style = previous[i] ?? { ...(previous[0] ?? { width: .84, y: .18, fontSize: edit.format === "wall_text" ? 36 : 48, ...REFERENCE_FORMAT_TEXT_STYLE }), startMs, endMs };
+    // A fresh Hook overlay opens with the reference's own reviewed caption style.
+    const initialStyle = edit.format === "hook" && hookCaptionStyle(source.referenceId, source.sourceSha256) === "snapchat-classic"
+      ? SNAPCHAT_CLASSIC_HOOK_TEXT_STYLE : REFERENCE_FORMAT_TEXT_STYLE;
+    const style = previous[i] ?? { ...(previous[0] ?? { width: .84, y: .18, fontSize: edit.format === "wall_text" ? 36 : 48, ...initialStyle }), startMs, endMs };
     const next = { ...style, value };
     return !previous.length && edit.format === "hook" ? fitInitialHookText(next, dimensions.width, dimensions.height) : next;
   }) });

@@ -19,7 +19,7 @@ function fixture(pathname = "/explore", globals = {}) {
       useEffect: globals.useEffect ?? (() => {}), useCallback: callback => callback,
     },
     "lucide-react": { LoaderCircle: "spinner" },
-    "@/components/ui/blocks-spinner": { BlocksSpinner: "spinner" },
+    "@/components/ui/loading-indicator": { LoadingIndicator: "spinner" },
   };
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText, { ...globals, exports, require: name => { assert.ok(name in imports, name); return imports[name]; } });
   return { starts, setPath: value => { path = value; }, render(props = {}) { cursor = 0; return exports.WorkspaceLink({ href: "/explore/slideshows", ...props }); }, feedback() { cursor = 0; return exports.WorkspaceNavigationFeedback({}); } };
@@ -102,15 +102,19 @@ for (const handler of ["onPointerEnter", "onPointerDown", "onFocus"]) {
 }
 
 test("prevented intent, explicit opt-out, Preview URLs and ordinary anchor attributes are respected", () => {
-  const h = fixture("/explore/");
-  const props = { href: "/explore/slideshows?preview=1", prefetch: true, target: "_blank", rel: "noopener", className: "same-geometry", "aria-label": "Open slideshow", onPointerDown: event => { event.defaultPrevented = true; } };
-  let link = h.render(props); link.props.onPointerDown({ defaultPrevented: false });
-  assert.equal(h.render(props).props.prefetch, false);
-  h.render(props).props.onFocus({ defaultPrevented: false });
-  link = h.render(props);
-  for (const key of ["href", "target", "rel", "className", "aria-label"]) assert.equal(link.props[key], props[key]);
-  assert.equal(link.props.prefetch, true);
-  assert.equal(h.render({ ...props, prefetch: false }).props.prefetch, false);
+  for (const homePath of ["/explore/", "/"]) {
+    const h = fixture(homePath);
+    const props = { href: "/explore/slideshows?preview=1", prefetch: true, target: "_blank", rel: "noopener", className: "same-geometry", "aria-label": "Open slideshow", onPointerDown: event => { event.defaultPrevented = true; } };
+    let link = h.render(props);
+    assert.equal(link.props.prefetch, false, `Explore home ${homePath} waits for intent`);
+    link.props.onPointerDown({ defaultPrevented: false });
+    assert.equal(h.render(props).props.prefetch, false);
+    h.render(props).props.onFocus({ defaultPrevented: false });
+    link = h.render(props);
+    for (const key of ["href", "target", "rel", "className", "aria-label"]) assert.equal(link.props[key], props[key]);
+    assert.equal(link.props.prefetch, true);
+    assert.equal(h.render({ ...props, prefetch: false }).props.prefetch, false);
+  }
 });
 
 test("other screens retain their exact original policy before and after pointer or focus", () => {

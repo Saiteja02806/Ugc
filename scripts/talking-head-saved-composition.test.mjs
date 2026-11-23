@@ -10,7 +10,7 @@ function fixture(backgroundScheduling = false) {
   const react = { useRef(value) { return slots[cursor++] ??= { current: value }; },
     useState(value) { const index = cursor++; if (!(index in slots)) slots[index] = value; return [slots[index], next => { slots[index] = typeof next === "function" ? next(slots[index]) : next; }]; },
     useCallback(value) { cursor++; return value; }, useEffect(fn) { cursor++; effects.push(fn); } };
-  const imports = { "@tanstack/react-query": { useQuery: () => ({ data: props.catalogue ?? [] }) }, "./recreate-workspace": { fetchRecreateReferences: async () => [] }, react, "react/jsx-runtime": jsx, "@/components/explore/format-video-editor": { FormatVideoEditor: "editor" },
+  const imports = { "@tanstack/react-query": { useQuery: () => ({ data: props.catalogue ?? [] }) }, "@/lib/explore/reference-catalog-client": { fetchRecreateReferences: async () => [] }, "next/dynamic": { default: () => "editor" }, react, "react/jsx-runtime": jsx, "@/components/explore/format-video-editor": { FormatVideoEditor: "editor" },
     "@/lib/trending/hook-video-client-upload": { uploadHookVideoDemo() { throw new Error("Recovery must not upload"); } },
     "@/lib/explore/format-video-source": { formatVideoFromAsset: source => ({ ...source, mediaAssetId: source.id }) },
     "@/components/explore/workflow-section-layout.module.css": { default: {} } };

@@ -125,6 +125,7 @@ function loadHookLibrary(status) {
     if (specifier === "./slideshow-reference-views") return { getSlideshowReferenceViews: () => undefined };
     if (specifier === "./imported-catalog.json") return catalog;
     if (specifier === "./paired-reference-library") return { getPairedExploreVideos: () => [] };
+    if (specifier === "./hook-vocal-reaction-references") return { getHookVocalReactionVideos: () => [], isHookVocalReactionId: () => false };
     if (specifier === "@/worker/src/lib/explore-hook-reference-release") return { isHookReferenceReleaseActive: () => false, getHookReferenceGalleryItems: () => [], getHookReferenceReleaseItems: () => [] };
     if (specifier === "@/lib/explore/hook-video-types") return { getExploreVideoPosterStorageKey: (key) => key.replace(/\.mp4$/, ".webp") };
     if (specifier === "@/lib/storage/storage") return { buildPublicStorageUrl: (key) => `https://example.test/${key}` };

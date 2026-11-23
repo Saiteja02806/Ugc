@@ -1,27 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, History } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
-import { CHARACTER_STUDIO_IMAGE_MODEL, getCharacterPromptLimit, MAX_CHARACTER_REFERENCES } from "@/lib/characters/image-models";
 import {
-  DEFAULT_INFLUENCER_SELECTION,
-  randomizeInfluencerSelection,
-  type InfluencerSelectionState,
-  type InfluencerTrait,
-} from "@/lib/characters/influencer-registry";
-import { compileInfluencerPrompt } from "@/lib/characters/master-prompt-compiler";
-import {
-  orderedStudioReferences,
-  studioReferenceOrderLine,
-  studioReferenceSize,
-  validateStudioReferenceCapacity,
-} from "@/lib/characters/studio-references";
-import { prepareStudioReferenceAssets } from "@/lib/characters/studio-preparation-client";
+  buildCharacterSheetPrompt,
+  DEFAULT_CHARACTER_CREATOR_MODEL,
+  DEFAULT_CHARACTER_SKILL_IDS,
+  getCharacterCreatorValidationError,
+  getCharacterSheetAspectRatio,
+  getCharacterSheetImageCount,
+  type CharacterCreatorMode,
+  type CharacterSheetStyle,
+} from "@/lib/characters/character-sheet-prompt";
+import { getCharacterPromptLimit } from "@/lib/characters/image-models";
+import type { PublicCharacter } from "@/lib/characters/identity-service";
+import { composeCharacterPrompt, resolveCharacterPromptSkills } from "@/lib/characters/prompt-skills";
+import { studioReferenceSize } from "@/lib/characters/studio-references";
+import type { CharacterImageModel, CharacterJobStatusResponse } from "@/lib/characters/types";
+import { getReferenceImageFileError } from "@/lib/generation/reference-image";
 import { useCharacterBuilder } from "./use-character-builder";
-import { InfluencerCustomizerDock } from "./influencer-customizer-dock";
+import {
+  CharacterCreatorDock,
+  type CharacterAnchorReference,
+} from "./character-creator-dock";
 import { InfluencerCanvas } from "./influencer-canvas";
 import { CharacterHistory } from "./character-history";
 import styles from "./influencer-studio.module.css";
@@ -39,7 +43,9 @@ async function studioReferenceFile(blob: Blob, filename: string) {
       const context = canvas.getContext("2d");
       if (!context) return fallback();
       context.drawImage(bitmap, 0, 0, size.width, size.height);
-      const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
+      const jpeg = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.86),
+      );
       if (!jpeg) return fallback();
       const base = filename.replace(/\.[^.]+$/, "") || "reference";
       return new File([jpeg], `${base}.jpg`, { type: "image/jpeg" });
@@ -89,7 +95,6 @@ function CharacterSessionScreen(props: CharacterScreenProps) {
 
 function CharacterStudioScreen({
   userId,
-  authLoading,
   localPreview,
   builder,
   historyOpen,
@@ -102,48 +107,170 @@ function CharacterStudioScreen({
   referencePending: boolean;
   setReferencePending: (pending: boolean) => void;
 }) {
-  const [selection, setSelection] = useState<InfluencerSelectionState>(DEFAULT_INFLUENCER_SELECTION);
-  const [customCharacters, setCustomCharacters] = useState<InfluencerTrait[]>([]);
-  const faceFiles = useRef(new Map<string, File>());
-  const faceAssetIds = useRef(new Map<string, string>());
+  const [mode, setMode] = useState<CharacterCreatorMode>("character");
+  const [prompt, setPrompt] = useState("");
+  const [sheetNotes, setSheetNotes] = useState("");
+  const [sheetStyle, setSheetStyle] = useState<CharacterSheetStyle>("turnaround_sheet");
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([
+    ...DEFAULT_CHARACTER_SKILL_IDS,
+  ]);
+  const [anchorReference, setAnchorReference] = useState<CharacterAnchorReference | null>(null);
+  const uploadedAssetIds = useRef(new Map<string, string>());
+  const previewObjectUrls = useRef(new Set<string>());
+  const [model, setModel] = useState<CharacterImageModel>(DEFAULT_CHARACTER_CREATOR_MODEL);
   const [batchSize, setBatchSize] = useState<number>(1);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [uploadingReferences, setUploadingReferences] = useState(false);
   const [savedPreviewIds, setSavedPreviewIds] = useState<Set<string>>(() => new Set());
 
-  const handleSelectionChange = useCallback((patch: Partial<InfluencerSelectionState>) => {
-    builder.touchSession();
-    setSelection((prev) => ({ ...prev, ...patch }));
-  }, [builder]);
-
-  const handleUploadCharacter = useCallback((trait: InfluencerTrait, file: File) => {
-    builder.touchSession();
-    faceFiles.current.set(trait.id, file);
-    setCustomCharacters((prev) => [...prev, trait]);
-  }, [builder]);
-
-  const handleRemoveCustomCharacter = useCallback((traitId: string) => {
-    builder.touchSession();
-    faceFiles.current.delete(traitId);
-    faceAssetIds.current.delete(traitId);
-    setCustomCharacters((prev) => prev.filter((t) => t.id !== traitId));
-    setSelection((prev) => {
-      if (prev.characterTypeId === traitId) {
-        return { ...prev, characterTypeId: DEFAULT_INFLUENCER_SELECTION.characterTypeId };
+  useEffect(() => {
+    const urls = previewObjectUrls.current;
+    return () => {
+      for (const url of urls) {
+        if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(url);
+        }
       }
-      return prev;
-    });
+      urls.clear();
+    };
+  }, []);
+
+  const savedCharacters = useMemo(
+    () => builder.characters.data?.characters ?? [],
+    [builder.characters.data?.characters],
+  );
+  const savedCharacterIds = new Set<string>([
+    ...savedCharacters.map((c) => c.id),
+    ...savedPreviewIds,
+    ...(builder.historyImage?.saved ? [builder.historyImage.mediaAssetId] : []),
+  ]);
+
+  const handleModeChange = useCallback(
+    (nextMode: CharacterCreatorMode) => {
+      builder.touchSession();
+      builder.generate.reset();
+      setErrorMessage(null);
+      setMode(nextMode);
+    },
+    [builder],
+  );
+
+  const handlePromptChange = useCallback(
+    (value: string) => {
+      builder.touchSession();
+      builder.generate.reset();
+      setErrorMessage(null);
+      setPrompt(value);
+    },
+    [builder],
+  );
+
+  const handleSheetNotesChange = useCallback(
+    (value: string) => {
+      builder.touchSession();
+      builder.generate.reset();
+      setErrorMessage(null);
+      setSheetNotes(value);
+    },
+    [builder],
+  );
+
+  const handleToggleSkill = useCallback(
+    (skillId: string) => {
+      builder.touchSession();
+      setSelectedSkillIds((current) =>
+        current.includes(skillId)
+          ? current.filter((id) => id !== skillId)
+          : [...current, skillId],
+      );
+    },
+    [builder],
+  );
+
+  const handleUploadReferenceFile = useCallback(
+    (file: File) => {
+      builder.touchSession();
+      builder.generate.reset();
+      const fileError = getReferenceImageFileError(file);
+      if (fileError) {
+        setErrorMessage(fileError);
+        return;
+      }
+      setErrorMessage(null);
+      const id = `upload_${crypto.randomUUID()}`;
+      const previewUrl =
+        typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+          ? URL.createObjectURL(file)
+          : "";
+      if (previewUrl) previewObjectUrls.current.add(previewUrl);
+      setAnchorReference({
+        id,
+        label: file.name.replace(/\.[^.]+$/, "") || "Uploaded photo",
+        previewUrl,
+        source: "upload",
+        file,
+      });
+    },
+    [builder],
+  );
+
+  const handleSelectSavedCharacter = useCallback(
+    (character: PublicCharacter) => {
+      builder.touchSession();
+      builder.generate.reset();
+      setErrorMessage(null);
+      setAnchorReference((current) =>
+        current?.source === "saved_character" && current.id === character.id
+          ? null
+          : {
+              id: character.id,
+              label: character.name,
+              previewUrl: character.url,
+              source: "saved_character",
+            },
+      );
+    },
+    [builder],
+  );
+
+  const handleClearAnchorReference = useCallback(() => {
+    builder.touchSession();
+    builder.generate.reset();
+    setAnchorReference(null);
   }, [builder]);
 
-  const handleResetAll = useCallback(() => {
-    builder.touchSession();
-    setSelection(DEFAULT_INFLUENCER_SELECTION);
-  }, [builder]);
+  const handleCreateCharacterSheet = useCallback(
+    (job: CharacterJobStatusResponse["job"]) => {
+      if (!job.output?.url || !job.output.mediaAssetId) return;
+      builder.touchSession();
+      builder.generate.reset();
+      setErrorMessage(null);
+      const assetId = job.output.mediaAssetId;
+      const isSaved =
+        savedCharacters.some((c) => c.id === assetId) ||
+        savedPreviewIds.has(assetId) ||
+        (builder.historyImage?.mediaAssetId === assetId && builder.historyImage.saved);
+      setAnchorReference({
+        id: assetId,
+        label: "Selected character",
+        previewUrl: job.output.url,
+        source: isSaved ? "saved_character" : "generated_asset",
+      });
+      setMode("character_sheet");
+    },
+    [builder, savedCharacters, savedPreviewIds],
+  );
 
-  const handleRandomize = useCallback(() => {
-    builder.touchSession();
-    setSelection((current) => randomizeInfluencerSelection(current.framing));
-  }, [builder]);
+  const access = builder.access.data?.access;
+  const retryingPreviousRequest = Boolean(builder.session.pendingRequest);
+  const effectiveBatchSize =
+    access && access.affordableImageCount > 0
+      ? Math.max(1, Math.min(batchSize, access.affordableImageCount))
+      : Math.max(1, Math.min(3, batchSize));
+  const requestedImageCount: 1 | 2 | 3 =
+    mode === "character_sheet"
+      ? getCharacterSheetImageCount(sheetStyle, access?.affordableImageCount ?? 3)
+      : (effectiveBatchSize as 1 | 2 | 3);
 
   const handleGenerate = useCallback(async () => {
     setErrorMessage(null);
@@ -155,83 +282,129 @@ function CharacterStudioScreen({
       return;
     }
 
+    if (builder.session.pendingRequest) {
+      setUploadingReferences(true);
+      setReferencePending(true);
+      try {
+        await builder.generate.mutateAsync(builder.session.pendingRequest);
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error ? error.message : "Could not retry the previous generation.",
+        );
+      } finally {
+        setUploadingReferences(false);
+        setReferencePending(false);
+      }
+      return;
+    }
+
+    const validationError = getCharacterCreatorValidationError({
+      mode,
+      prompt,
+      hasAnchorFace: Boolean(anchorReference),
+      retryingPreviousRequest: false,
+    });
+    if (validationError) {
+      setErrorMessage(validationError);
+      return;
+    }
+
+    const finalPrompt =
+      mode === "character_sheet"
+        ? buildCharacterSheetPrompt({ style: sheetStyle, notes: sheetNotes })
+        : prompt.trim();
+    const skillIds = mode === "character" ? selectedSkillIds : [];
+    const composedPrompt = composeCharacterPrompt(
+      finalPrompt,
+      resolveCharacterPromptSkills(skillIds),
+    );
+    const promptLimit = getCharacterPromptLimit(model);
+    if (composedPrompt.length > promptLimit) {
+      setErrorMessage(
+        `Your description exceeds this model's ${promptLimit.toLocaleString("en-US")}-character limit. Shorten it and try again.`,
+      );
+      return;
+    }
+
     setUploadingReferences(true);
     setReferencePending(true);
     let submitted = false;
     try {
-      if (builder.session.pendingRequest) {
-        submitted = true;
-        await builder.generate.mutateAsync(builder.session.pendingRequest);
-        return;
-      }
+      let referenceCharacterId: string | undefined;
+      let referenceImageAssetId: string | undefined;
 
-      const compiled = compileInfluencerPrompt(selection, customCharacters);
-      const uploadedFaceId = customCharacters.some((character) => character.id === selection.characterTypeId)
-        ? selection.characterTypeId
-        : null;
-      let uploadedFaceAssetId: string | undefined;
-      if (uploadedFaceId) {
-        uploadedFaceAssetId = faceAssetIds.current.get(uploadedFaceId);
-        if (!uploadedFaceAssetId) {
-          const file = faceFiles.current.get(uploadedFaceId);
-          if (!file) throw new Error("Upload the face photo again before generating.");
-          const preparedFace = await studioReferenceFile(file, file.name);
-          const uploaded = await uploadAIStudioReferenceMedia(preparedFace, "image", undefined, userId, { purpose: "image-library" });
-          uploadedFaceAssetId = uploaded.asset.id;
-          faceAssetIds.current.set(uploadedFaceId, uploadedFaceAssetId);
+      if (anchorReference) {
+        if (anchorReference.source === "upload") {
+          let uploadedAssetId = uploadedAssetIds.current.get(anchorReference.id);
+          if (!uploadedAssetId) {
+            if (!anchorReference.file) {
+              throw new Error("Upload the reference photo again before generating.");
+            }
+            const prepared = await studioReferenceFile(
+              anchorReference.file,
+              anchorReference.file.name,
+            );
+            const uploaded = await uploadAIStudioReferenceMedia(
+              prepared,
+              "image",
+              undefined,
+              userId,
+              { purpose: "image-library" },
+            );
+            uploadedAssetId = uploaded.asset.id;
+            uploadedAssetIds.current.set(anchorReference.id, uploadedAssetId);
+          }
+          referenceImageAssetId = uploadedAssetId;
+        } else if (
+          anchorReference.source === "saved_character" ||
+          savedCharacters.some((c) => c.id === anchorReference.id)
+        ) {
+          referenceCharacterId = anchorReference.id;
+        } else {
+          referenceImageAssetId = anchorReference.id;
         }
       }
-      const capacity = validateStudioReferenceCapacity(
-        selection,
-        customCharacters,
-        Boolean(uploadedFaceAssetId),
-        MAX_CHARACTER_REFERENCES
-      );
-      if (!capacity.valid) {
-        setErrorMessage(
-          `You have selected ${capacity.total} reference looks (${capacity.limit} maximum). Please remove ${
-            capacity.excess === 1 ? "1 accessory or trait" : `${capacity.excess} accessories or traits`
-          } before generating.`
-        );
-        return;
-      }
-      const references = capacity.references;
-      const studioAssetIdList = references.length
-        ? await prepareStudioReferenceAssets(userId, references.map(reference => reference.id)) : [];
-      const assetIds = [...(uploadedFaceAssetId ? [uploadedFaceAssetId] : []), ...studioAssetIdList];
-      const labels = [
-        ...(uploadedFaceAssetId ? ["uploaded face"] : []),
-        ...references.map((reference) => reference.role),
-      ];
-      const negativeConstraints = compiled.negativePrompt
-        ? `\nNegative constraints: Avoid ${compiled.negativePrompt}.`
-        : "";
-      const prompt = `${compiled.prompt}${studioReferenceOrderLine(labels, selection.framing)}${negativeConstraints}`;
-      if (prompt.length > getCharacterPromptLimit(CHARACTER_STUDIO_IMAGE_MODEL)) {
-        setErrorMessage("This combination is too long for Gemini 3 Pro. Remove an accessory and try again.");
-        return;
-      }
+
       submitted = true;
+      const requestedAspectRatio =
+        mode === "character_sheet" ? getCharacterSheetAspectRatio(sheetStyle) : undefined;
       await builder.generate.mutateAsync({
         mode: "custom",
-        model: CHARACTER_STUDIO_IMAGE_MODEL,
-        imageCount: batchSize as 1 | 2 | 3,
-        prompt,
-        negativePrompt: compiled.negativePrompt,
-        selection,
+        model,
+        ...(requestedAspectRatio && requestedAspectRatio !== "9:16"
+          ? { aspectRatio: requestedAspectRatio }
+          : {}),
+        imageCount: requestedImageCount,
+        prompt: finalPrompt,
+        ...(skillIds.length ? { skillIds } : {}),
+        ...(referenceCharacterId ? { referenceCharacterId } : {}),
+        ...(referenceImageAssetId ? { referenceImageAssetId } : {}),
         idempotencyKey: crypto.randomUUID(),
-        ...(assetIds.length > 1 ? { referenceImageAssetIds: assetIds } : {}),
-        ...(assetIds.length === 1 ? { referenceImageAssetId: assetIds[0] } : {}),
       });
     } catch (error) {
       if (!submitted) {
-        setErrorMessage(error instanceof Error ? error.message : "The selected looks could not be attached.");
+        setErrorMessage(
+          error instanceof Error ? error.message : "Could not attach the reference photo.",
+        );
       }
     } finally {
       setUploadingReferences(false);
       setReferencePending(false);
     }
-  }, [userId, builder, selection, customCharacters, batchSize, setReferencePending]);
+  }, [
+    userId,
+    builder,
+    mode,
+    prompt,
+    sheetNotes,
+    sheetStyle,
+    selectedSkillIds,
+    anchorReference,
+    savedCharacters,
+    model,
+    requestedImageCount,
+    setReferencePending,
+  ]);
 
   const handleSaveCharacter = useCallback(
     (jobId: string) => {
@@ -245,23 +418,32 @@ function CharacterStudioScreen({
       }
       builder.select.mutate(jobId);
     },
-    [userId, localPreview, builder]
+    [userId, localPreview, builder],
   );
 
-  const isBusy = builder.generate.isPending || builder.inProgress || builder.restoring || uploadingReferences;
+  const isBusy =
+    builder.generate.isPending || builder.inProgress || builder.restoring || uploadingReferences;
 
   const historyImages = builder.history.data?.pages.flatMap((page) => page.images) ?? [];
 
-  const savedCharacterIds = new Set<string>([
-    ...(builder.characters.data?.characters.map((c) => c.id) ?? []),
-    ...savedPreviewIds,
-  ]);
-
-  const access = builder.access.data?.access;
-  const retryingPreviousRequest = Boolean(builder.session.pendingRequest);
-  const generateBlocked = Boolean(!retryingPreviousRequest && userId && access && batchSize > access.affordableImageCount);
+  const generateBlocked = Boolean(
+    !retryingPreviousRequest &&
+      userId &&
+      access &&
+      requestedImageCount > access.affordableImageCount,
+  );
+  const inputIncomplete = Boolean(
+    getCharacterCreatorValidationError({
+      mode,
+      prompt,
+      hasAnchorFace: Boolean(anchorReference),
+      retryingPreviousRequest,
+    }),
+  );
   const visitJobIds = new Set(builder.visibleJobs.map((job) => job.jobId));
-  const sessionJobs = (builder.visibleStatuses ?? []).filter((job) => builder.historyImage || visitJobIds.has(job.id));
+  const sessionJobs = (builder.visibleStatuses ?? []).filter(
+    (job) => builder.historyImage || visitJobIds.has(job.id),
+  );
   const activeCanvasJobs = sessionJobs;
 
   return (
@@ -305,41 +487,53 @@ function CharacterStudioScreen({
       </header>
 
       <div className={styles.studioLayout}>
-        {/* Left Customizer Dock */}
-        <InfluencerCustomizerDock
-          selection={selection}
-          onSelectionChange={handleSelectionChange}
-          onResetAll={handleResetAll}
-          onRandomize={handleRandomize}
-          batchSize={batchSize}
+        <CharacterCreatorDock
+          mode={mode}
+          onModeChange={handleModeChange}
+          prompt={prompt}
+          onPromptChange={handlePromptChange}
+          sheetNotes={sheetNotes}
+          onSheetNotesChange={handleSheetNotesChange}
+          sheetStyle={sheetStyle}
+          onSheetStyleChange={(nextStyle) => {
+            builder.touchSession();
+            setSheetStyle(nextStyle);
+          }}
+          selectedSkillIds={selectedSkillIds}
+          onToggleSkill={handleToggleSkill}
+          anchorReference={anchorReference}
+          onUploadReferenceFile={handleUploadReferenceFile}
+          onSelectSavedCharacter={handleSelectSavedCharacter}
+          onClearAnchorReference={handleClearAnchorReference}
+          savedCharacters={savedCharacters}
+          model={model}
+          onModelChange={(nextModel) => {
+            builder.touchSession();
+            setModel(nextModel);
+          }}
+          batchSize={effectiveBatchSize}
           onBatchSizeChange={setBatchSize}
+          maxBatchSize={access?.affordableImageCount ?? 3}
           isGenerating={isBusy}
           onGenerate={() => void handleGenerate()}
-          maxBatchSize={access?.affordableImageCount ?? 3}
           availabilityMessage={generateBlocked ? access?.message : null}
-          generateDisabled={generateBlocked}
+          generateDisabled={generateBlocked || inputIncomplete}
           generateLabel={retryingPreviousRequest ? "Retry previous request" : undefined}
           disabled={isBusy}
-          customCharacters={customCharacters}
-          onUploadCharacter={handleUploadCharacter}
-          onRemoveCustomCharacter={handleRemoveCustomCharacter}
         />
 
-        {/* Center Workspace Canvas */}
         <InfluencerCanvas
           userId={userId}
-          selection={selection}
           activeJobs={activeCanvasJobs}
           isGenerating={isBusy}
           onSaveCharacter={handleSaveCharacter}
+          onCreateCharacterSheet={handleCreateCharacterSheet}
           savingJobId={builder.select.isPending ? String(builder.select.variables) : null}
           onReturnToSession={builder.historyImage ? builder.returnToSession : undefined}
           savedCharacterIds={savedCharacterIds}
-          customCharacters={customCharacters}
         />
       </div>
 
-      {/* History Slide-Out Drawer */}
       <CharacterHistory
         open={historyOpen}
         onOpenChange={setHistoryOpen}

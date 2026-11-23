@@ -23,7 +23,16 @@ export async function GET(request: Request) {
     }, status);
   }
 
-  return json({ items: getRecreateReferences(), archivedHookItems: getArchivedHookReferences(), ok: true });
+  const formatParam = new URL(request.url).searchParams.get("format");
+  const format =
+    formatParam === "hook" || formatParam === "wall_text" || formatParam === "slideshow"
+      ? formatParam
+      : null;
+  const allItems = getRecreateReferences();
+  const items = format ? allItems.filter((item) => item.format === format) : allItems;
+  const archivedHookItems = !format || format === "hook" ? getArchivedHookReferences() : [];
+
+  return json({ items, archivedHookItems, ok: true });
 }
 
 function json(body: unknown, status = 200) {

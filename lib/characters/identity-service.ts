@@ -185,13 +185,29 @@ export function serializeCharacterHistoryImage(
   try {
     const candidate = getTrustedCandidate(job, asset, userId);
     const marker = getMarker(asset);
+    const jobInput = job!.input as Record<string, unknown>;
+    const jobOutput = (job!.output && typeof job!.output === "object" && !Array.isArray(job!.output)
+      ? job!.output
+      : null) as Record<string, unknown> | null;
+    const width = typeof asset.width === "number" && asset.width > 0 ? asset.width
+      : typeof jobOutput?.width === "number" && jobOutput.width > 0 ? jobOutput.width : null;
+    const height = typeof asset.height === "number" && asset.height > 0 ? asset.height
+      : typeof jobOutput?.height === "number" && jobOutput.height > 0 ? jobOutput.height : null;
+    const ratio = typeof jobOutput?.ratio === "string" && jobOutput.ratio.trim()
+      ? jobOutput.ratio.trim()
+      : typeof jobInput.aspectRatio === "string" && jobInput.aspectRatio.trim()
+        ? jobInput.aspectRatio.trim()
+        : width && height && width > height ? "16:9" : "9:16";
     return {
       jobId: candidate.jobId,
-      generationId: String((job!.input as Record<string, unknown>).generationId),
+      generationId: String(jobInput.generationId),
       mediaAssetId: asset.id, url: candidate.url, model: candidate.model,
       prompt: candidate.userPrompt, createdAt: asset.created_at,
       ...(candidate.userPrompt ? characterPromptPresentation(job!.input) : {}),
       saved: asset.collection === "influencer" && marker?.jobId === candidate.jobId,
+      width,
+      height,
+      ratio,
     };
   } catch (error) {
     if (error instanceof CharacterIdentityError) return null;

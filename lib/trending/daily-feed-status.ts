@@ -12,10 +12,14 @@ export function getPublicDailyFeedState(params: {
 }
 
 export function shouldPollTrendingFeed(params: {
+  generationPaused?: boolean;
   pendingSlotCount: number;
   upgradeRequired?: boolean;
 }) {
   // Access will not change by polling generation. Paid activation triggers
   // its own prebuild; the next authenticated visit reloads the entitlement.
-  return !params.upgradeRequired && params.pendingSlotCount > 0;
+  // A held automatic-generation account cannot progress by polling either.
+  return !params.upgradeRequired &&
+    !params.generationPaused &&
+    params.pendingSlotCount > 0;
 }

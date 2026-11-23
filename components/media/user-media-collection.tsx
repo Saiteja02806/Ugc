@@ -20,7 +20,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -59,6 +59,7 @@ import {
 import { getCreativeAssetEditorHref } from "@/lib/edit/routes";
 import type { EditableVideo } from "@/lib/edit/video-library";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
+import { imagePickerThumbnailUrl } from "@/lib/media/image-picker";
 import type {
   MediaAsset,
   MediaCollection,
@@ -110,6 +111,39 @@ export type UploadTask = {
   status: "preparing" | "uploading" | "completing" | "done" | "error";
 };
 
+const MEDIA_PAGE_SIZE = 24;
+
+type UserMediaCollectionCacheEntry = {
+  assets: MediaAsset[];
+  groups: CreativeAssetGroup[];
+  editProjects: EditableVideo[];
+  hasAssets: boolean;
+  hasGroups: boolean;
+  cachedAt: number;
+};
+
+const userMediaCollectionCache = new Map<string, UserMediaCollectionCacheEntry>();
+
+function updateCollectionCache(
+  key: string | null,
+  patch: Partial<UserMediaCollectionCacheEntry>,
+) {
+  if (!key) return;
+  const existing = userMediaCollectionCache.get(key) ?? {
+    assets: [],
+    groups: [],
+    editProjects: [],
+    hasAssets: false,
+    hasGroups: false,
+    cachedAt: Date.now(),
+  };
+  userMediaCollectionCache.set(key, {
+    ...existing,
+    ...patch,
+    cachedAt: Date.now(),
+  });
+}
+
 export function UserMediaCollection({
   collection,
   description,
@@ -134,19 +168,37 @@ export function UserMediaCollection({
   const inputRef = useRef<HTMLInputElement>(null);
   const dragCounterRef = useRef(0);
   const lastLoadedGroupIdRef = useRef<string | null>(null);
-  const [allAssets, setAllAssets] = useState<MediaAsset[]>([]);
+  const collectionsToLoad = useMemo(
+    () =>
+      displayCollections?.length
+        ? Array.from(new Set(displayCollections))
+        : [collection],
+    [collection, displayCollections],
+  );
+  const cacheKey = useMemo(() => {
+    if (!user?.uid) return null;
+    const collectionsPart = collectionsToLoad.join(",");
+    const sourcesPart = sourceTypes?.length ? [...sourceTypes].sort().join(",") : "";
+    return `${user.uid}:${collectionsPart}:${sourcesPart}`;
+  }, [collectionsToLoad, sourceTypes, user?.uid]);
+  const initialCache = cacheKey ? userMediaCollectionCache.get(cacheKey) ?? null : null;
+  const [allAssets, setAllAssets] = useState<MediaAsset[]>(() => initialCache?.assets ?? []);
   const [groupAssets, setGroupAssets] = useState<MediaAsset[]>([]);
-  const [editProjects, setEditProjects] = useState<EditableVideo[]>([]);
-  const [groups, setGroups] = useState<CreativeAssetGroup[]>([]);
+  const [editProjects, setEditProjects] = useState<EditableVideo[]>(() => initialCache?.editProjects ?? []);
+  const [groups, setGroups] = useState<CreativeAssetGroup[]>(() => initialCache?.groups ?? []);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [aspectRatioMode, setAspectRatioMode] = useState<AspectRatioMode>(
     "adaptive",
   );
   const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [isLoadingLibrary, setIsLoadingLibrary] = useState(true);
-  const [isLoadingGroups, setIsLoadingGroups] = useState(true);
+  const [isLoadingLibrary, setIsLoadingLibrary] = useState(() => !initialCache?.hasAssets);
+  const [isLoadingGroups, setIsLoadingGroups] = useState(() => !initialCache?.hasGroups);
   const [isLoadingGroupAssets, setIsLoadingGroupAssets] = useState(false);
+  const [visiblePage, setVisiblePage] = useState<{ scope: string; count: number }>({
+    scope: "",
+    count: MEDIA_PAGE_SIZE,
+  });
   const [isUploading, setIsUploading] = useState(false);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
   const [pendingDeleteAsset, setPendingDeleteAsset] = useState<MediaAsset | null>(null);
@@ -172,18 +224,38 @@ export function UserMediaCollection({
   const [isAddingAssets, setIsAddingAssets] = useState(false);
   const isDarkVariant = variant === "dark";
   const groupMediaType = collection === "image" ? "image" : "video";
-  const collectionsToLoad = useMemo(
-    () =>
-      displayCollections?.length
-        ? Array.from(new Set(displayCollections))
-        : [collection],
-    [collection, displayCollections],
-  );
   const selectedGroup = useMemo(
     () => groups.find((group) => group.id === selectedGroupId) ?? null,
     [groups, selectedGroupId],
   );
   const assets = selectedGroup ? groupAssets : allAssets;
+  const paginationScope = `${cacheKey ?? "signed-out"}:${selectedGroupId ?? "all"}`;
+  const visibleCount = visiblePage.scope === paginationScope ? visiblePage.count : MEDIA_PAGE_SIZE;
+  const visibleAssets = useMemo(
+    () => assets.slice(0, visibleCount),
+    [assets, visibleCount],
+  );
+  const observeMediaEnd = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || visibleAssets.length >= assets.length) return;
+      if (typeof IntersectionObserver === "undefined") return;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          setVisiblePage((current) => ({
+            scope: paginationScope,
+            count:
+              (current.scope === paginationScope ? current.count : MEDIA_PAGE_SIZE) +
+              MEDIA_PAGE_SIZE,
+          }));
+        },
+        { rootMargin: "600px 0px" },
+      );
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [assets.length, paginationScope, visibleAssets.length],
+  );
   const isLoading = selectedGroup
     ? isLoadingGroupAssets
     : isLoadingLibrary;
@@ -214,12 +286,14 @@ export function UserMediaCollection({
   );
   const visibleErrorMessage = errorMessage ?? editProjectErrorMessage;
 
-  const loadAllAssets = useCallback(async () => {
+  const loadAllAssets = useCallback(async (options?: { silent?: boolean }) => {
     if (authLoading) {
       return;
     }
 
-    setIsLoadingLibrary(true);
+    if (!options?.silent) {
+      setIsLoadingLibrary(true);
+    }
     setErrorMessage(null);
 
     try {
@@ -258,20 +332,23 @@ export function UserMediaCollection({
           Date.parse(second.updatedAt) - Date.parse(first.updatedAt),
       );
 
-      setAllAssets(uniqueAssets);
+      setAllAssets((current) => replaceEqualDeep(current, uniqueAssets));
+      updateCollectionCache(cacheKey, { assets: uniqueAssets, hasAssets: true });
     } catch (error) {
       setErrorMessage(getErrorMessage(error, "Could not load your media."));
     } finally {
       setIsLoadingLibrary(false);
     }
-  }, [authLoading, collectionsToLoad, sourceTypes, user]);
+  }, [authLoading, cacheKey, collectionsToLoad, sourceTypes, user]);
 
-  const loadGroups = useCallback(async () => {
+  const loadGroups = useCallback(async (options?: { silent?: boolean }) => {
     if (authLoading) {
       return;
     }
 
-    setIsLoadingGroups(true);
+    if (!options?.silent) {
+      setIsLoadingGroups(true);
+    }
 
     try {
       if (!user) {
@@ -293,7 +370,8 @@ export function UserMediaCollection({
         throw new Error(getApiError(data, "Could not load your groups."));
       }
 
-      setGroups(data.groups);
+      setGroups((current) => replaceEqualDeep(current, data.groups));
+      updateCollectionCache(cacheKey, { groups: data.groups, hasGroups: true });
       setSelectedGroupId((current) =>
         current && data.groups.some((group) => group.id === current)
           ? current
@@ -304,7 +382,7 @@ export function UserMediaCollection({
     } finally {
       setIsLoadingGroups(false);
     }
-  }, [authLoading, groupMediaType, user]);
+  }, [authLoading, cacheKey, groupMediaType, user]);
 
   const loadEditProjects = useCallback(
     (options?: { silent?: boolean; background?: boolean }) => {
@@ -343,6 +421,7 @@ export function UserMediaCollection({
           }, signal);
           if (signal.aborted) return;
           setEditProjects(current => replaceEqualDeep(current, data.videos));
+          updateCollectionCache(cacheKey, { editProjects: data.videos });
           setEditProjectErrorMessage(null);
         } catch (error) {
           if (signal.aborted) return;
@@ -353,7 +432,7 @@ export function UserMediaCollection({
         }
       }, { background: options?.background }).catch(() => {});
     },
-    [authLoading, groupMediaType, user, editRefreshQueue],
+    [authLoading, cacheKey, groupMediaType, user, editRefreshQueue],
   );
 
   const loadGroupAssets = useCallback(
@@ -399,13 +478,29 @@ export function UserMediaCollection({
   );
 
   useEffect(() => {
-    const timer = window.setTimeout(
-      () =>
-        void Promise.all([loadAllAssets(), loadGroups(), loadEditProjects()]),
-      0,
-    );
+    const cached = cacheKey ? userMediaCollectionCache.get(cacheKey) ?? null : null;
+    const timer = window.setTimeout(() => {
+      if (cached) {
+        setAllAssets((current) => replaceEqualDeep(current, cached.assets));
+        setGroups((current) => replaceEqualDeep(current, cached.groups));
+        setEditProjects((current) => replaceEqualDeep(current, cached.editProjects));
+        if (cached.hasAssets) setIsLoadingLibrary(false);
+        if (cached.hasGroups) setIsLoadingGroups(false);
+      } else if (!user) {
+        setAllAssets([]);
+        setGroups([]);
+        setEditProjects([]);
+        setGroupAssets([]);
+        setSelectedGroupId(null);
+      }
+      void Promise.all([
+        loadAllAssets({ silent: Boolean(cached?.hasAssets) }),
+        loadGroups({ silent: Boolean(cached?.hasGroups) }),
+        loadEditProjects({ silent: Boolean(cached?.hasAssets) }),
+      ]);
+    }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadAllAssets, loadEditProjects, loadGroups]);
+  }, [cacheKey, loadAllAssets, loadEditProjects, loadGroups, user]);
 
   useEffect(() => {
     if (!selectedGroupId) {
@@ -993,7 +1088,7 @@ export function UserMediaCollection({
           ))}
           {isLoadingGroups ? (
             <span className="inline-flex items-center gap-1.5 px-2 text-xs text-muted">
-              <BlocksSpinner className="size-3.5" aria-hidden="true" />
+              <Spinner className="size-3.5" aria-hidden="true" />
               Loading groups…
             </span>
           ) : null}
@@ -1111,7 +1206,7 @@ export function UserMediaCollection({
             title={`Refresh ${title}`}
             className="inline-flex size-9 items-center justify-center rounded-[10px] border border-border/80 bg-card text-muted shadow-xs transition-all hover:border-border hover:bg-card-muted hover:text-foreground active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isLoading ? <BlocksSpinner className="size-3.5" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
+            {isLoading ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
           </button>
           {selectedGroup ? (
             <>
@@ -1159,7 +1254,7 @@ export function UserMediaCollection({
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[inset_0_1px_0_0_rgba(255,255,255,0.22),0_1px_3px_rgba(0,0,0,0.12)] transition-all hover:bg-primary-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isUploading ? (
-              <BlocksSpinner
+              <Spinner
                 className="size-3.5"
                 aria-hidden="true"
               />
@@ -1177,7 +1272,7 @@ export function UserMediaCollection({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               {isUploading ? (
-                <BlocksSpinner className="size-4 text-foreground" aria-hidden="true" />
+                <Spinner className="size-4 text-foreground" aria-hidden="true" />
               ) : (
                 <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
               )}
@@ -1280,23 +1375,28 @@ export function UserMediaCollection({
             ))}
           </div>
         ) : assets.length > 0 ? (
-          <div className={gridColsClass}>
-            {assets.map((asset) => (
-              <MediaAssetCard
-                key={asset.id}
-                aspectRatioMode={aspectRatioMode}
-                asset={asset}
-                deleting={deletingAssetId === asset.id}
-                editProject={editProjectsByAssetId.get(asset.id) ?? null}
-                grouped={Boolean(selectedGroup)}
-                variant={variant}
-                onRemove={() => {
-                  setDeleteErrorMessage(null);
-                  setPendingDeleteAsset(asset);
-                }}
-              />
-            ))}
-          </div>
+          <>
+            <div className={gridColsClass}>
+              {visibleAssets.map((asset) => (
+                <MediaAssetCard
+                  key={asset.id}
+                  aspectRatioMode={aspectRatioMode}
+                  asset={asset}
+                  deleting={deletingAssetId === asset.id}
+                  editProject={editProjectsByAssetId.get(asset.id) ?? null}
+                  grouped={Boolean(selectedGroup)}
+                  variant={variant}
+                  onRemove={() => {
+                    setDeleteErrorMessage(null);
+                    setPendingDeleteAsset(asset);
+                  }}
+                />
+              ))}
+            </div>
+            {visibleAssets.length < assets.length ? (
+              <div ref={observeMediaEnd} aria-hidden="true" className="h-px w-full" />
+            ) : null}
+          </>
         ) : (
           <div
             onClick={() => !selectedGroup && inputRef.current?.click()}
@@ -1424,7 +1524,7 @@ export function UserMediaCollection({
               disabled={Boolean(deletingAssetId)}
             >
               {deletingAssetId ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                   aria-hidden="true"
@@ -1503,7 +1603,7 @@ export function UserMediaCollection({
               </Button>
               <Button type="submit" disabled={isSavingGroup}>
                 {isSavingGroup ? (
-                  <BlocksSpinner
+                  <Spinner
                     data-icon="inline-start"
                     
                     aria-hidden="true"
@@ -1567,7 +1667,7 @@ export function UserMediaCollection({
                       <span className="relative size-12 shrink-0 overflow-hidden rounded-lg border border-border bg-card">
                         {asset.collection === "image" ? (
                           <Image
-                            src={asset.thumbnailUrl || asset.url}
+                            src={imagePickerThumbnailUrl(asset.thumbnailUrl || asset.url, 256) ?? (asset.thumbnailUrl || asset.url)}
                             alt=""
                             fill
                             unoptimized
@@ -1623,7 +1723,7 @@ export function UserMediaCollection({
               disabled={selectedAssetIds.size === 0 || isAddingAssets}
             >
               {isAddingAssets ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                   aria-hidden="true"
@@ -1675,7 +1775,7 @@ export function UserMediaCollection({
               disabled={isDeletingGroup}
             >
               {isDeletingGroup ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                   aria-hidden="true"
@@ -1753,7 +1853,7 @@ function MediaAssetCard({
       >
         {isImage ? (
           <Image
-            src={asset.thumbnailUrl || asset.url}
+            src={imagePickerThumbnailUrl(asset.thumbnailUrl || asset.url, 640) ?? (asset.thumbnailUrl || asset.url)}
             alt={asset.title}
             fill
             unoptimized
@@ -1818,7 +1918,7 @@ function MediaAssetCard({
               className="shrink-0"
             >
               {displayState.isRendering ? (
-                <BlocksSpinner  aria-hidden="true" />
+                <Spinner  aria-hidden="true" />
               ) : (
                 <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
               )}
@@ -1865,7 +1965,7 @@ function MediaAssetCard({
             }
           >
             {deleting ? (
-              <BlocksSpinner
+              <Spinner
                 className="size-3.5"
                 aria-hidden="true"
               />

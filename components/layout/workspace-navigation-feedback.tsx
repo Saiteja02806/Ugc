@@ -1,6 +1,6 @@
 "use client";
 
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -9,7 +9,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 const NavigationContext = createContext<((href: string) => "document" | "pending" | void) | null>(null);
 export const NAVIGATION_RECOVERY_DELAY_MS = 15_000;
 
-const isExploreHome = (pathname: string) => {
+const isExploreHome = (pathname: string | null | undefined) => {
+  if (!pathname) return false;
   const normalized = pathname === "/" ? "/" : pathname.replace(/\/$/, "");
   // The proxy mounts Explore at the public root while the address stays "/".
   return normalized === "/" || normalized === "/explore";
@@ -17,6 +18,7 @@ const isExploreHome = (pathname: string) => {
 
 /** Recover an Explore landing-page link if client navigation never commits. */
 export function WorkspaceNavigationFeedback({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [pending, setPending] = useState<{ href: string; from: string; started: number; recoverWithDocument: boolean } | null>(null);
   const [slow, setSlow] = useState(false);
   const active = useRef<typeof pending>(null);
@@ -81,14 +83,18 @@ export function WorkspaceNavigationFeedback({ children }: { children: ReactNode 
         }
       }
     };
+    if (window.location.pathname + window.location.search !== pending.from) {
+      clear();
+      return;
+    }
     const timer = window.setInterval(check, 250);
     return () => window.clearInterval(timer);
-  }, [pending, clear]);
+  }, [pending, pathname, clear]);
 
   return <NavigationContext.Provider value={start}>
     {children}
     {pending ? <div role="status" aria-live="polite" className="instagram-theme fixed bottom-4 right-4 z-[var(--z-tooltip)] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-card p-4 text-sm text-foreground shadow-floating">
-      <p className="flex items-center gap-2"><BlocksSpinner aria-hidden="true" className="size-4 shrink-0" />{slow ? "This page is taking longer to open." : "Opening page…"}</p>
+      <p className="flex items-center gap-2"><LoadingIndicator aria-hidden="true" className="size-4 shrink-0" />{slow ? "This page is taking longer to open." : "Opening page…"}</p>
       {slow ? <><p className="mt-2 text-muted">You can open it separately and keep your current work here.</p>
         <a href={pending.href} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block font-semibold text-primary underline">Open page in a new tab</a></> : null}
     </div> : null}
@@ -99,9 +105,9 @@ export function WorkspaceLink({ onNavigate, href, prefetch, onPointerEnter, onPo
   const start = useContext(NavigationContext);
   const pathname = usePathname();
   const [intentHref, setIntentHref] = useState<typeof href | null>(null);
-  // Explore exposes many destinations at once. Warm only the link the user
-  // approaches; keep every other screen's existing Next prefetch policy.
-  const waitForIntent = (pathname === "/explore" || pathname === "/explore/") && intentHref !== href;
+  // Explore exposes many destinations at once (including "/" rewritten by proxy).
+  // Warm only the link the user approaches; keep every other screen's existing Next prefetch policy.
+  const waitForIntent = isExploreHome(pathname) && intentHref !== href;
   return <Link {...props} href={href} prefetch={waitForIntent ? false : prefetch}
     onPointerEnter={event => { onPointerEnter?.(event); if (waitForIntent && !event.defaultPrevented) setIntentHref(href); }}
     onPointerDown={event => { onPointerDown?.(event); if (waitForIntent && !event.defaultPrevented) setIntentHref(href); }}

@@ -8,10 +8,14 @@ import {
   ScanText,
   Sparkles,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  TRENDING_ACTION_BUTTON_CLASS,
+  TRENDING_BUTTON_SURFACE_CLASS,
+} from "@/components/trending/trending-button-styles";
 import {
   Dialog,
   DialogContent,
@@ -344,7 +348,7 @@ export function TrendingContentMixDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(760px,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px]">
+      <DialogContent className={`flex max-h-[min(760px,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[540px] ${TRENDING_BUTTON_SURFACE_CLASS}`}>
         <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-14 sm:px-6">
           <DialogTitle className="text-lg font-semibold text-foreground-strong">
             Adjust content mix
@@ -363,7 +367,7 @@ export function TrendingContentMixDialog({
               className="flex min-h-56 items-center justify-center gap-3 text-sm font-medium text-muted"
               role="status"
             >
-              <BlocksSpinner
+              <Spinner
                 className="size-4"
                 aria-hidden="true"
               />
@@ -376,7 +380,7 @@ export function TrendingContentMixDialog({
                 {error}
               </p>
               <Button
-                className="mt-4"
+                className={`mt-4 ${TRENDING_ACTION_BUTTON_CLASS}`}
                 type="button"
                 variant="outline"
                 onClick={() => setLoadRevision((current) => current + 1)}
@@ -604,6 +608,7 @@ export function TrendingContentMixDialog({
           <Button
             type="button"
             variant="outline"
+            className={TRENDING_ACTION_BUTTON_CLASS}
             disabled={saving}
             onClick={() => onOpenChange(false)}
           >
@@ -612,11 +617,12 @@ export function TrendingContentMixDialog({
           {payload?.editable ? (
             <Button
               type="button"
+              className={TRENDING_ACTION_BUTTON_CLASS}
               disabled={!hasChanges || saving}
               onClick={() => void saveContentMix()}
             >
               {saving ? (
-                <BlocksSpinner
+                <Spinner
                   data-icon="inline-start"
                   
                   aria-hidden="true"

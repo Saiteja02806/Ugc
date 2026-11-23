@@ -8,6 +8,13 @@ export type TikTokPrivatePublishingRecord = {
 };
 
 /**
+ * These records are read from our own database, so the cap only bounds payload
+ * size. It must stay well above a normal posting history so an older published
+ * day is never hidden from the analytics day lists.
+ */
+export const TIKTOK_PRIVATE_RECORD_LIMIT = 200;
+
+/**
  * TikTok's video-list response does not contain posts published with Only me
  * visibility. Keep those publishing records visible, but never represent an
  * unavailable provider metric as zero.
@@ -40,5 +47,7 @@ export function getTikTokPrivatePublishingRecords(
 
       return rightTime - leftTime;
     })
-    .slice(0, 20);
+    // These rows are already stored locally, so the cap only guards payload
+    // size; it must not hide published history from the day lists.
+    .slice(0, TIKTOK_PRIVATE_RECORD_LIMIT);
 }

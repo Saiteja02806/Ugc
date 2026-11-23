@@ -24,7 +24,7 @@ export const SCHEDULE_PLATFORMS = ([
 ] as const).filter(({ value }) => isSocialPlatformVisible(value));
 
 /** Controlled draft form; connected workflows opt into the account's saved captions. */
-export function WorkflowSchedulingPanel({ draft, onChange, accountsControl, imageOnly = false, timezone, presentation, footer, footerTarget, ownerId = null, captionEnabled = false, captionScope = "workflow" }: {
+export function WorkflowSchedulingPanel({ draft, onChange, accountsControl, imageOnly = false, timezone, presentation, footer, footerTarget, ownerId = null, captionEnabled = false, captionDefaultEnabled, captionScope = "workflow" }: {
   draft: WorkflowScheduleDraft;
   onChange: (update: WorkflowScheduleDraftUpdate) => void;
   accountsControl?: ReactNode;
@@ -35,6 +35,8 @@ export function WorkflowSchedulingPanel({ draft, onChange, accountsControl, imag
   footerTarget?: HTMLElement | null;
   ownerId?: string | null;
   captionEnabled?: boolean;
+  /** Gates auto-filling the account default caption separately from Saved captions library access. */
+  captionDefaultEnabled?: boolean;
   captionScope?: string;
 }) {
   const id = useId();
@@ -56,7 +58,7 @@ export function WorkflowSchedulingPanel({ draft, onChange, accountsControl, imag
     </div>
     {accountsControl}
     <div className={`${creation.scheduleField} ${presentation === "review" ? reviewStyles.contentField : ""}`}>
-      <PostCaptionField key={`${ownerId}:${captionScope}`} ownerId={ownerId} enabled={captionEnabled} name="postCaption" value={draft.caption} initialized={draft.captionInitialized} onChange={caption => onChange(current => ({ ...current, caption, captionInitialized: true }))} />
+      <PostCaptionField key={`${ownerId}:${captionScope}`} ownerId={ownerId} enabled={captionEnabled} applyDefault={captionDefaultEnabled ?? captionEnabled} name="postCaption" value={draft.caption} initialized={draft.captionInitialized} onChange={caption => onChange(current => ({ ...current, caption, captionInitialized: true }))} />
     </div>
     <ScheduleQuickActions timezone={timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} onSelect={(parts, preset) => onChange(current => ({ ...current, ...parts, publishMode: "scheduled", fiveMinutesFromSubmit: preset === 5 || undefined }))} />
     <div className={creation.scheduleDateTime} data-schedule-date-time>

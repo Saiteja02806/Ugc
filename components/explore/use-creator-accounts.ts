@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { canAccessCreatorAccounts, isCreatorAccountReference } from "@/lib/explore/creator-account-access";
 import type { CreatorAccount } from "@/lib/explore/creator-accounts";
@@ -94,13 +94,20 @@ export function useCreatorAccounts(user: { uid: string; email: string | null; em
   const hydrated = allowed && loaded && loaded.lifetime.active && loaded.owner === ownerId && loaded.catalog === accounts && loaded.attempt === attempt && wanted ? loaded.accounts : EMPTY;
   const account = hydrated.find(item => item.id === selectedId);
   const error = failure && failure.owner === ownerId && selectedId ? failure.messages[selectedId] ?? null : null;
+  const references = useMemo(
+    () =>
+      accounts.length
+        ? accounts.flatMap(itemAccount => {
+            const ready = hydrated.find(item => item.id === itemAccount.id)?.items;
+            return itemAccount.items.map(item => ready?.find(candidate => candidate.id === item.id) ?? item);
+          })
+        : EMPTY_REFERENCES,
+    [accounts, hydrated],
+  );
   return { accounts, selectedId, account, catalogueError: allowed && query.isError ? "Creator accounts could not be loaded." : null,
     // Recreate/restore only needs canonical identity and directions. Never make
     // opening its dialog wait for unrelated gallery stills or video transfers.
-    retryCatalogue: () => void query.refetch(), references: accounts.length ? accounts.flatMap(account => {
-      const ready = hydrated.find(item => item.id === account.id)?.items;
-      return account.items.map(item => ready?.find(candidate => candidate.id === item.id) ?? item);
-    }) : EMPTY_REFERENCES,
+    retryCatalogue: () => void query.refetch(), references,
     loading: Boolean(selectedId && !account && !error), error: selectedId ? error : null,
     select: (id: string | null) => { if (user) setSelection({ owner: user.uid, id }); },
     retry: () => { setFailure(null); setAttempt(current => current + 1); },

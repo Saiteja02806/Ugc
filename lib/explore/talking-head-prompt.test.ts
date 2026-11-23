@@ -16,6 +16,16 @@ test("copyable prompt binds complete dialogue and scene without inventing action
   assert.throws(() => buildTalkingHeadPromptExport({ ...input, sceneDirections: "" }), /source/u);
   assert.throws(() => buildTalkingHeadPromptExport({ ...input, selectionSha256: "wrong" }), /source/u);
 });
+test("a kept source line keeps its measured stretch in the exported prompt", () => {
+  const sceneDirections = 'Hold the opening. 1.25–1.93s: stretch the second word on one long open vowel. Speak this line out loud: "No way". LINE DELIVERY: the two words are drawn out over about 1.8 seconds. Follow the user\'s own spoken message.';
+  const kept = buildTalkingHeadPromptExport({ ...input, script: "No way", sceneDirections });
+  assert.match(kept.text, /LINE DELIVERY: the two words are drawn out over about 1\.8 seconds/u);
+  assert.doesNotMatch(kept.text, /Speak this line out loud:| {2}/u);
+  const replaced = buildTalkingHeadPromptExport({ ...input, script: "Can this work for my business?", sceneDirections });
+  assert.match(replaced.text, /LINE DELIVERY: the two words are drawn out over about 1\.8 seconds/u);
+  assert.match(replaced.text, /1\.25–1\.93s: stretch the second word on one long open vowel/u);
+});
+
 test("long hook is preserved beyond single-clip limits and large edited prompts recover safely", () => {
   const script = "A complete sentence without truncation. ".repeat(100);
   const output = buildTalkingHeadPromptExport({ ...input, script, hookEndMs: 45000 });

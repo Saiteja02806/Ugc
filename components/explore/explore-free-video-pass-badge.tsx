@@ -6,7 +6,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useBillingSubscription } from "@/components/billing/use-billing-subscription";
 import { useAuth } from "@/contexts/auth-context";
 import { freeVideoPassShowsRemainingGeneration } from "@/lib/billing/free-video-pass-badge";
-import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { cn } from "@/lib/utils";
 
 export const FREE_VIDEO_PASS_UI_COOKIE = "ugc_free_video_pass_active";
@@ -87,66 +86,39 @@ export function ExploreFreeVideoPassBadge({
     const uid = user?.uid;
     if (!uid) return;
 
-    const controller = new AbortController();
-    let disposed = false;
+    let wasHidden = document.visibilityState === "hidden";
     let lastRefresh = 0;
 
-    const refresh = () => {
-      if (disposed || document.visibilityState === "hidden") return;
+    const revalidate = () => {
+      if (document.visibilityState === "hidden") return;
       const now = Date.now();
-      if (now - lastRefresh < 1000) return;
+      if (now - lastRefresh < 5_000) return;
       lastRefresh = now;
-      void (async () => {
-        try {
-          const token = await getCurrentUserIdToken(uid);
-          if (!token || controller.signal.aborted) return;
-          const response = await fetch("/api/billing/subscription", {
-            cache: "no-store",
-            headers: { Authorization: `Bearer ${token}` },
-            signal: controller.signal,
-          });
-          if (!response.ok || controller.signal.aborted) return;
-          const payload = (await response.json()) as {
-            subscription?: {
-              freeVideoPass?: { available?: boolean; status?: string } | null;
-              isActive?: boolean;
-            };
-          };
-          if (controller.signal.aborted) return;
-          const show = freeVideoPassShowsRemainingGeneration(
-            payload.subscription?.freeVideoPass,
-            payload.subscription?.isActive,
-          );
-          syncFreeVideoPassUiCookie(show);
-          const cached = queryClient.getQueryData<{
-            freeVideoPass?: { available?: boolean; status?: string } | null;
-            isActive?: boolean;
-          }>(["billing-subscription", uid]);
-          if (
-            show !==
-            freeVideoPassShowsRemainingGeneration(
-              cached?.freeVideoPass,
-              cached?.isActive,
-            )
-          ) {
-            void queryClient.invalidateQueries({
-              queryKey: ["billing-subscription", uid],
-            });
-          }
-        } catch {
-          // Keep the invite cookie until a successful read says the pass is used.
-        }
-      })();
+      // Reuse React Query's deduplicated billing fetch, which also syncs the UI cookie.
+      void queryClient.invalidateQueries({
+        queryKey: ["billing-subscription", uid],
+      });
     };
 
-    refresh();
-    window.addEventListener("pageshow", refresh);
-    document.addEventListener("visibilitychange", refresh);
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) revalidate();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        wasHidden = true;
+        return;
+      }
+      if (wasHidden) {
+        wasHidden = false;
+        revalidate();
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
-      disposed = true;
-      controller.abort();
-      window.removeEventListener("pageshow", refresh);
-      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [queryClient, user?.uid]);
 

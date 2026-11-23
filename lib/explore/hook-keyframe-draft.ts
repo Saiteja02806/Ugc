@@ -71,10 +71,13 @@ export function hookKeyframeDraftStorageKey(ownerId: string, draftId: string, re
   if (!validScope({ ownerId, draftId, referenceId, sourceSha256: "0".repeat(64) })) invalid();
   return `ugc-explore:hook-starting-image:v1:${encodeURIComponent(ownerId)}:${draftId}:${referenceId}`;
 }
-export function createHookKeyframeDraft(scope: HookKeyframeScope): HookKeyframeDraft {
+export function createHookKeyframeDraft(
+  scope: HookKeyframeScope,
+  options?: { defaultSoundOn?: boolean },
+): HookKeyframeDraft {
   if (!validScope(scope)) invalid();
   return { version: 4, imageModel: DEFAULT_HOOK_KEYFRAME_IMAGE_MODEL, scope: { ...scope }, sourceFrame: null, imageAssetIds: [], instructions: "", motionInstructions: null,
-    referenceOptions: { background: "source", outfit: "source", hairstyle: "source" }, generateAudio: false, generatedImage: null, approval: null };
+    referenceOptions: { background: "source", outfit: "source", hairstyle: "source" }, generateAudio: Boolean(options?.defaultSoundOn), generatedImage: null, approval: null };
 }
 
 /** Exact, deterministic input binding; it is not a signature or ownership proof.

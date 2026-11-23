@@ -27,6 +27,8 @@ mock.module(new URL("../../dist/lib/seedream-image.js", import.meta.url), { name
 } });
 mock.module(new URL("../../dist/lib/gemini-image.js", import.meta.url), { namedExports: {
   GEMINI_3_PRO_IMAGE_MODEL: "gemini-3-pro-image",
+  HOOK_NANO_BANANA_2_1_IMAGE_MODEL: "gemini-nano-banana-2.1",
+  generateNanoBananaStartingFrameStage: async () => assert.fail("Character Studio must keep its own provider route"),
   generateGeminiImageBuffer: (prompt, ratio, reference) => provider("nano_banana_2", prompt, ratio, reference),
   generateGemini3ProImageBuffer: async params => {
     await provider("gemini_3_pro", params.prompt, params.aspectRatio, params.referenceImageUrl);

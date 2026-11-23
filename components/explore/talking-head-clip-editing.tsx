@@ -1,9 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchRecreateReferences } from "./recreate-workspace";
-import { FormatVideoEditor, type FormatOpeningPreview, type WorkflowClipEditState } from "@/components/explore/format-video-editor";
+import { fetchRecreateReferences } from "@/lib/explore/reference-catalog-client";
+import type { FormatOpeningPreview, WorkflowClipEditState } from "@/components/explore/format-video-editor";
+
+const FormatVideoEditor = dynamic(() => import("@/components/explore/format-video-editor").then(module => module.FormatVideoEditor));
 import type { WorkflowAttachment } from "@/components/explore/hook-workflow-media-controls";
 import type { LocalWorkflowMedia } from "@/components/explore/use-local-workflow-media";
 import { uploadHookVideoDemo } from "@/lib/trending/hook-video-client-upload";
@@ -43,7 +46,7 @@ export function TalkingHeadClipEditing({ enabled, ownerId, source, sourcePreview
 }) {
   const references = useQuery({ queryKey: ["recreate-references", 4, ownerId ?? "signed-out"],
     enabled: enabled && Boolean(ownerId) && active, staleTime: 30 * 60_000, retry: 1,
-    queryFn: ({ signal }) => fetchRecreateReferences(signal) });
+    queryFn: ({ signal }) => fetchRecreateReferences(signal, ownerId ?? undefined) });
   const availableReferences = [...(references.data ?? []), ...(remixReferences ?? [])];
   const [requested, setRequested] = useState<{ target: "opening" | "demo"; key: string } | null>(null);
   const [openingState, setOpeningState] = useState<WorkflowClipEditState | null>(null);

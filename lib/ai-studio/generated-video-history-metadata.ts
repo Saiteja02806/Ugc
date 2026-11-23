@@ -1,5 +1,5 @@
 export type GeneratedVideoHistoryMetadata = {
-  model?: "google_omni" | "seedance_2_5" | "wan_3_0";
+  model?: "google_omni" | "seedance_2_5" | "wan_3_0" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "flux_3";
   prompt?: string;
   resolution?: "480p" | "720p" | "1080p";
   workflow?: "talking_head" | "hook" | "wall_text" | "phone";
@@ -7,14 +7,22 @@ export type GeneratedVideoHistoryMetadata = {
 
 export function getGeneratedVideoHistoryMetadata(
   value: unknown,
+  outputValue?: unknown,
 ): GeneratedVideoHistoryMetadata {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return {};
   }
 
   const input = value as Record<string, unknown>;
+  const output =
+    outputValue && typeof outputValue === "object" && !Array.isArray(outputValue)
+      ? (outputValue as Record<string, unknown>)
+      : null;
   const model = input.model;
-  const prompt = input.hookIdea;
+  const prompt =
+    typeof output?.prompt === "string" && output.prompt.trim()
+      ? output.prompt
+      : input.hookIdea;
   const resolution = input.resolution;
 
   let workflow: GeneratedVideoHistoryMetadata["workflow"];
@@ -33,7 +41,7 @@ export function getGeneratedVideoHistoryMetadata(
   }
 
   return {
-    ...(model === "google_omni" || model === "seedance_2_5" || model === "wan_3_0" ? { model } : {}),
+    ...(model === "google_omni" || model === "seedance_2_5" || model === "wan_3_0" || model === "kling_3_0" || model === "kling_4_0" || model === "kling_motion_control" || model === "flux_3" ? { model } : {}),
     ...(typeof prompt === "string" && prompt.trim()
       ? { prompt: prompt.trim() }
       : {}),

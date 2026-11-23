@@ -2,9 +2,10 @@ import { getCurrentUserIdToken } from "../firebase/auth";
 import { withReadDeadline } from "../http/read-deadline";
 import type { TalkingHeadReference } from "./talking-head-reference";
 
-export async function fetchTalkingHeadReferences(signal?: AbortSignal): Promise<TalkingHeadReference[]> {
+export async function fetchTalkingHeadReferences(signal?: AbortSignal, ownerId?: string): Promise<TalkingHeadReference[]> {
   return withReadDeadline(async bounded => {
-    const token = await getCurrentUserIdToken();
+    const token = await getCurrentUserIdToken(ownerId);
+    bounded.throwIfAborted();
     if (!token) throw new Error("Sign in to browse talking-head references.");
     const response = await fetch("/api/explore/talking-head-references", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: bounded });
     const data = await response.json();

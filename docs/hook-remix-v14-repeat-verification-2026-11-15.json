@@ -1,0 +1,41 @@
+{
+  "method": "One additional explicitly approved real OpenAI generation with current v14 and saved Vidmake profilev4. Followed by an isolated replay of the actual paid payload and response through the real Hook Remix handler with auth/provider/database infrastructure mocked. No second paid call in the replay.",
+  "promptVersion": 14,
+  "model": "gpt-5.6-luna",
+  "businessName": "Vidmake",
+  "businessProfileVersion": 4,
+  "original": "They made a YOUTUBE for Your textbook?😳",
+  "generated": {
+    "blocks": [
+      "They made a video reference library?😳"
+    ],
+    "heading": "",
+    "body": ""
+  },
+  "providerResponseId": "chatcmpl-EkMGGzvYl8I99AtVRHkgBYNbDWDUq",
+  "providerModel": "gpt-5.6-luna",
+  "usage": {
+    "prompt_tokens": 1288,
+    "completion_tokens": 182,
+    "total_tokens": 1470,
+    "prompt_tokens_details": {
+      "cached_tokens": 1285,
+      "cache_write_tokens": 0,
+      "audio_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 147,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    }
+  },
+  "validationError": null,
+  "sameSystemPromptAsPrevious": true,
+  "sameBusinessPayloadAsPrevious": true,
+  "sameOutputAsPrevious": true,
+  "providerSystemPromptSha256": "24720844998ae10b7815982376579565afc584f40b4d4fb6899aa2c79f55e53e",
+  "providerUserPromptSha256": "78c2295dc9dc334b697005c4184abfdb49c93c93c911eff03b579c8116cd1863",
+  "apiReplay": "PASS. Exact system prompt, user/business payload, model, medium reasoning and4000maxcompletiontokens match. Real handler records promptVersion14/profileVersion4, returns exact real result and recovers without repeat provider invocation.",
+  "openChecks": "Hosted website activation has not been verified and the changes have not been deployed. Two successful targeted outputs do not establish universal model reliability."
+}

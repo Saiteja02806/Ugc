@@ -2,1268 +2,877 @@ import React from "react";
 import {
   AbsoluteFill,
   Audio,
+  Easing,
   Img,
-  interpolate,
   OffthreadVideo,
   Sequence,
+  interpolate,
   spring,
   staticFile,
   useCurrentFrame,
   useVideoConfig,
-  Video,
 } from "remotion";
-import { CursorActor } from "./effects/CursorActor";
-import { LuminousMistEffect } from "./effects/LuminousMistEffect";
-import { StackedKineticTypography } from "./effects/StackedKineticTypography";
 
-export const VIDMAKE_LAUNCH_FRAMES = 1080; // 36.00s @ 30fps — Dynamic Rhythm (Slow Reads + Snappy Transitions)
+const interFont = "'Inter', -apple-system, BlinkMacSystemFont, sans-serif";
+const serifFont = "'Instrument Serif', 'Playfair Display', Georgia, serif";
+const monoFont = "'JetBrains Mono', 'SFMono-Regular', Consolas, monospace";
 
-const CLAMP = {
-  extrapolateLeft: "clamp",
-  extrapolateRight: "clamp",
-} as const;
+export const VIDMAKE_LAUNCH_PROMO_DURATION = 855; // 28.5s @ 30fps (Scene 5 trimmed to its opening 2.8s)
+export const VIDMAKE_LAUNCH_FRAMES = 855; // 28.5s @ 30fps
 
-const DISPLAY_FONT =
-  "'Clash Display', 'Cabinet Grotesk', Inter, -apple-system, BlinkMacSystemFont, sans-serif";
-const SANS_FONT = "Inter, -apple-system, BlinkMacSystemFont, sans-serif";
-
-const HOOK_LIBRARY_META = [
-  { views: "2.4M", tag: "SaaS Hook", niche: "AI Productivity" },
-  { views: "3.4M", tag: "98% Hold", niche: "Part-Time Job Hook" },
-  { views: "1.9M", tag: "Top 1%", niche: "Founder POV" },
-  { views: "4.8M", tag: "Viral Format", niche: "App Reveal" },
-  { views: "2.9M", tag: "High ROAS", niche: "Stop Scrolling" },
-  { views: "5.1M", tag: "Trending", niche: "Before / After" },
-  { views: "1.7M", tag: "Organic Hit", niche: "Secret Tool" },
-  { views: "3.8M", tag: "96% Hook", niche: "Reaction Split" },
-];
-
-const TH_LIBRARY_META = [
-  { views: "2.7M", tag: "Creator Pitch", niche: "SaaS Walkthrough" },
-  { views: "1.8M", tag: "UGC Review", niche: "Mobile App Demo" },
-  { views: "4.1M", tag: "99% Lip-Sync", niche: "AI Creator Pitch" },
-  { views: "3.2M", tag: "Viral Script", niche: "Problem → Fix" },
-  { views: "2.5M", tag: "High Convert", niche: "AI Tool Breakdown" },
-  { views: "3.9M", tag: "Top Creator", niche: "Day in the Life" },
-  { views: "1.6M", tag: "Hook + Demo", niche: "Productivity Hack" },
-  { views: "4.4M", tag: "Viral Testimonial", niche: "Growth Case" },
-];
-
-const SLIDE_LIBRARY_META = [
-  { views: "3.1M", tag: "6 Slides", niche: "App Blocker" },
-  { views: "4.6M", tag: "6 Slides", niche: "5 Tips Listicle" },
-  { views: "2.2M", tag: "6 Slides", niche: "Focus Timer" },
-  { views: "5.4M", tag: "6 Slides", niche: "Study Helper" },
-  { views: "1.9M", tag: "6 Slides", niche: "Marketing AI" },
-  { views: "3.7M", tag: "6 Slides", niche: "Habit Tracker" },
-  { views: "2.8M", tag: "6 Slides", niche: "Fitness Coach" },
-  { views: "4.2M", tag: "6 Slides", niche: "Language App" },
-];
-
-/**
- * RecreatedHookTextOverlay renders the native TikTok-style hook text from HookVideoPromo
- * ("Coding for 6 months ❌ / This can make content for me ✅") on the recreated Hook Video.
- */
-const RecreatedHookTextOverlay: React.FC = () => {
-  const thinStrokeShadow =
-    "-0.85px -0.85px 0 rgba(0, 0, 0, 0.85), 0.85px -0.85px 0 rgba(0, 0, 0, 0.85), -0.85px 0.85px 0 rgba(0, 0, 0, 0.85), 0.85px 0.85px 0 rgba(0, 0, 0, 0.85), 0px 2px 6px rgba(0, 0, 0, 0.5)";
-
-  return (
-    <div
-      style={{
-        position: "absolute",
-        top: 120,
-        left: 0,
-        right: 0,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 4,
-        pointerEvents: "none",
-        zIndex: 15,
-      }}
-    >
-      <div
-        style={{
-          fontFamily: SANS_FONT,
-          fontWeight: 700,
-          fontSize: 20,
-          lineHeight: 1.24,
-          color: "#FFFFFF",
-          textAlign: "center",
-          textShadow: thinStrokeShadow,
-        }}
-      >
-        Coding for 6 months ❌
-      </div>
-      <div
-        style={{
-          fontFamily: SANS_FONT,
-          fontWeight: 700,
-          fontSize: 20,
-          lineHeight: 1.24,
-          color: "#FFFFFF",
-          textAlign: "center",
-          textShadow: thinStrokeShadow,
-        }}
-      >
-        This can make content for me ✅
-      </div>
-    </div>
-  );
+// Official Vidmake brand palette extracted from vidmake-logo.png
+const BRAND = {
+  cyan: "#00AEFF",
+  cyanDeep: "#0084CC",
+  cyanLight: "#7CE2FF",
+  cyanGlow: "rgba(0, 174, 255, 0.42)",
+  black: "#05070B",
+  ink: "#0B111E",
 };
 
-/**
- * FourPointShootingStar renders the Arcjet-inspired 4-point glowing star (`✦`)
- * with a directional light trail that streaks across the frame during transitions.
- */
-const FourPointShootingStar: React.FC<{
-  startFrame: number;
-  durationFrames?: number;
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-  color?: string;
+// ============================================================================
+// SHARED BRAND PRIMITIVES — OFFICIAL VIDMAKE LOGO & CURSOR
+// ============================================================================
+
+const VidmakeAppIcon: React.FC<{
   size?: number;
-}> = ({
-  startFrame,
-  durationFrames = 22,
-  fromX,
-  fromY,
-  toX,
-  toY,
-  color = "#00F0FF",
-  size = 44,
-}) => {
-  const frame = useCurrentFrame();
-  if (frame < startFrame || frame > startFrame + durationFrames) return null;
-
-  const rel = frame - startFrame;
-  const p = interpolate(rel, [0, durationFrames], [0, 1], CLAMP);
-  const eased = 1 - Math.pow(1 - p, 2.6);
-
-  const x = interpolate(eased, [0, 1], [fromX, toX]);
-  const y = interpolate(eased, [0, 1], [fromY, toY]);
-  const opacity = interpolate(p, [0, 0.15, 0.82, 1], [0, 1, 1, 0], CLAMP);
-  const rot = interpolate(p, [0, 1], [0, 180]);
-  const angleDeg = (Math.atan2(toY - fromY, toX - fromX) * 180) / Math.PI;
-
+  withOuterRim?: boolean;
+  style?: React.CSSProperties;
+}> = ({ size = 44, withOuterRim = false, style }) => {
+  const radius = Math.round(size * 0.26);
   return (
     <div
       style={{
-        position: "absolute",
-        left: "50%",
-        top: "50%",
-        transform: `translate3d(${x}px, ${y}px, 0)`,
-        opacity,
-        zIndex: 110,
-        pointerEvents: "none",
+        width: size,
+        height: size,
+        borderRadius: radius,
+        backgroundColor: BRAND.black,
+        padding: withOuterRim ? Math.max(3, Math.round(size * 0.06)) : 0,
+        background: withOuterRim
+          ? "linear-gradient(180deg, rgba(124,226,255,0.85) 0%, rgba(0,174,255,0.45) 100%)"
+          : BRAND.black,
+        boxShadow: withOuterRim
+          ? `0 18px 42px ${BRAND.cyanGlow}, 0 4px 12px rgba(0,0,0,0.28), inset 0 1.5px 1px rgba(255,255,255,0.85)`
+          : "0 4px 12px rgba(0, 174, 255, 0.25), inset 0 1px 0.5px rgba(255,255,255,0.2)",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        overflow: "hidden",
+        ...style,
       }}
     >
       <div
         style={{
-          position: "absolute",
-          right: 0,
-          top: -4,
-          width: 220,
-          height: 8,
-          borderRadius: 999,
-          background: `linear-gradient(90deg, transparent 0%, ${color} 70%, #FFFFFF 100%)`,
-          transformOrigin: "right center",
-          transform: `rotate(${angleDeg}deg)`,
-          filter: "blur(3px)",
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          left: -size / 2,
-          top: -size / 2,
-          width: size,
-          height: size,
+          width: "100%",
+          height: "100%",
+          borderRadius: withOuterRim ? Math.round(radius * 0.82) : radius,
+          backgroundColor: BRAND.black,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          transform: `rotate(${rot}deg)`,
-          color: "#FFFFFF",
-          fontSize: size,
-          textShadow: `0 0 18px #FFFFFF, 0 0 36px ${color}, 0 0 64px #FF176B`,
+          overflow: "hidden",
         }}
       >
-        ✦
+        <Img
+          src={staticFile("explore/covers/sources/vidmake/vidmake-logo.png")}
+          style={{
+            width: "92%",
+            height: "92%",
+            objectFit: "contain",
+          }}
+        />
       </div>
     </div>
   );
 };
 
-/**
- * OpticalBloomText renders the Arcjet-style word-by-word optical chromatic blur-to-sharp
- * reveal with per-character high-energy flicker.
- */
-const OpticalBloomText: React.FC<{
-  words: Array<{
-    text: string;
-    accent?: "cyan" | "magenta" | "lime" | "white";
-    underline?: boolean;
-  }>;
-  startFrame: number;
-  staggerFrames?: number;
-  fontSize?: number;
-  lineHeight?: number;
-  justify?: "center" | "flex-start";
-}> = ({
-  words,
-  startFrame,
-  staggerFrames = 4,
-  fontSize = 86,
-  lineHeight = 0.96,
-  justify = "center",
-}) => {
+// Exact vector reproduction of the official Vidmake mark (cyan rounded play triangle + 'm' wave)
+const VidmakeMarkSVG: React.FC<{ size?: number }> = ({ size = 24 }) => (
+  <svg width={size} height={size} viewBox="0 0 100 100" fill="none" style={{ flexShrink: 0 }}>
+    <path
+      d="M18 23C18 11.5 30.5 4.3 40.5 10.1L81.5 33.8C91.5 39.6 91.5 54.0 81.5 59.8L40.5 83.5C30.5 89.3 18 82.1 18 70.6V23Z"
+      fill={BRAND.cyan}
+    />
+    <path
+      d="M17 53C17 61 23 65 28 65C33 65 36 60 36 53V45C36 38 40 34 45 34C50 34 54 38 54 45V56C54 58 55 58 55 56V45C55 38 59 34 64 34C69 34 73 38 73 45V54C73 60 76 64 81 64"
+      stroke={BRAND.black}
+      strokeWidth="6.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const MacCursor: React.FC<{
+  x: number;
+  y: number;
+  scale?: number;
+}> = ({ x, y, scale = 1 }) => (
+  <div
+    style={{
+      position: "absolute",
+      left: x,
+      top: y,
+      transform: `scale(${scale})`,
+      transformOrigin: "4px 4px",
+      pointerEvents: "none",
+      zIndex: 80,
+      filter: "drop-shadow(0 8px 16px rgba(0,0,0,0.32))",
+    }}
+  >
+    <svg width="34" height="34" viewBox="0 0 28 28" fill="none">
+      <path
+        d="M5.5 3.2L22.4 13.1C23.5 13.7 23.2 15.4 21.9 15.6L14.6 16.9L11.1 23.6C10.5 24.7 8.8 24.4 8.6 23.1L4.1 4.6C3.9 3.5 4.6 2.7 5.5 3.2Z"
+        fill="#0F172A"
+        stroke="#FFFFFF"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  </div>
+);
+
+// ============================================================================
+// PRE-BAKED VOLUMETRIC CUMULUS SKY & ROLLING GREEN MEADOW WORLD
+// ============================================================================
+
+const VolumetricSkyWorld: React.FC<{
+  blurAmount?: number;
+  showTelemetry?: boolean;
+}> = ({ blurAmount = 0, showTelemetry = true }) => {
+  const frame = useCurrentFrame();
+  const driftX = interpolate(frame, [0, 900], [0, -24], {
+    extrapolateRight: "clamp",
+  });
+  const blurOpacity = interpolate(blurAmount, [0, 22], [0, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  return (
+    <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#2C67A0" }}>
+      <Img
+        src={staticFile("explore/covers/sources/vidmake/vidmake-sky-meadow.png")}
+        style={{
+          position: "absolute",
+          inset: -16,
+          width: 1952,
+          height: 1112,
+          objectFit: "cover",
+          transform: `translateX(${driftX * 0.35}px)`,
+        }}
+      />
+      {blurOpacity > 0.01 && (
+        <Img
+          src={staticFile("explore/covers/sources/vidmake/vidmake-sky-meadow-blur.png")}
+          style={{
+            position: "absolute",
+            inset: -16,
+            width: 1952,
+            height: 1112,
+            objectFit: "cover",
+            opacity: blurOpacity,
+            transform: `translateX(${driftX * 0.35}px)`,
+          }}
+        />
+      )}
+
+      {showTelemetry && (
+        <>
+          <div
+            style={{
+              position: "absolute",
+              left: 36,
+              bottom: 26,
+              fontFamily: monoFont,
+              fontSize: 12,
+              fontWeight: 600,
+              letterSpacing: "0.14em",
+              color: "rgba(255,255,255,0.88)",
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 99,
+                backgroundColor: BRAND.cyan,
+                boxShadow: `0 0 10px ${BRAND.cyan}`,
+              }}
+            />
+            VIDMAKE.IO • LIVE STUDIO
+          </div>
+          <div
+            style={{
+              position: "absolute",
+              right: 36,
+              bottom: 26,
+              fontFamily: monoFont,
+              fontSize: 12,
+              fontWeight: 600,
+              letterSpacing: "0.14em",
+              color: "rgba(255,255,255,0.88)",
+            }}
+          >
+            +318% LIFT • THIS MONTH
+          </div>
+        </>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// SCENE 1 (0.0s – 3.2s | Frames 0–96):
+// ODOMETER COUNTER -> SINGLE-LINE INLINE GLASS PILL SENTENCE
+// Fix: Hero odometer fades out cleanly (frames 34..42) BEFORE the single-line
+// sentence fades in (frames 41..50), and the entire sentence stays on ONE
+// unbroken horizontal line (no orphan "this week." wrapping!).
+// ============================================================================
+
+const Scene1SkyOdometerHook: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
+  const rollProgress = interpolate(frame, [0, 34], [0, 1], {
+    easing: Easing.bezier(0.16, 1, 0.3, 1),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const currentMillions = interpolate(rollProgress, [0, 1], [1.1, 3.4]);
+  const wholeDigit = Math.floor(currentMillions);
+  const tenthsDigit = Math.floor((currentMillions - wholeDigit) * 10);
+
+  const morphSpring = spring({
+    frame: frame - 38,
+    fps,
+    config: { damping: 16, stiffness: 145, mass: 0.85 },
+  });
+
+  const counterScale = interpolate(morphSpring, [0, 1], [1, 0.48]);
+  const counterY = interpolate(morphSpring, [0, 1], [-12, -6]);
+  const counterOpacity = interpolate(frame, [34, 42], [1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  const sentenceOpacity = interpolate(frame, [41, 50], [0, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const sentenceY = interpolate(morphSpring, [0, 1], [28, -14]);
+
+  const sparkDraw = interpolate(frame, [5, 34], [0, 1], {
+    easing: Easing.out(Easing.cubic),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
   return (
-    <div
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: justify,
-        gap: "12px 20px",
-      }}
-    >
-      {words.map((w, idx) => {
-        const wStart = startFrame + idx * staggerFrames;
-        const rel = frame - wStart;
-        if (rel < 0) return null;
+    <AbsoluteFill>
+      <VolumetricSkyWorld blurAmount={0} />
 
-        const spr = spring({
-          frame: rel,
-          fps,
-          config: { damping: 12, mass: 0.38, stiffness: 360 },
-        });
-
-        const blurPx = interpolate(rel, [0, 4, 10], [22, 6, 0], CLAMP);
-        const y = interpolate(spr, [0, 1], [34, 0]);
-        const scale = interpolate(spr, [0, 0.7, 1], [1.24, 0.96, 1]);
-        const opacity = interpolate(rel, [0, 3], [0, 1], CLAMP);
-
-        const flicker =
-          rel >= 2 && rel <= 5 && idx % 2 === 1 ? (rel % 2 === 0 ? 0.65 : 1) : 1;
-
-        const colorMap = {
-          white: "#FFFFFF",
-          cyan: "#00F0FF",
-          magenta: "#FF176B",
-          lime: "#D4FF00",
-        };
-        const textColor = colorMap[w.accent ?? "white"];
-        const glowShadow =
-          w.accent === "cyan"
-            ? "0 0 36px rgba(0, 240, 255, 0.75), 0 12px 32px rgba(0, 0, 0, 0.9)"
-            : w.accent === "magenta"
-              ? "0 0 38px rgba(255, 23, 107, 0.8), 0 12px 32px rgba(0, 0, 0, 0.9)"
-              : w.accent === "lime"
-                ? "0 0 36px rgba(212, 255, 0, 0.75), 0 12px 32px rgba(0, 0, 0, 0.9)"
-                : "0 0 28px rgba(99, 102, 241, 0.55), 0 12px 32px rgba(0, 0, 0, 0.92)";
-
-        const underlineW = w.underline
-          ? interpolate(rel, [3, 13], [0, 100], CLAMP)
-          : 0;
-
-        return (
-          <span
-            key={idx}
+      {/* Phase 1 (0..42): Hero Odometer Counter */}
+      {counterOpacity > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            transform: `translateY(${counterY}px) scale(${counterScale})`,
+            opacity: counterOpacity,
+          }}
+        >
+          <div
             style={{
-              position: "relative",
-              display: "inline-block",
-              fontFamily: DISPLAY_FONT,
-              fontWeight: 900,
-              fontSize,
-              lineHeight,
-              letterSpacing: "-0.04em",
-              textTransform: "uppercase",
-              color: textColor,
-              textShadow: glowShadow,
-              transform: `translate3d(0, ${y}px, 0) scale(${scale})`,
-              opacity: opacity * flicker,
-              filter: blurPx > 0.2 ? `blur(${blurPx}px)` : "none",
+              fontFamily: monoFont,
+              fontSize: 22,
+              fontWeight: 600,
+              letterSpacing: "0.18em",
+              color: "#FFFFFF",
+              backgroundColor: "rgba(5, 7, 11, 0.48)",
+              border: "1px solid rgba(255,255,255,0.28)",
+              padding: "7px 18px",
+              borderRadius: 999,
+              marginBottom: 16,
+              backdropFilter: "blur(10px)",
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
             }}
           >
-            {w.text}
-            {w.underline && (
+            <VidmakeMarkSVG size={16} />
+            COMPETITOR AI REELS • THIS WEEK
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              gap: 14,
+              color: "#FFFFFF",
+              textShadow: "0 18px 48px rgba(7, 24, 52, 0.38)",
+            }}
+          >
+            <span
+              style={{
+                fontFamily: serifFont,
+                fontStyle: "italic",
+                fontSize: 196,
+                lineHeight: 0.92,
+                letterSpacing: "-0.03em",
+              }}
+            >
+              {wholeDigit}.{tenthsDigit}M
+            </span>
+            <span
+              style={{
+                fontFamily: interFont,
+                fontSize: 64,
+                fontWeight: 700,
+                letterSpacing: "-0.04em",
+              }}
+            >
+              views
+            </span>
+          </div>
+
+          <svg width="460" height="70" viewBox="0 0 460 70" style={{ marginTop: -6, overflow: "visible" }}>
+            <path
+              d="M 10 58 Q 140 52, 230 34 T 448 8"
+              fill="none"
+              stroke={BRAND.cyanLight}
+              strokeWidth="5"
+              strokeLinecap="round"
+              strokeDasharray={500}
+              strokeDashoffset={500 * (1 - sparkDraw)}
+              style={{ filter: `drop-shadow(0 6px 16px ${BRAND.cyan})` }}
+            />
+            <circle
+              cx={448}
+              cy={8}
+              r={7 * sparkDraw}
+              fill="#FFFFFF"
+              stroke={BRAND.cyan}
+              strokeWidth="4"
+            />
+          </svg>
+        </div>
+      )}
+
+      {/* Phase 2 (41..96): Single-Line Inline Pill Sentence (Gregoirechp grammar) */}
+      {sentenceOpacity > 0.01 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: sentenceOpacity,
+            transform: `translateY(${sentenceY}px)`,
+          }}
+        >
+          <div
+            style={{
+              fontFamily: interFont,
+              fontSize: 100,
+              fontWeight: 800,
+              letterSpacing: "-0.045em",
+              color: "#FFFFFF",
+              whiteSpace: "nowrap",
+              lineHeight: 1.05,
+              marginBottom: 22,
+              textShadow: "0 14px 40px rgba(8, 28, 58, 0.38)",
+            }}
+          >
+            Your competitor&apos;s AI reels
+          </div>
+          <div
+            style={{
+              fontFamily: interFont,
+              fontSize: 100,
+              fontWeight: 800,
+              letterSpacing: "-0.045em",
+              color: "#FFFFFF",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 24,
+              whiteSpace: "nowrap",
+              flexWrap: "nowrap",
+              lineHeight: 1.05,
+              textShadow: "0 14px 40px rgba(8, 28, 58, 0.38)",
+            }}
+          >
+            <span>just hit</span>
+
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 12,
+                padding: "7px 22px 7px 12px",
+                borderRadius: 999,
+                background:
+                  "linear-gradient(180deg, rgba(255,255,255,0.36) 0%, rgba(255,255,255,0.20) 100%)",
+                border: "2px solid rgba(255,255,255,0.82)",
+                boxShadow:
+                  "0 16px 36px rgba(9, 30, 66, 0.24), inset 0 1.5px 1px rgba(255,255,255,0.88)",
+                backdropFilter: "blur(16px)",
+                transform: `scale(${interpolate(morphSpring, [0.15, 1], [0.84, 1], {
+                  extrapolateLeft: "clamp",
+                  extrapolateRight: "clamp",
+                })})`,
+              }}
+            >
+              <VidmakeAppIcon size={64} />
               <span
                 style={{
-                  position: "absolute",
-                  left: 0,
-                  bottom: -10,
-                  width: `${underlineW}%`,
-                  height: 8,
-                  borderRadius: 999,
-                  background:
-                    "linear-gradient(90deg, #00F0FF 0%, #FF176B 65%, #D4FF00 100%)",
-                  boxShadow:
-                    "0 0 24px rgba(0, 240, 255, 0.9), 0 0 36px rgba(255, 23, 107, 0.8)",
+                  fontFamily: serifFont,
+                  fontStyle: "italic",
+                  fontSize: 100,
+                  fontWeight: 400,
+                  color: "#FFFFFF",
+                  lineHeight: 0.9,
+                  paddingRight: 2,
+                }}
+              >
+                3.4M views
+              </span>
+              <svg width="72" height="36" viewBox="0 0 48 24" fill="none">
+                <path
+                  d="M2 20C14 19 22 14 31 9L45 3M45 3L36 3M45 3L43 12"
+                  stroke={BRAND.cyanLight}
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+
+            <span>this week.</span>
+          </div>
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// SCENE 2 (3.2s – 8.0s | Frames 96–240):
+// KINETIC BLOCK-CURSOR TYPING + LIVE INLINE 3-REEL PILL + 3D CASCADE +
+// 3D TUMBLING ICON DROP WITH RADIAL PIXEL-MATRIX WAVE (mathiaschpl)
+// ============================================================================
+
+const Scene2DitherSkyNarrationAndDrop: React.FC = () => {
+  const frame = useCurrentFrame(); // 0..144 (global 96..240)
+  const { fps } = useVideoConfig();
+
+  // Three crisp editorial sub-beats (no teleporting mid-sentence!):
+  // Beat A (0..48): Centered character-by-character typing + live 3-video inline pill
+  // Beat B (48..96): Top-left character-by-character typing + 5-card 3D diagonal cascade
+  // Beat C (96..144): Centered typing + 3D tumbling Vidmake icon drop + radial pixel-matrix wave
+  const isBeatA = frame < 48;
+  const isBeatB = frame >= 48 && frame < 96;
+  const isBeatC = frame >= 96;
+
+  const cursorVisible = Math.floor(frame / 5) % 2 === 0;
+
+  // --- Beat A Typing & Live Video Pill (0..48) ---
+  const lineA1Full = "And you're still ";
+  const lineA1Ital = "wondering";
+  const a1Typed = Math.floor(
+    interpolate(frame, [0, 14], [0, lineA1Full.length + lineA1Ital.length], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    })
+  );
+  const a1Part1 = lineA1Full.slice(0, Math.min(a1Typed, lineA1Full.length));
+  const a1Part2 =
+    a1Typed > lineA1Full.length ? lineA1Ital.slice(0, a1Typed - lineA1Full.length) : "";
+
+  const pillExpand = spring({
+    frame: frame - 15,
+    fps,
+    config: { damping: 15, stiffness: 155, mass: 0.8 },
+  });
+  const pillWidth = interpolate(pillExpand, [0, 1], [0, 206]);
+
+  const lineA2Suffix = "do it?";
+  const a2Typed = Math.floor(
+    interpolate(frame, [20, 30], [0, lineA2Suffix.length], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    })
+  );
+
+  // --- Beat B Typing & 3D Diagonal Cascade (48..96) ---
+  const localB = Math.max(0, frame - 48);
+  const lineB1Full = "Shooting manually takes";
+  const b1Typed = Math.floor(
+    interpolate(localB, [0, 14], [0, lineB1Full.length], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    })
+  );
+  const lineB2Suffix = "Zero reach.";
+  const b2Typed = Math.floor(
+    interpolate(localB, [16, 28], [0, lineB2Suffix.length], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    })
+  );
+
+  const cascadeVideos = [
+    { img: "explore/covers/sources/vidmake/v19-casc-1.jpg", views: "3.4M" },
+    { img: "explore/covers/sources/vidmake/v19-casc-2.jpg", views: "2.8M" },
+    { img: "explore/covers/sources/vidmake/v19-casc-3.jpg", views: "4.1M" },
+    { img: "explore/covers/sources/vidmake/v19-casc-4.jpg", views: "1.9M" },
+    { img: "explore/covers/sources/vidmake/v19-casc-5.jpg", views: "2.6M" },
+  ];
+
+  // --- Beat C Typing + 3D Tumbling Icon Drop + Dotted Pixel Wave (96..144) ---
+  const localC = Math.max(0, frame - 96);
+  const lineC1Full = "What if your entire UGC studio";
+  const c1Typed = Math.floor(
+    interpolate(localC, [0, 14], [0, lineC1Full.length], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    })
+  );
+
+  const iconDropSpring = spring({
+    frame: localC - 8,
+    fps,
+    config: { damping: 13, stiffness: 155, mass: 0.82 },
+  });
+  const pillLockSpring = spring({
+    frame: localC - 23,
+    fps,
+    config: { damping: 15, stiffness: 170, mass: 0.78 },
+  });
+
+  const waveProgress = interpolate(localC, [17, 44], [0, 1], {
+    easing: Easing.out(Easing.cubic),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  return (
+    <AbsoluteFill>
+      <VolumetricSkyWorld blurAmount={18} showTelemetry={!isBeatC} />
+
+      {/* ==================== BEAT 2A (3.2s – 4.8s): CENTERED KINETIC TYPING + LIVE 3-VIDEO PILL ==================== */}
+      {isBeatA && (
+        <AbsoluteFill
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 20,
+          }}
+        >
+          {/* Line 1 pushed by block cursor */}
+          <div
+            style={{
+              fontFamily: interFont,
+              fontSize: 108,
+              fontWeight: 700,
+              letterSpacing: "-0.04em",
+              color: "#FFFFFF",
+              lineHeight: 1.15,
+              display: "flex",
+              alignItems: "center",
+              gap: 14,
+              textShadow: "0 12px 32px rgba(7, 22, 48, 0.35)",
+            }}
+          >
+            <span>{a1Part1}</span>
+            {a1Part2.length > 0 && (
+              <span
+                style={{
+                  color: BRAND.cyanLight,
+                  fontFamily: serifFont,
+                  fontStyle: "italic",
+                  fontWeight: 400,
+                  fontSize: 126,
+                }}
+              >
+                {a1Part2}
+              </span>
+            )}
+            {frame < 15 && (
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 26,
+                  height: 88,
+                  backgroundColor: "#FFFFFF",
+                  opacity: cursorVisible ? 0.95 : 0.25,
                 }}
               />
             )}
-          </span>
-        );
-      })}
-    </div>
-  );
-};
+          </div>
 
-/**
- * PushableRecreateButton renders the 3D tactile "✦ Recreate" button at the bottom-right
- * of the isolated Viral Format container, matching the user's hand-drawn sketch.
- */
-const PushableRecreateButton: React.FC<{
-  relFrame: number;
-  hoverRelFrame: number;
-  clickRelFrame: number;
-  label?: string;
-  doneLabel?: string;
-}> = ({
-  relFrame,
-  hoverRelFrame,
-  clickRelFrame,
-  label = "Recreate",
-  doneLabel = "Recreated ✓",
-}) => {
-  const { fps } = useVideoConfig();
-  const enterSpr = spring({
-    frame: Math.max(0, relFrame),
-    fps,
-    config: { damping: 12, mass: 0.4, stiffness: 320 },
-  });
-
-  const hoverProg = interpolate(
-    relFrame,
-    [hoverRelFrame, hoverRelFrame + 5],
-    [0, 1],
-    CLAMP
-  );
-  const isClicked = relFrame >= clickRelFrame;
-  const isDone = relFrame >= clickRelFrame + 12;
-  const clickAge = Math.max(0, relFrame - clickRelFrame);
-
-  const frontY = isClicked
-    ? interpolate(clickAge, [0, 3, 8], [-12, -2, -10], CLAMP)
-    : interpolate(hoverProg, [0, 1], [-8, -14]);
-
-  const pulseGlow = interpolate(hoverProg, [0, 1], [0.45, 0.95]);
-  const scale = interpolate(enterSpr, [0, 1], [0.7, 1]);
-
-  return (
-    <div
-      style={{
-        position: "relative",
-        width: 280,
-        height: 76,
-        transform: `scale(${scale})`,
-      }}
-    >
-      <div
-        style={{
-          position: "absolute",
-          inset: -8,
-          borderRadius: 24,
-          background: isDone
-            ? "radial-gradient(circle, rgba(0, 240, 255, 0.65) 0%, transparent 72%)"
-            : "radial-gradient(circle, rgba(255, 23, 107, 0.72) 0%, rgba(0, 240, 255, 0.4) 55%, transparent 75%)",
-          filter: "blur(14px)",
-          opacity: pulseGlow,
-        }}
-      />
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          borderRadius: 18,
-          background: isDone
-            ? "linear-gradient(90deg, #0369A1 0%, #0284C7 50%, #0369A1 100%)"
-            : "linear-gradient(90deg, #880E4F 0%, #BE123C 50%, #880E4F 100%)",
-          boxShadow: "0 16px 34px rgba(0, 0, 0, 0.85)",
-        }}
-      />
-      <div
-        style={{
-          position: "relative",
-          width: "100%",
-          height: "100%",
-          borderRadius: 18,
-          background: isDone
-            ? "linear-gradient(135deg, #00F0FF 0%, #38BDF8 100%)"
-            : "linear-gradient(135deg, #FF176B 0%, #FF4D94 55%, #7C3AED 100%)",
-          border: "1.5px solid rgba(255, 255, 255, 0.48)",
-          boxShadow: "inset 0 2px 0 rgba(255, 255, 255, 0.38)",
-          transform: `translateY(${frontY}px)`,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 12,
-          color: isDone ? "#03040A" : "#FFFFFF",
-        }}
-      >
-        <span
-          style={{
-            fontSize: 28,
-            lineHeight: 1,
-            transform: `rotate(${isClicked ? clickAge * 24 : 0}deg)`,
-            display: "inline-block",
-          }}
-        >
-          ✦
-        </span>
-        <span
-          style={{
-            fontFamily: DISPLAY_FONT,
-            fontWeight: 900,
-            fontSize: 28,
-            letterSpacing: "-0.02em",
-            textTransform: "uppercase",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {isDone ? doneLabel : isClicked ? "Recreating..." : label}
-        </span>
-      </div>
-    </div>
-  );
-};
-
-/**
- * WorkflowTopBanner renders the sleek top step indicator ("01 / HOOK VIDEO", "02 / TALKING HEAD", "03 / SLIDESHOW").
- */
-const WorkflowTopBanner: React.FC<{
-  stepNum: string;
-  workflowName: string;
-  activeStage: 0 | 1 | 2;
-  accentColor: string;
-}> = ({ stepNum, workflowName, activeStage, accentColor }) => {
-  const stages = [
-    "1. BROWSE VIRAL LIBRARY",
-    "2. CLICK ✦ RECREATE",
-    "3. RECREATED FOR YOUR SAAS",
-  ];
-
-  return (
-    <div
-      style={{
-        position: "absolute",
-        top: 32,
-        left: 56,
-        right: 56,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        zIndex: 80,
-        pointerEvents: "none",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 16,
-          padding: "10px 24px",
-          borderRadius: 999,
-          backgroundColor: "rgba(7, 9, 16, 0.88)",
-          border: `1.5px solid ${accentColor}`,
-          boxShadow: `0 14px 36px rgba(0, 0, 0, 0.85), 0 0 24px ${accentColor}44`,
-        }}
-      >
-        <span
-          style={{
-            fontFamily: DISPLAY_FONT,
-            fontWeight: 900,
-            fontSize: 22,
-            color: accentColor,
-            letterSpacing: "0.08em",
-          }}
-        >
-          {stepNum}
-        </span>
-        <span
-          style={{
-            width: 1.5,
-            height: 20,
-            backgroundColor: "rgba(255, 255, 255, 0.22)",
-          }}
-        />
-        <span
-          style={{
-            fontFamily: DISPLAY_FONT,
-            fontWeight: 900,
-            fontSize: 24,
-            color: "#FFFFFF",
-            letterSpacing: "-0.02em",
-            textTransform: "uppercase",
-          }}
-        >
-          {workflowName}
-        </span>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        {stages.map((label, idx) => {
-          const isCurrent = idx === activeStage;
-          const isPassed = idx < activeStage;
-          return (
+          {/* Line 2: "how [ 3 live moving viral reels ] do it? ▊" */}
+          {frame >= 14 && (
             <div
-              key={label}
               style={{
-                padding: "9px 20px",
-                borderRadius: 999,
-                backgroundColor: isCurrent
-                  ? accentColor
-                  : isPassed
-                    ? "rgba(0, 240, 255, 0.14)"
-                    : "rgba(15, 18, 28, 0.78)",
-                border: isCurrent
-                  ? "1.5px solid #FFFFFF"
-                  : isPassed
-                    ? "1.5px solid rgba(0, 240, 255, 0.5)"
-                    : "1px solid rgba(255, 255, 255, 0.14)",
-                boxShadow: isCurrent ? `0 0 26px ${accentColor}88` : "none",
-                fontFamily: DISPLAY_FONT,
-                fontWeight: 800,
-                fontSize: 16,
-                letterSpacing: "0.06em",
-                color: isCurrent
-                  ? "#03040A"
-                  : isPassed
-                    ? "#00F0FF"
-                    : "rgba(255, 255, 255, 0.52)",
-                textTransform: "uppercase",
+                fontFamily: interFont,
+                fontSize: 108,
+                fontWeight: 700,
+                letterSpacing: "-0.04em",
+                color: "#FFFFFF",
+                lineHeight: 1.15,
+                marginTop: 12,
+                display: "flex",
+                alignItems: "center",
+                gap: 16,
+                textShadow: "0 12px 32px rgba(7, 22, 48, 0.35)",
               }}
             >
-              {label}
+              <span>how</span>
+
+              {/* Live 3-Video Capsule (single compositor stream with SVG 3-slot rounded clip) */}
+              <div
+                style={{
+                  width: Math.max(58, pillWidth), zoom: 1.55,
+                  height: 70,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(255,255,255,0.94)",
+                  border: "2.5px solid #FFFFFF",
+                  boxShadow: "0 18px 40px rgba(5, 18, 42, 0.28)",
+                  overflow: "hidden",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  padding: "4px 8px",
+                }}
+              >
+                <svg width="0" height="0" style={{ position: "absolute" }}>
+                  <defs>
+                    <clipPath id="inline3Clip" clipPathUnits="userSpaceOnUse">
+                      <rect x="0" y="0" width="56" height="56" rx="12" ry="12" />
+                      <rect x="62" y="0" width="56" height="56" rx="12" ry="12" />
+                      <rect x="124" y="0" width="56" height="56" rx="12" ry="12" />
+                    </clipPath>
+                  </defs>
+                </svg>
+                <div style={{ position: "relative", width: 180, height: 56, flexShrink: 0 }}>
+                  <OffthreadVideo
+                    src={staticFile("explore/covers/sources/vidmake/v19-inline-3up.mp4")}
+                    muted
+                    style={{
+                      width: 180,
+                      height: 56,
+                      objectFit: "fill",
+                      clipPath: "url(#inline3Clip)",
+                    }}
+                  />
+                  {[0, 62, 124].map((xPos) => (
+                    <div
+                      key={xPos}
+                      style={{
+                        position: "absolute",
+                        left: xPos,
+                        top: 0,
+                        width: 56,
+                        height: 56,
+                        borderRadius: 12,
+                        border: "1px solid rgba(15,23,42,0.14)",
+                        pointerEvents: "none",
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <span>{lineA2Suffix.slice(0, a2Typed)}</span>
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 26,
+                  height: 88,
+                  backgroundColor: "#FFFFFF",
+                  opacity: cursorVisible ? 0.95 : 0.2,
+                  marginLeft: 2,
+                }}
+              />
             </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
+          )}
+        </AbsoluteFill>
+      )}
 
-/**
- * ViralLibrary4x2Grid renders the Left Box of the user's hand-drawn sketch:
- * An 8-card (4 columns x 2 rows) dark-glass library of proven viral videos/slideshows,
- * with all 8 cards fitting cleanly inside the container (`minmax(0, 1fr)`).
- */
-const ViralLibrary4x2Grid: React.FC<{
-  relFrame: number;
-  thumbnails: string[];
-  meta: Array<{ views: string; tag: string; niche: string }>;
-  selectedIndex: number;
-  highlightRelFrame: number;
-  accentColor: string;
-  libraryTitle: string;
-}> = ({
-  relFrame,
-  thumbnails,
-  meta,
-  selectedIndex,
-  highlightRelFrame,
-  accentColor,
-  libraryTitle,
-}) => {
-  const { fps } = useVideoConfig();
-  const containerSpr = spring({
-    frame: Math.max(0, relFrame),
-    fps,
-    config: { damping: 13, mass: 0.45, stiffness: 280 },
-  });
-
-  const scale = interpolate(containerSpr, [0, 1], [0.9, 1]);
-  const rotateX = interpolate(containerSpr, [0, 1], [10, 2]);
-
-  return (
-    <div
-      style={{
-        position: "relative",
-        width: 1520,
-        height: 820,
-        marginTop: 52,
-        borderRadius: 32,
-        backgroundColor: "rgba(8, 11, 20, 0.88)",
-        border: "1.5px solid rgba(255, 255, 255, 0.18)",
-        boxShadow:
-          "0 40px 95px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
-        padding: "22px 34px 28px 34px",
-        display: "flex",
-        flexDirection: "column",
-        transform: `perspective(1400px) rotateX(${rotateX}deg) scale(${scale})`,
-      }}
-    >
-      {/* Library Container Header */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 16,
-          flexShrink: 0,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <span
+      {/* ==================== BEAT 2B (4.8s – 6.4s): TOP-LEFT KINETIC TYPING + 5-CARD 3D STAIRCASE ==================== */}
+      {isBeatB && (
+        <AbsoluteFill>
+          <div
             style={{
-              width: 12,
-              height: 12,
-              borderRadius: "50%",
-              backgroundColor: accentColor,
-              boxShadow: `0 0 14px ${accentColor}`,
-            }}
-          />
-          <span
-            style={{
-              fontFamily: DISPLAY_FONT,
-              fontWeight: 900,
-              fontSize: 26,
-              letterSpacing: "-0.02em",
-              color: "#FFFFFF",
-              textTransform: "uppercase",
+              position: "absolute",
+              left: 112,
+              top: 132,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              zIndex: 25,
             }}
           >
-            {libraryTitle}
-          </span>
-        </div>
-        <div
-          style={{
-            padding: "6px 18px",
-            borderRadius: 999,
-            backgroundColor: "rgba(255, 255, 255, 0.08)",
-            border: "1px solid rgba(255, 255, 255, 0.16)",
-            fontFamily: SANS_FONT,
-            fontWeight: 700,
-            fontSize: 15,
-            color: "#E2E8F0",
-          }}
-        >
-          🔥 10,000+ Proven Viral Formats
-        </div>
-      </div>
-
-      {/* 4 Columns x 2 Rows Grid — Explicit minmax(0, 1fr) so both rows fit 100% cleanly! */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-          gridTemplateRows: "repeat(2, minmax(0, 1fr))",
-          gap: 18,
-          flex: 1,
-          minHeight: 0,
-        }}
-      >
-        {thumbnails.slice(0, 8).map((src, idx) => {
-          const cardDelay = idx * 1.4;
-          const cardSpr = spring({
-            frame: Math.max(0, relFrame - cardDelay),
-            fps,
-            config: { damping: 13, mass: 0.4, stiffness: 300 },
-          });
-
-          const isSelected = idx === selectedIndex;
-          const isHighlighted = isSelected && relFrame >= highlightRelFrame;
-          const highlightSpr = isHighlighted
-            ? spring({
-                frame: relFrame - highlightRelFrame,
-                fps,
-                config: { damping: 10, mass: 0.38, stiffness: 360 },
-              })
-            : 0;
-
-          const cardScale =
-            interpolate(cardSpr, [0, 1], [0.82, 1]) *
-            interpolate(highlightSpr, [0, 1], [1, 1.04]);
-          const dimOthers =
-            relFrame >= highlightRelFrame && !isSelected
-              ? interpolate(
-                  relFrame,
-                  [highlightRelFrame, highlightRelFrame + 10],
-                  [1, 0.35],
-                  CLAMP
-                )
-              : 1;
-
-          const itemMeta = meta[idx] ?? {
-            views: "2.5M",
-            tag: "Viral",
-            niche: "SaaS",
-          };
-
-          return (
             <div
-              key={idx}
               style={{
-                position: "relative",
-                minHeight: 0,
-                height: "100%",
-                borderRadius: 18,
-                overflow: "hidden",
-                backgroundColor: "#0D111C",
-                border: isHighlighted
-                  ? `3px solid ${accentColor}`
-                  : "1.5px solid rgba(255, 255, 255, 0.14)",
-                boxShadow: isHighlighted
-                  ? `0 0 38px ${accentColor}, 0 20px 44px rgba(0, 0, 0, 0.9)`
-                  : "0 12px 28px rgba(0, 0, 0, 0.75)",
-                transform: `scale(${cardScale})`,
-                opacity: dimOthers,
-                zIndex: isHighlighted ? 25 : 5,
+                fontFamily: interFont,
+                fontSize: 94,
+                fontWeight: 700,
+                letterSpacing: "-0.04em",
+                color: "#FFFFFF",
+                lineHeight: 1.15,
+                textShadow: "0 12px 32px rgba(7, 22, 48, 0.35)",
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
               }}
             >
-              <Img
-                src={src}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  objectPosition: "center 22%",
-                }}
-              />
+              <span>{lineB1Full.slice(0, b1Typed)}</span>
+              {localB < 15 && (
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 24,
+                    height: 76,
+                    backgroundColor: "#FFFFFF",
+                    opacity: cursorVisible ? 0.95 : 0.25,
+                  }}
+                />
+              )}
+            </div>
+
+            {localB >= 14 && (
               <div
                 style={{
-                  position: "absolute",
-                  inset: 0,
-                  background:
-                    "linear-gradient(180deg, rgba(0,0,0,0.48) 0%, transparent 32%, transparent 56%, rgba(0,0,0,0.88) 100%)",
-                }}
-              />
-              <div
-                style={{
-                  position: "absolute",
-                  top: 10,
-                  left: 10,
-                  right: 10,
+                  marginTop: 16,
                   display: "flex",
-                  justifyContent: "space-between",
                   alignItems: "center",
+                  gap: 16,
+                  fontFamily: interFont,
+                  fontSize: 90,
+                  fontWeight: 700,
+                  letterSpacing: "-0.04em",
+                  color: "#FFFFFF",
+                  textShadow: "0 10px 28px rgba(5,18,42,0.35)",
                 }}
               >
                 <span
                   style={{
-                    padding: "4px 10px",
+                    padding: "4px 22px",
                     borderRadius: 999,
-                    backgroundColor: "rgba(0, 0, 0, 0.78)",
-                    border: "1px solid rgba(255, 255, 255, 0.2)",
-                    fontFamily: SANS_FONT,
-                    fontWeight: 800,
-                    fontSize: 12.5,
-                    color: "#FFFFFF",
+                    backgroundColor: "rgba(5, 7, 11, 0.58)",
+                    border: "1.5px solid rgba(255,255,255,0.42)",
+                    color: BRAND.cyanLight,
+                    fontFamily: serifFont,
+                    fontStyle: "italic",
+                    fontWeight: 400,
+                    fontSize: 96,
                   }}
                 >
-                  🔥 {itemMeta.views}
+                  14 days.
                 </span>
+                <span>{lineB2Suffix.slice(0, b2Typed)}</span>
                 <span
                   style={{
-                    padding: "4px 10px",
-                    borderRadius: 999,
-                    backgroundColor: isHighlighted
-                      ? accentColor
-                      : "rgba(255, 23, 107, 0.85)",
-                    fontFamily: SANS_FONT,
-                    fontWeight: 800,
-                    fontSize: 11.5,
-                    color: isHighlighted ? "#03040A" : "#FFFFFF",
-                    textTransform: "uppercase",
+                    display: "inline-block",
+                    width: 24,
+                    height: 76,
+                    backgroundColor: "#FFFFFF",
+                    opacity: cursorVisible ? 0.95 : 0.2,
                   }}
-                >
-                  {itemMeta.tag}
-                </span>
+                />
               </div>
+            )}
+          </div>
+
+          {/* 5-Card Diagonal 3D Viral Reel Staircase */}
+          {cascadeVideos.map((v, i) => {
+            const cardSp = spring({
+              frame: localB - i * 3,
+              fps,
+              config: { damping: 14, stiffness: 160, mass: 0.75 },
+            });
+            const baseX = 740 + i * 198;
+            const baseY = 560 - i * 90;
+            const yOffset = interpolate(cardSp, [0, 1], [110, 0]);
+            const scale = interpolate(cardSp, [0, 1], [0.76, 1]);
+
+            return (
               <div
+                key={i}
                 style={{
                   position: "absolute",
-                  bottom: 10,
-                  left: 12,
-                  right: 12,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
+                  left: baseX,
+                  top: baseY + yOffset,
+                  width: 214,
+                  height: 362,
+                  borderRadius: 22,
+                  padding: 5,
+                  backgroundColor: "rgba(255,255,255,0.90)",
+                  boxShadow: "0 28px 60px rgba(5, 15, 35, 0.38)",
+                  transform: `scale(${scale}) rotate(${(i - 2) * 2.2}deg)`,
+                  opacity: cardSp,
+                  zIndex: 10 + i,
                 }}
               >
-                <span
+                <div
                   style={{
-                    fontFamily: DISPLAY_FONT,
-                    fontWeight: 800,
-                    fontSize: 16,
-                    color: "#FFFFFF",
+                    width: "100%",
+                    height: "100%",
+                    borderRadius: 18,
+                    overflow: "hidden",
+                    position: "relative",
+                    backgroundColor: "#0B0F19",
                   }}
                 >
-                  {itemMeta.niche}
-                </span>
-                {isHighlighted && (
-                  <span
+                  <Img
+                    src={staticFile(v.img)}
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                  <div
                     style={{
-                      padding: "4px 12px",
+                      position: "absolute",
+                      top: 10,
+                      left: 10,
+                      padding: "4px 10px",
                       borderRadius: 999,
-                      backgroundColor: accentColor,
-                      color: "#03040A",
-                      fontFamily: DISPLAY_FONT,
-                      fontWeight: 900,
-                      fontSize: 12.5,
-                      textTransform: "uppercase",
-                      boxShadow: `0 0 16px ${accentColor}`,
+                      backgroundColor: "rgba(5, 7, 11, 0.74)",
+                      backdropFilter: "blur(8px)",
+                      fontFamily: monoFont,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "#FFFFFF",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 5,
                     }}
                   >
-                    ✦ Select
-                  </span>
-                )}
+                    <VidmakeMarkSVG size={11} />
+                    {v.views}
+                  </div>
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
-/**
- * IsolatedViralCardWithRecreate renders the Right Box of the user's hand-drawn sketch:
- * - Header at top: "VIRAL HOOK" / "VIRAL TALKING HEAD" / "VIRAL SLIDESHOW"
- * - Center vertical card showing the selected viral video/slideshow
- * - Bottom-right: The tactile "✦ Recreate" button pill that the cursor clicks!
- */
-const IsolatedViralCardWithRecreate: React.FC<{
-  relFrame: number;
-  headerTitle: string;
-  viewsLabel: string;
-  nicheLabel: string;
-  accentColor: string;
-  hoverRelFrame: number;
-  clickRelFrame: number;
-  mediaNode: React.ReactNode;
-}> = ({
-  relFrame,
-  headerTitle,
-  viewsLabel,
-  nicheLabel,
-  accentColor,
-  hoverRelFrame,
-  clickRelFrame,
-  mediaNode,
-}) => {
-  const { fps } = useVideoConfig();
-  const snapSpr = spring({
-    frame: Math.max(0, relFrame),
-    fps,
-    config: { damping: 12, mass: 0.4, stiffness: 330 },
-  });
-
-  const scale = interpolate(snapSpr, [0, 0.7, 1], [0.68, 1.04, 1]);
-  const rotateY = interpolate(snapSpr, [0, 1], [-16, 0]);
-  const isClicked = relFrame >= clickRelFrame;
-
-  return (
-    <div
-      style={{
-        position: "relative",
-        width: 1180,
-        height: 810,
-        marginTop: 48,
-        borderRadius: 36,
-        backgroundColor: "rgba(9, 12, 22, 0.9)",
-        border: `2px solid ${isClicked ? "#00F0FF" : accentColor}`,
-        boxShadow: `0 44px 110px rgba(0, 0, 0, 0.95), 0 0 60px ${accentColor}38`,
-        padding: "32px 48px",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "space-between",
-        transform: `perspective(1300px) rotateY(${rotateY}deg) scale(${scale})`,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 6,
-        }}
-      >
-        <div
-          style={{
-            fontFamily: DISPLAY_FONT,
-            fontWeight: 900,
-            fontSize: 54,
-            lineHeight: 0.92,
-            letterSpacing: "-0.035em",
-            color: "#FFFFFF",
-            textTransform: "uppercase",
-            textShadow: `0 0 28px ${accentColor}88`,
-          }}
-        >
-          {headerTitle}
-        </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            fontFamily: SANS_FONT,
-            fontWeight: 700,
-            fontSize: 18,
-            color: "#94A3B8",
-          }}
-        >
-          <span style={{ color: accentColor }}>🔥 {viewsLabel}</span>
-          <span>•</span>
-          <span>{nicheLabel}</span>
-        </div>
-      </div>
-
-      <div
-        style={{
-          position: "relative",
-          width: 348,
-          height: 590,
-          borderRadius: 26,
-          overflow: "hidden",
-          backgroundColor: "#05070E",
-          border: "2px solid rgba(255, 255, 255, 0.28)",
-          boxShadow:
-            "0 30px 75px rgba(0, 0, 0, 0.92), 0 0 42px rgba(255, 23, 107, 0.28)",
-        }}
-      >
-        {mediaNode}
-      </div>
-
-      <div
-        style={{
-          position: "absolute",
-          right: 54,
-          bottom: 42,
-        }}
-      >
-        <PushableRecreateButton
-          relFrame={relFrame}
-          hoverRelFrame={hoverRelFrame}
-          clickRelFrame={clickRelFrame}
-          label="Recreate"
-          doneLabel="Recreated ✓"
-        />
-      </div>
-
-      <div
-        style={{
-          position: "absolute",
-          left: 54,
-          bottom: 56,
-          display: "flex",
-          flexDirection: "column",
-          gap: 6,
-        }}
-      >
-        <span
-          style={{
-            fontFamily: DISPLAY_FONT,
-            fontWeight: 800,
-            fontSize: 20,
-            color: "#00F0FF",
-            textTransform: "uppercase",
-            letterSpacing: "0.06em",
-          }}
-        >
-          ✦ 1-CLICK CLONE ENGINE
-        </span>
-        <span
-          style={{
-            fontFamily: SANS_FONT,
-            fontWeight: 600,
-            fontSize: 16,
-            color: "rgba(255, 255, 255, 0.68)",
-            maxWidth: 260,
-          }}
-        >
-          Keeps the exact viral pacing, camera & structure for your brand.
-        </span>
-      </div>
-    </div>
-  );
-};
-
-export const VidmakeLaunchPromo: React.FC = () => {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-
-  // Audio Assets — High-Momentum Fastlane Rhythm + Synced UI SFX
-  const fastlaneMusicSrc = staticFile(
-    "explore/covers/sources/vidmake/fastlane-music.mp3"
-  );
-  const sfxImpactSrc = staticFile(
-    "explore/covers/sources/vidmake/sfx-impact.mp3"
-  );
-  const sfxWhooshSrc = staticFile(
-    "explore/covers/sources/vidmake/sfx-whoosh.mp3"
-  );
-  const sfxClickSrc = staticFile(
-    "explore/covers/sources/vidmake/sfx-click.mp3"
-  );
-  const sfxPopSrc = staticFile("explore/covers/sources/vidmake/sfx-pop.mp3");
-
-  // Workflow Media Assets (Authentic AI Character + Hook + Demo + Talking Head)
-  const aiCharFemaleFinalSrc = staticFile(
-    "explore/covers/sources/aichar/aichar-part2-female-final.jpg"
-  );
-  const aiCharTraitLatinaSrc = staticFile(
-    "explore/covers/sources/aichar/eth-latina.png"
-  );
-  const aiCharTraitMiddleEasternSrc = staticFile(
-    "explore/covers/sources/aichar/eth-middle-eastern.png"
-  );
-  const aiCharTraitEastAsianSrc = staticFile(
-    "explore/covers/sources/aichar/eth-east-asian.png"
-  );
-
-  const hookRecreatedVideoSrc = staticFile(
-    "explore/covers/sources/hook-recreated-video.mp4"
-  );
-  const audioDragVideoSrc = staticFile(
-    "explore/covers/sources/vidmake/audio-drag-video.mp4"
-  );
-  const thRecreatedVideoSrc = staticFile(
-    "explore/covers/sources/talking-head-source.mp4"
-  );
-
-  const MONO_FONT = "'JetBrains Mono', monospace";
-  const CLEAN_SANS =
-    "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-
-  // =========================================================================
-  // VIDMAKE DESIGN TOKENS (from app/globals.css .dark)
-  //   --background: #121212
-  //   --card: #292929 / --surface-subtle: #242424
-  //   --brand / --primary: #0078D4 (Vidmake Primary Blue)
-  //   --instagram-orange: #FF5A1F / #FF7A18 (Warm Viral Accent)
-  //   --success: #10B981 / #46B879 (Emerald Completion)
-  // =========================================================================
-  const VIDMAKE_BLUE = "#0078D4";
-  const VIDMAKE_BLUE_BRIGHT = "#38BDF8";
-  const VIDMAKE_ORANGE = "#FF7A18";
-  const VIDMAKE_EMERALD = "#10B981";
-  const VIDMAKE_EMERALD_TEXT = "#34D399";
-
-  // Shared 3-Square L-Grid Spinner (in Vidmake Primary Blue #0078D4)
-  const spinnerStep = Math.floor(frame / 3) % 4;
-  const slotCoords = [
-    { x: 2, y: 2 },
-    { x: 18, y: 2 },
-    { x: 18, y: 18 },
-    { x: 2, y: 18 },
-  ];
-  const activeSlots = [
-    slotCoords[(spinnerStep + 0) % 4],
-    slotCoords[(spinnerStep + 1) % 4],
-    slotCoords[(spinnerStep + 2) % 4],
-  ];
-
-  const renderThreeSquareSpinner = () => (
-    <div
-      style={{
-        width: 40,
-        height: 40,
-        borderRadius: 10,
-        backgroundColor: "rgba(0, 120, 212, 0.18)",
-        border: "1.5px solid rgba(56, 189, 248, 0.72)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-        boxShadow: "0 0 18px rgba(0, 120, 212, 0.42)",
-      }}
-    >
-      <svg width="28" height="28" viewBox="0 0 32 32">
-        {activeSlots.map((slot, idx) => (
-          <rect
-            key={idx}
-            x={slot.x}
-            y={slot.y}
-            width="12"
-            height="12"
-            rx="3"
-            fill={idx === 0 ? VIDMAKE_BLUE_BRIGHT : "#FFFFFF"}
-          />
-        ))}
-      </svg>
-    </div>
-  );
-
-  const renderCompletedBadge = () => (
-    <div
-      style={{
-        width: 40,
-        height: 40,
-        borderRadius: 10,
-        backgroundColor: "rgba(16, 185, 129, 0.16)",
-        border: "1.5px solid rgba(52, 211, 153, 0.72)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-        fontFamily: CLEAN_SANS,
-        fontWeight: 800,
-        fontSize: 20,
-        color: VIDMAKE_EMERALD_TEXT,
-      }}
-    >
-      ✓
-    </div>
-  );
-
-  // Fastlane-Inspired Camera Momentum:
-  // Smoothly zooms into the Input Bar while typing so the viewer can read the prompt clearly,
-  // then whip-pans back out to 1.0x when Send is clicked!
-  const getTypingCameraTransform = (
-    typeStart: number,
-    clickFrame: number
-  ) => {
-    if (frame < typeStart - 6 || frame > clickFrame + 16) {
-      return "none";
-    }
-    const zoomIn = interpolate(
-      frame,
-      [typeStart - 6, typeStart + 14],
-      [0, 1],
-      CLAMP
-    );
-    const zoomOut = interpolate(
-      frame,
-      [clickFrame, clickFrame + 12],
-      [0, 1],
-      CLAMP
-    );
-    const activeZoom = zoomIn * (1 - zoomOut);
-    const scale = 1 + activeZoom * 0.15;
-    const tiltX = activeZoom * 2.0;
-    return `perspective(1600px) scale(${scale.toFixed(4)}) rotateX(${tiltX.toFixed(2)}deg)`;
-  };
-
-  return (
-    <AbsoluteFill
-      style={{
-        backgroundColor: "#121212",
-        overflow: "hidden",
-        fontFamily: SANS_FONT,
-      }}
-    >
-      {/* =================================================================== */}
-      {/* UPGRADED HIGH-MOMENTUM AUDIO TRACK + SYNCED TRANSITION SFX          */}
-      {/* =================================================================== */}
-      <Audio
-        src={fastlaneMusicSrc}
-        startFrom={60}
-        volume={(f) =>
-          interpolate(f, [0, 15, 1045, 1080], [0, 0.48, 0.48, 0], CLAMP)
-        }
-      />
-      {[4, 46, 150, 212, 258, 376, 424, 462, 590, 624, 780, 862, 968, 1040].map(
-        (f) => (
-          <Sequence key={`impact-${f}`} from={f} durationInFrames={30}>
-            <Audio src={sfxImpactSrc} volume={0.52} />
-          </Sequence>
-        )
+            );
+          })}
+        </AbsoluteFill>
       )}
-      {[44, 100, 168, 240, 336, 386, 448, 548, 676, 738, 926].map((f) => (
-        <Sequence key={`whoosh-${f}`} from={f} durationInFrames={24}>
-          <Audio src={sfxWhooshSrc} volume={0.55} />
-        </Sequence>
-      ))}
-      {[150, 212, 376, 424, 590, 676, 780, 968].map((f) => (
-        <Sequence key={`click-${f}`} from={f} durationInFrames={18}>
-          <Audio src={sfxClickSrc} volume={0.78} />
-        </Sequence>
-      ))}
-      {[254, 294, 458, 502, 624, 694, 788, 862, 1012, 1040].map((f) => (
-        <Sequence key={`pop-${f}`} from={f} durationInFrames={18}>
-          <Audio src={sfxPopSrc} volume={0.64} />
-        </Sequence>
-      ))}
 
-      <style>
-        {`
-          @font-face {
-            font-family: 'Silkscreen Pixel';
-            font-style: normal;
-            font-weight: 400;
-            src: url('${staticFile("fonts/silkscreen-400.woff2")}') format('woff2');
-          }
-          @font-face {
-            font-family: 'JetBrains Mono';
-            font-style: normal;
-            font-weight: 700;
-            src: url('${staticFile("fonts/jetbrains-mono-700.woff2")}') format('woff2');
-          }
-        `}
-      </style>
-
-      {/* =================================================================== */}
-      {/* VIDMAKE DARK STUDIO STAGE (#121212 + #0078D4 Blue + #FF5A1F Orange) */}
-      {/* =================================================================== */}
-      {(() => {
-        const orangeShiftX = interpolate(
-          frame,
-          [0, 100, 220, 336, 548, 738, 926, 1080],
-          [24, 60, 32, 58, 28, 62, 36, 52],
-          CLAMP
-        );
-        return (
-          <AbsoluteFill
-            style={{ backgroundColor: "#121212", pointerEvents: "none" }}
-          >
-            {/* Subtle Studio Grid Texture */}
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                backgroundImage:
-                  "radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px)",
-                backgroundSize: "36px 36px",
-                opacity: 0.45,
-              }}
-            />
-            {/* Vidmake Primary Blue (#0078D4) Horizon Glow */}
-            <div
-              style={{
-                position: "absolute",
-                left: "-15%",
-                right: "-15%",
-                bottom: "-28%",
-                height: "76%",
-                background:
-                  "radial-gradient(ellipse 85% 65% at 50% 100%, rgba(0, 120, 212, 0.78) 0%, rgba(0, 88, 168, 0.48) 40%, rgba(18, 18, 18, 0) 76%)",
-                filter: "blur(38px)",
-              }}
-            />
-            {/* Vidmake Warm Orange (#FF5A1F / #FF7A18) Secondary Studio Bloom */}
-            <div
-              style={{
-                position: "absolute",
-                left: `${orangeShiftX - 25}%`,
-                bottom: "-18%",
-                width: "54%",
-                height: "60%",
-                background:
-                  "radial-gradient(ellipse at 50% 85%, rgba(255, 90, 31, 0.62) 0%, rgba(214, 41, 118, 0.28) 48%, rgba(18, 18, 18, 0) 78%)",
-                filter: "blur(48px)",
-                opacity: 0.78,
-              }}
-            />
-          </AbsoluteFill>
-        );
-      })()}
-
-      {/* =================================================================== */}
-      {/* OPENING TITLE BEATS (Frames 0–100 / 0.0s–3.33s):                    */}
-      {/*   Beat 1 (0–44):   "Introducing Vidmake" + 3D 4-Point Blue/Orange   */}
-      {/*   Beat 2 (44–100): "Higgsfield for / SaaS & Sales Marketing"        */}
-      {/* =================================================================== */}
-      {frame < 100 && (
+      {/* ==================== BEAT 2C (6.4s – 8.0s): 3D TUMBLING ICON DROP + PIXEL-MATRIX WAVE ==================== */}
+      {isBeatC && (
         <AbsoluteFill
           style={{
             display: "flex",
@@ -1272,3114 +881,1917 @@ export const VidmakeLaunchPromo: React.FC = () => {
             justifyContent: "center",
           }}
         >
-          {(() => {
-            const beat1Chars = Array.from("Introducing Vidmake");
-            const beat1ExitOpacity = interpolate(frame, [35, 43], [1, 0], CLAMP);
-            const beat1ExitBlur = interpolate(frame, [35, 43], [0, 12], CLAMP);
-            const beat1ExitScale = interpolate(frame, [35, 43], [1, 0.94], CLAMP);
-
-            const starEnterSpr = spring({
-              frame: Math.max(0, frame - 1),
-              fps,
-              config: { damping: 12, mass: 0.42, stiffness: 250 },
-            });
-            const starScale =
-              interpolate(starEnterSpr, [0, 1], [1.45, 1]) *
-              interpolate(frame, [28, 39], [1, 0], CLAMP);
-            const starY = interpolate(starEnterSpr, [0, 1], [58, 0]);
-            const starRot = interpolate(frame, [0, 39], [-18, 28], CLAMP);
-            const starOpacity =
-              interpolate(frame, [0, 5], [0, 1], CLAMP) *
-              interpolate(frame, [28, 39], [1, 0], CLAMP);
-
-            const b2Rel = frame - 44;
-            const beat2ExitOpacity = interpolate(frame, [89, 99], [1, 0], CLAMP);
-            const beat2ExitBlur = interpolate(frame, [89, 99], [0, 12], CLAMP);
-            const beat2ExitScale = interpolate(frame, [89, 99], [1, 0.94], CLAMP);
-
-            const beat2Line1Words = [
-              { text: "Higgsfield", color: "#F5F3F0", delay: 0 },
-              { text: "for", color: VIDMAKE_BLUE_BRIGHT, delay: 5 },
-            ];
-            const beat2Line2Words = [
-              { text: "SaaS", color: "#F5F3F0", delay: 9 },
-              { text: "&", color: "rgba(245,243,240,0.72)", delay: 13 },
-              { text: "Sales", color: "#F5F3F0", delay: 17 },
-              { text: "Marketing", color: VIDMAKE_ORANGE, delay: 21 },
-            ];
-
-            const dropletProg = interpolate(b2Rel, [3, 24], [0, 1], CLAMP);
-            const dropletX = interpolate(dropletProg, [0, 1], [-140, 165]);
-            const dropletY =
-              interpolate(dropletProg, [0, 0.5, 1], [-55, -110, -18]) +
-              Math.sin(dropletProg * Math.PI) * -28;
-            const dropletOpacity = interpolate(
-              b2Rel,
-              [3, 8, 20, 26],
-              [0, 1, 0.9, 0],
-              CLAMP
-            );
-
-            return (
-              <div
-                style={{
-                  position: "relative",
-                  width: 1680,
-                  height: 920,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                {frame < 44 && (
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      transform: `scale(${beat1ExitScale})`,
-                      opacity: beat1ExitOpacity,
-                      filter:
-                        beat1ExitBlur > 0.2 ? `blur(${beat1ExitBlur}px)` : "none",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        whiteSpace: "pre",
-                      }}
-                    >
-                      {beat1Chars.map((ch, idx) => {
-                        const cStart = 1 + idx * 0.85;
-                        const cRel = frame - cStart;
-                        const cOpacity = interpolate(
-                          cRel,
-                          [0, 3, 7],
-                          [0, 0.42, 1],
-                          CLAMP
-                        );
-                        const cBlur = interpolate(
-                          cRel,
-                          [0, 3, 7],
-                          [10, 3, 0],
-                          CLAMP
-                        );
-                        const cY = interpolate(cRel, [0, 7], [10, 0], CLAMP);
-
-                        return (
-                          <span
-                            key={idx}
-                            style={{
-                              display: "inline-block",
-                              fontFamily: CLEAN_SANS,
-                              fontWeight: 700,
-                              fontSize: 92,
-                              lineHeight: 1.08,
-                              letterSpacing: "-0.035em",
-                              color: "#F5F3F0",
-                              opacity: cOpacity,
-                              transform: `translate3d(0, ${cY}px, 0)`,
-                              filter: cBlur > 0.2 ? `blur(${cBlur}px)` : "none",
-                            }}
-                          >
-                            {ch}
-                          </span>
-                        );
-                      })}
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: 22,
-                        transform: `translate3d(0, ${starY}px, 0) scale(${starScale}) rotate(${starRot}deg)`,
-                        opacity: starOpacity,
-                        filter:
-                          "drop-shadow(0 0 24px rgba(0, 120, 212, 0.92)) drop-shadow(0 0 48px rgba(255, 122, 24, 0.55))",
-                      }}
-                    >
-                      <svg width="96" height="96" viewBox="0 0 100 100">
-                        <defs>
-                          <radialGradient
-                            id="vidmakeStarGrad"
-                            cx="50%"
-                            cy="50%"
-                            r="50%"
-                          >
-                            <stop offset="0%" stopColor="#FFFFFF" />
-                            <stop offset="40%" stopColor="#38BDF8" />
-                            <stop offset="75%" stopColor="#0078D4" />
-                            <stop offset="100%" stopColor="#FF7A18" />
-                          </radialGradient>
-                        </defs>
-                        <path
-                          d="M50 4 C54 34, 66 46, 96 50 C66 54, 54 66, 50 96 C46 66, 34 54, 4 50 C34 46, 46 34, 50 4 Z"
-                          fill="url(#vidmakeStarGrad)"
-                        />
-                        <path
-                          d="M50 14 C52.5 36, 64 47.5, 86 50 C64 52.5, 52.5 64, 50 86 C47.5 64, 36 52.5, 14 50 C36 47.5, 47.5 36, 50 14 Z"
-                          fill="#FFFFFF"
-                          opacity="0.75"
-                        />
-                      </svg>
-                    </div>
-                  </div>
-                )}
-
-                {frame >= 44 && (
-                  <div
-                    style={{
-                      position: "relative",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 10,
-                      transform: `scale(${beat2ExitScale})`,
-                      opacity: beat2ExitOpacity,
-                      filter:
-                        beat2ExitBlur > 0.2 ? `blur(${beat2ExitBlur}px)` : "none",
-                    }}
-                  >
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: "50%",
-                        top: "50%",
-                        width: 28,
-                        height: 54,
-                        borderRadius: 999,
-                        background:
-                          "linear-gradient(180deg, rgba(56, 189, 248, 0.95) 0%, rgba(255, 122, 24, 0.3) 100%)",
-                        boxShadow: "0 0 32px rgba(0, 120, 212, 0.9)",
-                        transform: `translate3d(${dropletX}px, ${dropletY}px, 0) rotate(28deg)`,
-                        opacity: dropletOpacity,
-                        filter: "blur(3px)",
-                        pointerEvents: "none",
-                      }}
+          {/* Radial Dotted Pixel-Matrix Shockwave (radiating cleanly around the landing pill!) */}
+          {localC >= 17 && (
+            <svg
+              width="900"
+              height="420"
+              viewBox="-450 -210 900 420"
+              style={{
+                position: "absolute",
+                transform: "translateY(124px)",
+                pointerEvents: "none",
+                overflow: "visible",
+              }}
+            >
+              {[0, 1, 2].map((ringIdx) => {
+                const ringP = Math.max(0, Math.min(1, waveProgress * 1.25 - ringIdx * 0.16));
+                const rx = interpolate(ringP, [0, 1], [65, 360 + ringIdx * 42]);
+                const ry = interpolate(ringP, [0, 1], [24, 92 + ringIdx * 16]);
+                const ringAlpha = interpolate(ringP, [0, 0.2, 1], [0, 0.9, 0]);
+                const dotCount = 28 + ringIdx * 8;
+                return Array.from({ length: dotCount }).map((_, dIdx) => {
+                  const angle = (dIdx / dotCount) * Math.PI * 2;
+                  const cx = Math.cos(angle) * rx;
+                  const cy = Math.sin(angle) * ry;
+                  return (
+                    <rect
+                      key={`${ringIdx}-${dIdx}`}
+                      x={cx - 3.5}
+                      y={cy - 3.5}
+                      width={7}
+                      height={7}
+                      rx={1.5}
+                      fill={ringIdx % 2 === 0 ? "#FFFFFF" : BRAND.cyanLight}
+                      opacity={ringAlpha}
                     />
+                  );
+                });
+              })}
+            </svg>
+          )}
 
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 22,
-                      }}
-                    >
-                      {beat2Line1Words.map((w, idx) => {
-                        const wRel = b2Rel - w.delay;
-                        const wOp = interpolate(
-                          wRel,
-                          [0, 3, 8],
-                          [0, 0.36, 1],
-                          CLAMP
-                        );
-                        const wBlur = interpolate(
-                          wRel,
-                          [0, 4, 8],
-                          [10, 3, 0],
-                          CLAMP
-                        );
-                        const wY = interpolate(wRel, [0, 8], [14, 0], CLAMP);
-                        return (
-                          <span
-                            key={idx}
-                            style={{
-                              fontFamily: CLEAN_SANS,
-                              fontWeight: 700,
-                              fontSize: 82,
-                              lineHeight: 1.08,
-                              letterSpacing: "-0.035em",
-                              color: w.color,
-                              opacity: wOp,
-                              transform: `translate3d(0, ${wY}px, 0)`,
-                              filter: wBlur > 0.2 ? `blur(${wBlur}px)` : "none",
-                            }}
-                          >
-                            {w.text}
-                          </span>
-                        );
-                      })}
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 22,
-                      }}
-                    >
-                      {beat2Line2Words.map((w, idx) => {
-                        const wRel = b2Rel - w.delay;
-                        const wOp = interpolate(
-                          wRel,
-                          [0, 3, 8],
-                          [0, 0.36, 1],
-                          CLAMP
-                        );
-                        const wBlur = interpolate(
-                          wRel,
-                          [0, 4, 8],
-                          [10, 3, 0],
-                          CLAMP
-                        );
-                        const wY = interpolate(wRel, [0, 8], [14, 0], CLAMP);
-                        return (
-                          <span
-                            key={idx}
-                            style={{
-                              fontFamily: CLEAN_SANS,
-                              fontWeight: 700,
-                              fontSize: 82,
-                              lineHeight: 1.08,
-                              letterSpacing: "-0.035em",
-                              color: w.color,
-                              opacity: wOp,
-                              transform: `translate3d(0, ${wY}px, 0)`,
-                              filter: wBlur > 0.2 ? `blur(${wBlur}px)` : "none",
-                            }}
-                          >
-                            {w.text}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </AbsoluteFill>
-      )}
-
-      {/* =================================================================== */}
-      {/* STEP 1: AI CHARACTER WORKFLOW (Frames 100–336 / 3.33s–11.20s)       */}
-      {/*   1A (100–168): Camera Zoom on Input Bar typing                     */}
-      {/*                 "Create an AI character" -> Docks top-right         */}
-      {/*                 + Left "OK" + "[3-square spinner] selecting traits" */}
-      {/*   1B (168–252): Interactive AI Character Trait Selection Pull-Up    */}
-      {/*                 (Using our authentic aichar workflow images!)       */}
-      {/*                 -> Selects Latina · Natural Bob -> Holds to read    */}
-      {/*   1C (252–336): "[3-square spinner] generating AI character" ->     */}
-      {/*                 Reveals single generated AI Influencer card         */}
-      {/*                 (aichar-part2-female-final.jpg) in the center!      */}
-      {/* =================================================================== */}
-      {frame >= 100 && frame < 336 && (
-        <AbsoluteFill
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            transform: getTypingCameraTransform(106, 150),
-          }}
-        >
-          {(() => {
-            const PROMPT_1 = "Create an AI character";
-            const typedCount = Math.floor(
-              interpolate(frame, [106, 140], [0, PROMPT_1.length], CLAMP)
-            );
-            const typedStr = PROMPT_1.slice(0, typedCount);
-
-            const barEnterSpr = spring({
-              frame: Math.max(0, frame - 100),
-              fps,
-              config: { damping: 13, mass: 0.42, stiffness: 260 },
-            });
-            const barOpacity = interpolate(frame, [100, 108], [0, 1], CLAMP);
-
-            const isClicked = frame >= 150;
-            const clickAge = Math.max(0, frame - 150);
-            const postSendSpr = isClicked
-              ? spring({
-                  frame: frame - 150,
-                  fps,
-                  config: { damping: 14, mass: 0.44, stiffness: 260 },
-                })
-              : 0;
-
-            const sendBtnScale = isClicked
-              ? interpolate(clickAge, [0, 3, 8, 14], [1, 0.82, 1.14, 1], CLAMP)
-              : interpolate(frame, [140, 149], [1, 1.07], CLAMP);
-
-            const barX = interpolate(postSendSpr, [0, 1], [0, 410]);
-            const barY =
-              interpolate(barEnterSpr, [0, 1], [32, 0]) +
-              interpolate(postSendSpr, [0, 1], [0, -365]);
-            const barWidth = interpolate(postSendSpr, [0, 1], [940, 620]);
-            const barHeight = interpolate(postSendSpr, [0, 1], [92, 74]);
-
-            // Pull-Up AI Character Trait Selector (168–252)
-            const pullUpActive = interpolate(
-              frame,
-              [168, 176, 240, 252],
-              [0, 1, 1, 0],
-              CLAMP
-            );
-            const chatScale = interpolate(pullUpActive, [0, 1], [1, 0.9]);
-            const chatY = interpolate(pullUpActive, [0, 1], [0, -75]);
-            const chatOpacity = interpolate(pullUpActive, [0, 1], [1, 0.24]);
-            const chatBlur = interpolate(pullUpActive, [0, 1], [0, 6]);
-
-            const pullEnterSpr = spring({
-              frame: Math.max(0, frame - 169),
-              fps,
-              config: { damping: 13, mass: 0.46, stiffness: 240 },
-            });
-            const pullCloseProg = interpolate(
-              frame,
-              [240, 251],
-              [0, 1],
-              CLAMP
-            );
-            const pullY =
-              interpolate(pullEnterSpr, [0, 1], [210, 20]) +
-              interpolate(pullCloseProg, [0, 1], [0, 110]);
-            const pullScale =
-              interpolate(pullEnterSpr, [0, 1], [0.84, 1]) *
-              interpolate(pullCloseProg, [0, 1], [1, 0.76]);
-            const pullOpacity =
-              interpolate(frame, [169, 176], [0, 1], CLAMP) *
-              interpolate(frame, [240, 251], [1, 0], CLAMP);
-            const pullBlur = interpolate(frame, [240, 251], [0, 14], CLAMP);
-
-            const isTraitSelected = frame >= 212;
-            const selectSpr = isTraitSelected
-              ? spring({
-                  frame: frame - 212,
-                  fps,
-                  config: { damping: 12, mass: 0.42, stiffness: 290 },
-                })
-              : 0;
-
-            const traitCards = [
-              {
-                src: aiCharTraitMiddleEasternSrc,
-                label: "Middle Eastern",
-                sub: "Studio Wall · Bold",
-                xOffset: -330,
-                rot: -3.5,
-              },
-              {
-                src: aiCharTraitLatinaSrc,
-                label: "Latina · Natural Bob",
-                sub: "Cream Room · Female 24",
-                xOffset: 0,
-                rot: 0,
-              },
-              {
-                src: aiCharTraitEastAsianSrc,
-                label: "East Asian",
-                sub: "Workspace · Average",
-                xOffset: 330,
-                rot: 3.5,
-              },
-            ];
-
-            const agentReplySpr =
-              frame >= 156
-                ? spring({
-                    frame: frame - 156,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 280 },
-                  })
-                : 0;
-            const genCharRowSpr =
-              frame >= 254
-                ? spring({
-                    frame: frame - 254,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-            const charCardSpr =
-              frame >= 256
-                ? spring({
-                    frame: frame - 256,
-                    fps,
-                    config: { damping: 13, mass: 0.46, stiffness: 250 },
-                  })
-                : 0;
-
-            const isCharReady = frame >= 294;
-            const shimmerProgress = interpolate(
-              frame,
-              [260, 298],
-              [-120, 220],
-              CLAMP
-            );
-
-            return (
-              <div
+          {/* Top Kinetic Headline ("What if your entire UGC studio / lived in one click? ▊") */}
+          <div
+            style={{
+              fontFamily: interFont,
+              fontSize: 98,
+              fontWeight: 700,
+              letterSpacing: "-0.04em",
+              color: "#FFFFFF",
+              textAlign: "center",
+              lineHeight: 1.14,
+              marginBottom: 42,
+              textShadow: "0 12px 32px rgba(5, 18, 42, 0.36)",
+            }}
+          >
+            <div>{lineC1Full.slice(0, c1Typed)}</div>
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 14,
+                marginTop: 6,
+                opacity: localC >= 10 ? 1 : 0,
+              }}
+            >
+              <span>lived in</span>
+              <span
                 style={{
-                  position: "relative",
-                  width: 1680,
-                  height: 920,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
+                  fontFamily: serifFont,
+                  fontStyle: "italic",
+                  fontWeight: 400,
+                  fontSize: 116,
+                  color: BRAND.cyanLight,
                 }}
               >
-                {/* MAIN CHAT STAGE */}
-                <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    transform: `translate3d(0, ${chatY}px, 0) scale(${chatScale})`,
-                    opacity: chatOpacity,
-                    filter: chatBlur > 0.2 ? `blur(${chatBlur}px)` : "none",
-                  }}
-                >
-                  {/* Prompt Input Bar -> Docks top-right */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      width: barWidth,
-                      height: barHeight,
-                      left: "50%",
-                      top: "50%",
-                      marginLeft: -barWidth / 2,
-                      marginTop: -barHeight / 2,
-                      transform: `translate3d(${barX}px, ${barY}px, 0)`,
-                      opacity: barOpacity,
-                      borderRadius: 999,
-                      backgroundColor: isClicked
-                        ? "rgba(0, 120, 212, 0.22)"
-                        : "rgba(36, 36, 36, 0.94)",
-                      border: isClicked
-                        ? "2px solid rgba(56, 189, 248, 0.88)"
-                        : "1.5px solid rgba(255, 255, 255, 0.22)",
-                      boxShadow: isClicked
-                        ? "0 24px 60px rgba(0, 0, 0, 0.85), 0 0 42px rgba(0, 120, 212, 0.42)"
-                        : "0 30px 80px rgba(0, 0, 0, 0.9), 0 0 45px rgba(0, 120, 212, 0.25)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      padding: isClicked ? "0 28px" : "0 18px 0 36px",
-                      zIndex: 60,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        fontFamily: CLEAN_SANS,
-                        fontWeight: 600,
-                        fontSize: isClicked ? 26 : 31,
-                        letterSpacing: "-0.015em",
-                        color: "#F5F3F0",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      <span>{typedStr || "Ask Vidmake..."}</span>
-                      {!isClicked && (
-                        <span
-                          style={{
-                            display: "inline-block",
-                            width: 3,
-                            height: 34,
-                            marginLeft: 6,
-                            borderRadius: 2,
-                            backgroundColor: VIDMAKE_BLUE_BRIGHT,
-                            opacity: Math.floor(frame / 4) % 2 === 0 ? 1 : 0.2,
-                          }}
-                        />
-                      )}
-                    </div>
+                one click?
+              </span>
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 24,
+                  height: 76,
+                  backgroundColor: "#FFFFFF",
+                  opacity: cursorVisible ? 0.92 : 0.2,
+                }}
+              />
+            </div>
+          </div>
 
-                    <div
-                      style={{
-                        width: isClicked ? 44 : 64,
-                        height: isClicked ? 44 : 64,
-                        borderRadius: 999,
-                        background: isClicked
-                          ? "linear-gradient(135deg, #0078D4 0%, #38BDF8 100%)"
-                          : "linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 100%)",
-                        boxShadow: isClicked
-                          ? "0 0 28px rgba(0, 120, 212, 0.85)"
-                          : "0 8px 24px rgba(255, 255, 255, 0.28)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        transform: `scale(${sendBtnScale})`,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {isClicked ? (
-                        <span
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 900,
-                            fontSize: 18,
-                            color: "#FFFFFF",
-                          }}
-                        >
-                          ✓
-                        </span>
-                      ) : (
-                        <svg
-                          width="28"
-                          height="28"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                        >
-                          <path
-                            d="M5 12H19M19 12L13 6M19 12L13 18"
-                            stroke="#121212"
-                            strokeWidth="2.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Cursor clicking Send */}
-                  {frame >= 134 && frame < 158 && (
-                    <CursorActor
-                      x={interpolate(frame, [134, 147], [600, 428], CLAMP)}
-                      y={interpolate(frame, [134, 147], [260, 12], CLAMP)}
-                      clickFrame={150}
-                      showRipple={false}
-                    />
-                  )}
-
-                  {/* Left Agent Status Stack */}
-                  {frame >= 156 && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: 110,
-                        top: frame >= 254 ? 330 : 390,
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "flex-start",
-                        gap: 20,
-                        transform: `translate3d(0, ${interpolate(agentReplySpr, [0, 1], [30, 0])}px, 0)`,
-                        opacity: interpolate(frame, [156, 162], [0, 1], CLAMP),
-                      }}
-                    >
-                      <div
-                        style={{
-                          padding: "8px 22px",
-                          borderRadius: 999,
-                          backgroundColor: "rgba(255, 255, 255, 0.08)",
-                          border: "1.5px solid rgba(255, 255, 255, 0.24)",
-                          fontFamily: CLEAN_SANS,
-                          fontWeight: 700,
-                          fontSize: 24,
-                          color: "#F5F3F0",
-                        }}
-                      >
-                        OK
-                      </div>
-
-                      {/* Line 1: selecting traits */}
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          opacity: frame >= 254 ? 0.68 : 1,
-                        }}
-                      >
-                        {frame >= 252
-                          ? renderCompletedBadge()
-                          : renderThreeSquareSpinner()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 28,
-                            color: frame >= 254 ? "#CBD5E1" : "#F5F3F0",
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          selecting traits
-                        </div>
-                      </div>
-
-                      {/* Line 2 (254+): generating AI character */}
-                      {frame >= 254 && (
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 16,
-                            transform: `translate3d(0, ${interpolate(genCharRowSpr, [0, 1], [22, 0])}px, 0)`,
-                            opacity: interpolate(
-                              frame,
-                              [254, 260],
-                              [0, 1],
-                              CLAMP
-                            ),
-                          }}
-                        >
-                          {isCharReady
-                            ? renderCompletedBadge()
-                            : renderThreeSquareSpinner()}
-                          <div
-                            style={{
-                              fontFamily: MONO_FONT,
-                              fontWeight: 700,
-                              fontSize: 28,
-                              color: isCharReady
-                                ? VIDMAKE_EMERALD_TEXT
-                                : "#F5F3F0",
-                              letterSpacing: "0.01em",
-                            }}
-                          >
-                            {isCharReady
-                              ? "AI character ready"
-                              : "generating AI character"}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* SINGLE GENERATED AI CHARACTER CARD IN CENTER (Frames 256–336) */}
-                  {frame >= 256 && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: 780,
-                        top: 236,
-                        width: 344,
-                        height: 612,
-                        transform: `translate3d(0, ${interpolate(charCardSpr, [0, 1], [44, 0])}px, 0) scale(${interpolate(charCardSpr, [0, 1], [0.88, 1])})`,
-                        opacity: interpolate(frame, [256, 264], [0, 1], CLAMP),
-                      }}
-                    >
-                      <div
-                        style={{
-                          position: "relative",
-                          width: "100%",
-                          height: "100%",
-                          borderRadius: 28,
-                          overflow: "hidden",
-                          backgroundColor: "#1C1E24",
-                          border: isCharReady
-                            ? "2.5px solid #38BDF8"
-                            : "2px solid rgba(255, 255, 255, 0.26)",
-                          boxShadow: isCharReady
-                            ? "0 36px 90px rgba(0, 0, 0, 0.95), 0 0 54px rgba(0, 120, 212, 0.5)"
-                            : "0 36px 90px rgba(0, 0, 0, 0.92), 0 0 36px rgba(0, 120, 212, 0.25)",
-                        }}
-                      >
-                        <Img
-                          src={aiCharFemaleFinalSrc}
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                            filter:
-                              frame < 284
-                                ? `blur(${interpolate(frame, [256, 284], [14, 0], CLAMP)}px)`
-                                : "none",
-                            transform: `scale(${interpolate(frame, [256, 332], [1.06, 1], CLAMP)})`,
-                          }}
-                        />
-
-                        {/* Studio Light Shimmer Sweep during synthesis */}
-                        {frame < 302 && (
-                          <div
-                            style={{
-                              position: "absolute",
-                              inset: 0,
-                              background: `linear-gradient(115deg, transparent ${shimmerProgress - 35}%, rgba(56, 189, 248, 0.38) ${shimmerProgress}%, transparent ${shimmerProgress + 35}%)`,
-                              pointerEvents: "none",
-                            }}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* INTERACTIVE AI CHARACTER TRAIT PULL-UP SCREEN (Frames 168–252) */}
-                {frame >= 168 && frame < 252 && (
-                  <div
-                    style={{
-                      position: "relative",
-                      width: 1540,
-                      height: 740,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      transform: `translate3d(0, ${pullY}px, 0) scale(${pullScale})`,
-                      opacity: pullOpacity,
-                      filter: pullBlur > 0.2 ? `blur(${pullBlur}px)` : "none",
-                      zIndex: 50,
-                    }}
-                  >
-                    {/* Pull-Up Header */}
-                    <div
-                      style={{
-                        marginBottom: 28,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 16,
-                        padding: "10px 26px",
-                        borderRadius: 999,
-                        backgroundColor: "rgba(36, 36, 36, 0.92)",
-                        border: "1.5px solid rgba(255, 255, 255, 0.2)",
-                        boxShadow: "0 18px 44px rgba(0, 0, 0, 0.75)",
-                      }}
-                    >
-                      {isTraitSelected
-                        ? renderCompletedBadge()
-                        : renderThreeSquareSpinner()}
-                      <span
-                        style={{
-                          fontFamily: CLEAN_SANS,
-                          fontWeight: 700,
-                          fontSize: 28,
-                          letterSpacing: "-0.02em",
-                          color: "#F5F3F0",
-                        }}
-                      >
-                        {isTraitSelected
-                          ? "Selected AI Character traits"
-                          : "Choose AI Character traits"}
-                      </span>
-                    </div>
-
-                    {/* 3 Curated Character Studio Trait Cards from our AI Character Workflow */}
-                    <div
-                      style={{
-                        position: "relative",
-                        width: 1200,
-                        height: 460,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {traitCards.map((card, idx) => {
-                        const isCenter = idx === 1;
-                        const cEnterSpr = spring({
-                          frame: Math.max(0, frame - 170 - idx * 2),
-                          fps,
-                          config: { damping: 13, mass: 0.44, stiffness: 250 },
-                        });
-                        const cardScale =
-                          interpolate(cEnterSpr, [0, 1], [0.78, 1]) *
-                          (isCenter
-                            ? interpolate(selectSpr, [0, 1], [1.04, 1.14])
-                            : interpolate(selectSpr, [0, 1], [0.94, 0.86]));
-                        const cardX = interpolate(
-                          cEnterSpr,
-                          [0, 1],
-                          [card.xOffset * 0.5, card.xOffset]
-                        );
-                        const cardY = isCenter
-                          ? interpolate(selectSpr, [0, 1], [-6, -14])
-                          : 12;
-                        const cardRot = isCenter
-                          ? 0
-                          : interpolate(
-                              selectSpr,
-                              [0, 1],
-                              [card.rot, card.rot * 0.6]
-                            );
-                        const cardOpacity = isCenter
-                          ? 1
-                          : interpolate(selectSpr, [0, 1], [0.88, 0.38]);
-
-                        return (
-                          <div
-                            key={idx}
-                            style={{
-                              position: "absolute",
-                              width: 280,
-                              height: 400,
-                              borderRadius: 24,
-                              overflow: "hidden",
-                              backgroundColor: "#242424",
-                              border:
-                                isCenter && isTraitSelected
-                                  ? "3px solid #38BDF8"
-                                  : "1.5px solid rgba(255, 255, 255, 0.22)",
-                              boxShadow:
-                                isCenter && isTraitSelected
-                                  ? "0 36px 90px rgba(0, 0, 0, 0.95), 0 0 60px rgba(0, 120, 212, 0.65)"
-                                  : "0 24px 54px rgba(0, 0, 0, 0.85)",
-                              transform: `translate3d(${cardX}px, ${cardY}px, 0) scale(${cardScale}) rotate(${cardRot}deg)`,
-                              opacity: cardOpacity,
-                              zIndex: isCenter ? 30 : 10,
-                            }}
-                          >
-                            <Img
-                              src={card.src}
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
-                                objectPosition: "50% 25%",
-                              }}
-                            />
-                            <div
-                              style={{
-                                position: "absolute",
-                                inset: 0,
-                                background:
-                                  "linear-gradient(180deg, transparent 52%, rgba(0,0,0,0.88) 100%)",
-                              }}
-                            />
-                            <div
-                              style={{
-                                position: "absolute",
-                                bottom: 16,
-                                left: 16,
-                                right: 16,
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 3,
-                              }}
-                            >
-                              <span
-                                style={{
-                                  fontFamily: CLEAN_SANS,
-                                  fontWeight: 700,
-                                  fontSize: 17,
-                                  color: "#FFFFFF",
-                                }}
-                              >
-                                {card.label}
-                              </span>
-                              <span
-                                style={{
-                                  fontFamily: CLEAN_SANS,
-                                  fontWeight: 500,
-                                  fontSize: 13,
-                                  color: "rgba(255, 255, 255, 0.72)",
-                                }}
-                              >
-                                {card.sub}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Cursor clicking the center AI Character trait card */}
-                      {frame >= 188 && frame < 236 && (
-                        <CursorActor
-                          x={interpolate(frame, [188, 210], [300, -10], CLAMP)}
-                          y={interpolate(frame, [188, 210], [240, 35], CLAMP)}
-                          clickFrame={212}
-                          showRipple={false}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </AbsoluteFill>
-      )}
-
-      {/* =================================================================== */}
-      {/* STEP 2A: VIRAL HOOK + TEXT (Frames 336–548 / 11.20s–18.27s)         */}
-      {/*   - Input Bar types "Create a marketing video for my SaaS"          */}
-      {/*   - Pull-Up Viral Hooks Screen (D:hookswithlinks) -> Selects 3.4M */}
-      {/*   - "recreating for you" -> Recreated Hook Video (0:04)             */}
-      {/*   - "attaching the text" -> Caption locks onto video                */}
-      {/* =================================================================== */}
-      {frame >= 336 && frame < 548 && (
-        <AbsoluteFill
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            transform: getTypingCameraTransform(342, 376),
-          }}
-        >
-          {(() => {
-            const PROMPT_HOOK = "Create a marketing video for my SaaS";
-            const typedCount = Math.floor(
-              interpolate(frame, [342, 368], [0, PROMPT_HOOK.length], CLAMP)
-            );
-            const typedStr = PROMPT_HOOK.slice(0, typedCount);
-
-            const barEnterSpr = spring({
-              frame: Math.max(0, frame - 336),
-              fps,
-              config: { damping: 13, mass: 0.42, stiffness: 260 },
-            });
-            const barOpacity = interpolate(frame, [336, 344], [0, 1], CLAMP);
-
-            const isClicked = frame >= 376;
-            const clickAge = Math.max(0, frame - 376);
-            const postSendSpr = isClicked
-              ? spring({
-                  frame: frame - 376,
-                  fps,
-                  config: { damping: 14, mass: 0.44, stiffness: 260 },
-                })
-              : 0;
-
-            const sendBtnScale = isClicked
-              ? interpolate(clickAge, [0, 3, 8, 14], [1, 0.82, 1.14, 1], CLAMP)
-              : interpolate(frame, [366, 375], [1, 1.07], CLAMP);
-
-            const barX = interpolate(postSendSpr, [0, 1], [0, 410]);
-            const barY =
-              interpolate(barEnterSpr, [0, 1], [32, 0]) +
-              interpolate(postSendSpr, [0, 1], [0, -365]);
-            const barWidth = interpolate(postSendSpr, [0, 1], [1020, 680]);
-            const barHeight = interpolate(postSendSpr, [0, 1], [92, 74]);
-
-            // Pull-Up Viral Hooks Screen (386–456)
-            const pullUpActive = interpolate(
-              frame,
-              [386, 394, 446, 456],
-              [0, 1, 1, 0],
-              CLAMP
-            );
-            const chatScale = interpolate(pullUpActive, [0, 1], [1, 0.9]);
-            const chatY = interpolate(pullUpActive, [0, 1], [0, -75]);
-            const chatOpacity = interpolate(pullUpActive, [0, 1], [1, 0.24]);
-            const chatBlur = interpolate(pullUpActive, [0, 1], [0, 6]);
-
-            const pullEnterSpr = spring({
-              frame: Math.max(0, frame - 387),
-              fps,
-              config: { damping: 13, mass: 0.46, stiffness: 240 },
-            });
-            const pullCloseProg = interpolate(
-              frame,
-              [446, 455],
-              [0, 1],
-              CLAMP
-            );
-            const pullY =
-              interpolate(pullEnterSpr, [0, 1], [210, 20]) +
-              interpolate(pullCloseProg, [0, 1], [0, 110]);
-            const pullScale =
-              interpolate(pullEnterSpr, [0, 1], [0.84, 1]) *
-              interpolate(pullCloseProg, [0, 1], [1, 0.76]);
-            const pullOpacity =
-              interpolate(frame, [387, 394], [0, 1], CLAMP) *
-              interpolate(frame, [446, 455], [1, 0], CLAMP);
-            const pullBlur = interpolate(frame, [446, 455], [0, 14], CLAMP);
-
-            const hookPullCards = [
-              {
-                src: staticFile(
-                  "explore/covers/sources/vidmake/hookswithlinks-3.mp4"
-                ),
-                views: "2.4M",
-                tag: "Startup Idea Hook",
-                xOffset: -540,
-                rot: -5,
-              },
-              {
-                src: staticFile(
-                  "explore/covers/sources/vidmake/hookswithlinks-5.mp4"
-                ),
-                views: "1.9M",
-                tag: "Client Acquisition",
-                xOffset: -275,
-                rot: -2.5,
-              },
-              {
-                src: staticFile(
-                  "explore/covers/sources/vidmake/hookswithlinks-4.mp4"
-                ),
-                views: "3.4M",
-                tag: "SaaS Viral Hook",
-                xOffset: 0,
-                rot: 0,
-              },
-              {
-                src: staticFile(
-                  "explore/covers/sources/vidmake/hookswithlinks-6.mp4"
-                ),
-                views: "4.8M",
-                tag: "AI Tool Reveal",
-                xOffset: 275,
-                rot: 2.5,
-              },
-              {
-                src: staticFile(
-                  "explore/covers/sources/vidmake/hookswithlinks-7.mp4"
-                ),
-                views: "2.9M",
-                tag: "Claude Max Reaction",
-                xOffset: 540,
-                rot: 5,
-              },
-            ];
-
-            const isHookSelected = frame >= 424;
-            const selectSpr = isHookSelected
-              ? spring({
-                  frame: frame - 424,
-                  fps,
-                  config: { damping: 12, mass: 0.42, stiffness: 290 },
-                })
-              : 0;
-
-            const recreateRowSpr =
-              frame >= 458
-                ? spring({
-                    frame: frame - 458,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-            const videoCardSpr =
-              frame >= 460
-                ? spring({
-                    frame: frame - 460,
-                    fps,
-                    config: { damping: 13, mass: 0.46, stiffness: 250 },
-                  })
-                : 0;
-
-            const attachTextRowSpr =
-              frame >= 500
-                ? spring({
-                    frame: frame - 500,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-            const textFlySpr =
-              frame >= 502
-                ? spring({
-                    frame: frame - 502,
-                    fps,
-                    config: { damping: 12, mass: 0.42, stiffness: 260 },
-                  })
-                : 0;
-            const isTextLocked = frame >= 522;
-
-            return (
+          {/* 3D Tumbling Vidmake Icon that drops from top and expands into Frosted Glass Pill */}
+          <div
+            style={{
+              position: "relative",
+              height: 120,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {localC < 23 ? (
               <div
                 style={{
-                  position: "relative",
-                  width: 1680,
-                  height: 920,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
+                  transform: `translateY(${interpolate(iconDropSpring, [0, 1], [-320, 0])}px) rotateX(${interpolate(
+                    iconDropSpring,
+                    [0, 1],
+                    [55, 0]
+                  )}deg) rotateZ(${interpolate(iconDropSpring, [0, 1], [-28, 0])}deg) scale(${interpolate(
+                    iconDropSpring,
+                    [0, 1],
+                    [1.35, 1.1]
+                  )})`,
                 }}
               >
-                <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    transform: `translate3d(0, ${chatY}px, 0) scale(${chatScale})`,
-                    opacity: chatOpacity,
-                    filter: chatBlur > 0.2 ? `blur(${chatBlur}px)` : "none",
-                  }}
-                >
-                  {/* Prompt Input Bar */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      width: barWidth,
-                      height: barHeight,
-                      left: "50%",
-                      top: "50%",
-                      marginLeft: -barWidth / 2,
-                      marginTop: -barHeight / 2,
-                      transform: `translate3d(${barX}px, ${barY}px, 0)`,
-                      opacity: barOpacity,
-                      borderRadius: 999,
-                      backgroundColor: isClicked
-                        ? "rgba(0, 120, 212, 0.22)"
-                        : "rgba(36, 36, 36, 0.94)",
-                      border: isClicked
-                        ? "2px solid rgba(56, 189, 248, 0.88)"
-                        : "1.5px solid rgba(255, 255, 255, 0.22)",
-                      boxShadow: isClicked
-                        ? "0 24px 60px rgba(0, 0, 0, 0.85), 0 0 42px rgba(0, 120, 212, 0.42)"
-                        : "0 30px 80px rgba(0, 0, 0, 0.9), 0 0 45px rgba(0, 120, 212, 0.25)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      padding: isClicked ? "0 28px" : "0 18px 0 36px",
-                      zIndex: 60,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        fontFamily: CLEAN_SANS,
-                        fontWeight: 600,
-                        fontSize: isClicked ? 26 : 31,
-                        letterSpacing: "-0.015em",
-                        color: "#F5F3F0",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      <span>{typedStr}</span>
-                      {!isClicked && (
-                        <span
-                          style={{
-                            display: "inline-block",
-                            width: 3,
-                            height: 34,
-                            marginLeft: 6,
-                            borderRadius: 2,
-                            backgroundColor: VIDMAKE_BLUE_BRIGHT,
-                            opacity: Math.floor(frame / 4) % 2 === 0 ? 1 : 0.2,
-                          }}
-                        />
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        width: isClicked ? 44 : 64,
-                        height: isClicked ? 44 : 64,
-                        borderRadius: 999,
-                        background: isClicked
-                          ? "linear-gradient(135deg, #0078D4 0%, #38BDF8 100%)"
-                          : "linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 100%)",
-                        boxShadow: isClicked
-                          ? "0 0 28px rgba(0, 120, 212, 0.85)"
-                          : "0 8px 24px rgba(255, 255, 255, 0.28)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        transform: `scale(${sendBtnScale})`,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {isClicked ? (
-                        <span
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 900,
-                            fontSize: 18,
-                            color: "#FFFFFF",
-                          }}
-                        >
-                          ✓
-                        </span>
-                      ) : (
-                        <svg
-                          width="28"
-                          height="28"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                        >
-                          <path
-                            d="M5 12H19M19 12L13 6M19 12L13 18"
-                            stroke="#121212"
-                            strokeWidth="2.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Cursor clicking Send */}
-                  {frame >= 362 && frame < 384 && (
-                    <CursorActor
-                      x={interpolate(frame, [362, 374], [620, 468], CLAMP)}
-                      y={interpolate(frame, [362, 374], [260, 12], CLAMP)}
-                      clickFrame={376}
-                      showRipple={false}
-                    />
-                  )}
-
-                  {/* Left Agent Status Stack */}
-                  {frame >= 380 && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: 110,
-                        top: frame >= 458 ? 310 : 390,
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "flex-start",
-                        gap: 20,
-                      }}
-                    >
-                      <div
-                        style={{
-                          padding: "8px 22px",
-                          borderRadius: 999,
-                          backgroundColor: "rgba(255, 255, 255, 0.08)",
-                          border: "1.5px solid rgba(255, 255, 255, 0.24)",
-                          fontFamily: CLEAN_SANS,
-                          fontWeight: 700,
-                          fontSize: 24,
-                          color: "#F5F3F0",
-                        }}
-                      >
-                        OK
-                      </div>
-
-                      {/* Line 1: finding viral content */}
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          opacity: frame >= 458 ? 0.65 : 1,
-                        }}
-                      >
-                        {frame >= 456
-                          ? renderCompletedBadge()
-                          : renderThreeSquareSpinner()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 28,
-                            color: frame >= 458 ? "#CBD5E1" : "#F5F3F0",
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          finding viral content
-                        </div>
-                      </div>
-
-                      {/* Line 2 (458+): recreating for you */}
-                      {frame >= 458 && (
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 16,
-                            transform: `translate3d(0, ${interpolate(recreateRowSpr, [0, 1], [22, 0])}px, 0)`,
-                            opacity:
-                              interpolate(frame, [458, 464], [0, 1], CLAMP) *
-                              (frame >= 500 ? 0.68 : 1),
-                          }}
-                        >
-                          {frame >= 500
-                            ? renderCompletedBadge()
-                            : renderThreeSquareSpinner()}
-                          <div
-                            style={{
-                              fontFamily: MONO_FONT,
-                              fontWeight: 700,
-                              fontSize: 28,
-                              color: frame >= 500 ? "#CBD5E1" : "#F5F3F0",
-                              letterSpacing: "0.01em",
-                            }}
-                          >
-                            recreating for you
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Line 3 (500+): attaching the text */}
-                      {frame >= 500 && (
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 16,
-                            transform: `translate3d(0, ${interpolate(attachTextRowSpr, [0, 1], [22, 0])}px, 0)`,
-                            opacity: interpolate(
-                              frame,
-                              [500, 506],
-                              [0, 1],
-                              CLAMP
-                            ),
-                          }}
-                        >
-                          {frame >= 526
-                            ? renderCompletedBadge()
-                            : renderThreeSquareSpinner()}
-                          <div
-                            style={{
-                              fontFamily: MONO_FONT,
-                              fontWeight: 700,
-                              fontSize: 28,
-                              color: "#F5F3F0",
-                              letterSpacing: "0.01em",
-                            }}
-                          >
-                            attaching the text
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* RECREATED HOOK VIDEO IN CHAT (Frames 460–548) */}
-                  {frame >= 460 && (
-                    <div
-                      style={{
-                        position: "absolute",
-                        left: 780,
-                        top: 236,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 32,
-                        transform: `translate3d(0, ${interpolate(videoCardSpr, [0, 1], [48, 0])}px, 0) scale(${interpolate(videoCardSpr, [0, 1], [0.86, 1])})`,
-                        opacity: interpolate(frame, [460, 468], [0, 1], CLAMP),
-                      }}
-                    >
-                      <div
-                        style={{
-                          position: "relative",
-                          width: 344,
-                          height: 612,
-                          borderRadius: 28,
-                          overflow: "hidden",
-                          backgroundColor: "#1C1E24",
-                          border: isTextLocked
-                            ? "2.5px solid #38BDF8"
-                            : "2px solid rgba(255, 255, 255, 0.26)",
-                          boxShadow: isTextLocked
-                            ? "0 36px 90px rgba(0, 0, 0, 0.95), 0 0 54px rgba(0, 120, 212, 0.45)"
-                            : "0 36px 90px rgba(0, 0, 0, 0.92), 0 0 36px rgba(0, 120, 212, 0.25)",
-                        }}
-                      >
-                        <Sequence from={458} durationInFrames={90}>
-                          <Video
-                            src={hookRecreatedVideoSrc}
-                            muted
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                              objectFit: "cover",
-                            }}
-                          />
-                        </Sequence>
-
-                        {frame >= 502 && (
-                          <div
-                            style={{
-                              position: "absolute",
-                              top: 116,
-                              left: 0,
-                              right: 0,
-                              display: "flex",
-                              flexDirection: "column",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              gap: 4,
-                              transform: `translate3d(0, ${interpolate(textFlySpr, [0, 1], [24, 0])}px, 0) scale(${interpolate(textFlySpr, [0, 0.75, 1], [1.12, 0.98, 1])})`,
-                              opacity: interpolate(
-                                frame,
-                                [502, 508],
-                                [0, 1],
-                                CLAMP
-                              ),
-                              pointerEvents: "none",
-                              zIndex: 30,
-                            }}
-                          >
-                            <div
-                              style={{
-                                fontFamily: CLEAN_SANS,
-                                fontWeight: 700,
-                                fontSize: 18,
-                                lineHeight: 1.24,
-                                color: "#FFFFFF",
-                                textAlign: "center",
-                                whiteSpace: "nowrap",
-                                textShadow:
-                                  "-1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), 0 3px 8px rgba(0,0,0,0.65)",
-                              }}
-                            >
-                              Coding for 6 months ❌
-                            </div>
-                            <div
-                              style={{
-                                fontFamily: CLEAN_SANS,
-                                fontWeight: 700,
-                                fontSize: 18,
-                                lineHeight: 1.24,
-                                color: "#FFFFFF",
-                                textAlign: "center",
-                                whiteSpace: "nowrap",
-                                textShadow:
-                                  "-1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), 0 3px 8px rgba(0,0,0,0.65)",
-                              }}
-                            >
-                              This can make content for me ✅
-                            </div>
-                          </div>
-                        )}
-
-                        <div
-                          style={{
-                            position: "absolute",
-                            right: 14,
-                            bottom: 14,
-                            padding: "5px 12px",
-                            borderRadius: 999,
-                            backgroundColor: "rgba(18, 18, 18, 0.84)",
-                            border: "1px solid rgba(255, 255, 255, 0.24)",
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 14,
-                            color: "#FFFFFF",
-                            letterSpacing: "0.02em",
-                            zIndex: 35,
-                          }}
-                        >
-                          0:04
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* INTERACTIVE VIRAL HOOKS PULL-UP SCREEN (Frames 386–456) */}
-                {frame >= 386 && frame < 456 && (
-                  <div
-                    style={{
-                      position: "relative",
-                      width: 1580,
-                      height: 760,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      transform: `translate3d(0, ${pullY}px, 0) scale(${pullScale})`,
-                      opacity: pullOpacity,
-                      filter: pullBlur > 0.2 ? `blur(${pullBlur}px)` : "none",
-                      zIndex: 50,
-                    }}
-                  >
-                    <div
-                      style={{
-                        marginBottom: 28,
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 16,
-                        padding: "10px 26px",
-                        borderRadius: 999,
-                        backgroundColor: "rgba(36, 36, 36, 0.92)",
-                        border: "1.5px solid rgba(255, 255, 255, 0.2)",
-                        boxShadow: "0 18px 44px rgba(0, 0, 0, 0.75)",
-                      }}
-                    >
-                      {isHookSelected
-                        ? renderCompletedBadge()
-                        : renderThreeSquareSpinner()}
-                      <span
-                        style={{
-                          fontFamily: CLEAN_SANS,
-                          fontWeight: 700,
-                          fontSize: 28,
-                          letterSpacing: "-0.02em",
-                          color: "#F5F3F0",
-                        }}
-                      >
-                        {isHookSelected
-                          ? "Selected winning viral hook"
-                          : "Scanning viral hooks for your SaaS"}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        position: "relative",
-                        width: 1520,
-                        height: 520,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {hookPullCards.map((card, idx) => {
-                        const isCenter = idx === 2;
-                        const cEnterSpr = spring({
-                          frame: Math.max(0, frame - 388 - idx * 2),
-                          fps,
-                          config: { damping: 13, mass: 0.44, stiffness: 250 },
-                        });
-                        const cardScale =
-                          interpolate(cEnterSpr, [0, 1], [0.75, 1]) *
-                          (isCenter
-                            ? interpolate(selectSpr, [0, 1], [1.04, 1.15])
-                            : interpolate(selectSpr, [0, 1], [0.94, 0.86]));
-                        const cardX = interpolate(
-                          cEnterSpr,
-                          [0, 1],
-                          [card.xOffset * 0.5, card.xOffset]
-                        );
-                        const cardY = isCenter
-                          ? interpolate(selectSpr, [0, 1], [-8, -16])
-                          : Math.abs(idx - 2) * 12;
-                        const cardRot = isCenter
-                          ? 0
-                          : interpolate(
-                              selectSpr,
-                              [0, 1],
-                              [card.rot, card.rot * 0.6]
-                            );
-                        const cardOpacity = isCenter
-                          ? 1
-                          : interpolate(selectSpr, [0, 1], [0.88, 0.35]);
-
-                        return (
-                          <div
-                            key={idx}
-                            style={{
-                              position: "absolute",
-                              width: 248,
-                              height: 440,
-                              borderRadius: 24,
-                              overflow: "hidden",
-                              backgroundColor: "#242424",
-                              border:
-                                isCenter && isHookSelected
-                                  ? "3px solid #38BDF8"
-                                  : "1.5px solid rgba(255, 255, 255, 0.22)",
-                              boxShadow:
-                                isCenter && isHookSelected
-                                  ? "0 36px 90px rgba(0, 0, 0, 0.95), 0 0 60px rgba(0, 120, 212, 0.65)"
-                                  : "0 24px 54px rgba(0, 0, 0, 0.85)",
-                              transform: `translate3d(${cardX}px, ${cardY}px, 0) scale(${cardScale}) rotate(${cardRot}deg)`,
-                              opacity: cardOpacity,
-                              zIndex: isCenter ? 30 : 10 - Math.abs(idx - 2),
-                            }}
-                          >
-                            <Sequence from={386} durationInFrames={70}>
-                              <Video
-                                src={card.src}
-                                muted
-                                style={{
-                                  width: "100%",
-                                  height: "100%",
-                                  objectFit: "cover",
-                                }}
-                              />
-                            </Sequence>
-                            <div
-                              style={{
-                                position: "absolute",
-                                inset: 0,
-                                background:
-                                  "linear-gradient(180deg, rgba(0,0,0,0.45) 0%, transparent 32%, transparent 62%, rgba(0,0,0,0.88) 100%)",
-                              }}
-                            />
-                            <div
-                              style={{
-                                position: "absolute",
-                                top: 12,
-                                left: 12,
-                                padding: "5px 12px",
-                                borderRadius: 999,
-                                backgroundColor: "rgba(18, 18, 18, 0.78)",
-                                border: "1px solid rgba(255, 255, 255, 0.22)",
-                                fontFamily: CLEAN_SANS,
-                                fontWeight: 700,
-                                fontSize: 13,
-                                color: "#FFFFFF",
-                              }}
-                            >
-                              🔥 {card.views}
-                            </div>
-                            <div
-                              style={{
-                                position: "absolute",
-                                bottom: 14,
-                                left: 14,
-                                right: 14,
-                              }}
-                            >
-                              <span
-                                style={{
-                                  fontFamily: CLEAN_SANS,
-                                  fontWeight: 700,
-                                  fontSize: 15,
-                                  color: "#FFFFFF",
-                                }}
-                              >
-                                {card.tag}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {frame >= 402 && frame < 446 && (
-                        <CursorActor
-                          x={interpolate(frame, [402, 422], [320, -10], CLAMP)}
-                          y={interpolate(frame, [402, 422], [260, 40], CLAMP)}
-                          clickFrame={424}
-                          showRipple={false}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
+                <VidmakeAppIcon size={96} withOuterRim />
               </div>
-            );
-          })()}
-        </AbsoluteFill>
-      )}
-
-      {/* =================================================================== */}
-      {/* STEP 2B: ATTACH DEMO & AUDIO (Frames 548–738 / 18.27s–24.60s)       */}
-      {/*   - Input Bar types "Attach demo and attach audio"                  */}
-      {/*   - "attaching demo" -> Single video card updates 0:04 -> 0:15      */}
-      {/*   - "attaching audio" -> Drags audio_video.mp4 onto complete video  */}
-      {/*   - "giving final video" -> Complete 0:15 video                     */}
-      {/* =================================================================== */}
-      {frame >= 548 && frame < 738 && (
-        <AbsoluteFill
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            transform: getTypingCameraTransform(554, 590),
-          }}
-        >
-          {(() => {
-            const PROMPT_2 = "Attach demo and attach audio";
-            const typedCount = Math.floor(
-              interpolate(frame, [554, 582], [0, PROMPT_2.length], CLAMP)
-            );
-            const typedStr = PROMPT_2.slice(0, typedCount);
-
-            const barEnterSpr = spring({
-              frame: Math.max(0, frame - 548),
-              fps,
-              config: { damping: 13, mass: 0.45, stiffness: 250 },
-            });
-            const barOpacity = interpolate(frame, [548, 556], [0, 1], CLAMP);
-
-            const isClicked = frame >= 590;
-            const clickAge = Math.max(0, frame - 590);
-            const postSendSpr = isClicked
-              ? spring({
-                  frame: frame - 590,
-                  fps,
-                  config: { damping: 14, mass: 0.46, stiffness: 250 },
-                })
-              : 0;
-
-            const sendBtnScale = isClicked
-              ? interpolate(clickAge, [0, 3, 8, 14], [1, 0.82, 1.14, 1], CLAMP)
-              : interpolate(frame, [580, 589], [1, 1.07], CLAMP);
-
-            const barX = interpolate(postSendSpr, [0, 1], [0, 410]);
-            const barY =
-              interpolate(barEnterSpr, [0, 1], [34, 0]) +
-              interpolate(postSendSpr, [0, 1], [0, -365]);
-            const barWidth = interpolate(postSendSpr, [0, 1], [1020, 680]);
-            const barHeight = interpolate(postSendSpr, [0, 1], [92, 74]);
-
-            const agentReplySpr =
-              frame >= 598
-                ? spring({
-                    frame: frame - 598,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 280 },
-                  })
-                : 0;
-            const attachAudioRowSpr =
-              frame >= 648
-                ? spring({
-                    frame: frame - 648,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-            const finalVideoRowSpr =
-              frame >= 694
-                ? spring({
-                    frame: frame - 694,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-
-            const cardEnterSpr =
-              frame >= 598
-                ? spring({
-                    frame: frame - 598,
-                    fps,
-                    config: { damping: 13, mass: 0.45, stiffness: 250 },
-                  })
-                : 0;
-
-            const isDemoAttached = frame >= 624;
-            const timeBadgePopSpr = isDemoAttached
-              ? spring({
-                  frame: frame - 624,
-                  fps,
-                  config: { damping: 10, mass: 0.4, stiffness: 300 },
-                })
-              : 0;
-            const timeBadgeScale = isDemoAttached
-              ? interpolate(timeBadgePopSpr, [0, 0.5, 1], [1, 1.26, 1])
-              : 1;
-
-            const audioDragProg = interpolate(
-              frame,
-              [652, 678],
-              [0, 1],
-              CLAMP
-            );
-            const audioDragX = interpolate(audioDragProg, [0, 1], [310, 0]);
-            const audioDragY = interpolate(audioDragProg, [0, 1], [60, 0]);
-            const audioDropAbsorb = interpolate(
-              frame,
-              [678, 690],
-              [1, 0],
-              CLAMP
-            );
-            const audioTileOpacity =
-              interpolate(frame, [649, 655], [0, 1], CLAMP) * audioDropAbsorb;
-            const audioTileScale =
-              interpolate(frame, [649, 656], [0.75, 1], CLAMP) *
-              interpolate(frame, [678, 690], [1, 0.45], CLAMP);
-
-            return (
+            ) : (
               <div
                 style={{
-                  position: "relative",
-                  width: 1680,
-                  height: 920,
-                  display: "flex",
+                  display: "inline-flex",
                   alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <div
-                  style={{
-                    position: "absolute",
-                    width: barWidth,
-                    height: barHeight,
-                    left: "50%",
-                    top: "50%",
-                    marginLeft: -barWidth / 2,
-                    marginTop: -barHeight / 2,
-                    transform: `translate3d(${barX}px, ${barY}px, 0)`,
-                    opacity: barOpacity,
-                    borderRadius: 999,
-                    backgroundColor: isClicked
-                      ? "rgba(0, 120, 212, 0.22)"
-                      : "rgba(36, 36, 36, 0.94)",
-                    border: isClicked
-                      ? "2px solid rgba(56, 189, 248, 0.88)"
-                      : "1.5px solid rgba(255, 255, 255, 0.22)",
-                    boxShadow: isClicked
-                      ? "0 24px 60px rgba(0, 0, 0, 0.85), 0 0 42px rgba(0, 120, 212, 0.42)"
-                      : "0 30px 80px rgba(0, 0, 0, 0.9), 0 0 45px rgba(0, 120, 212, 0.25)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: isClicked ? "0 28px" : "0 18px 0 36px",
-                    zIndex: 60,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      fontFamily: CLEAN_SANS,
-                      fontWeight: 600,
-                      fontSize: isClicked ? 26 : 31,
-                      letterSpacing: "-0.015em",
-                      color: "#F5F3F0",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    <span>{typedStr}</span>
-                    {!isClicked && (
-                      <span
-                        style={{
-                          display: "inline-block",
-                          width: 3,
-                          height: 34,
-                          marginLeft: 6,
-                          borderRadius: 2,
-                          backgroundColor: VIDMAKE_BLUE_BRIGHT,
-                          opacity: Math.floor(frame / 4) % 2 === 0 ? 1 : 0.2,
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      width: isClicked ? 44 : 64,
-                      height: isClicked ? 44 : 64,
-                      borderRadius: 999,
-                      background: isClicked
-                        ? "linear-gradient(135deg, #0078D4 0%, #38BDF8 100%)"
-                        : "linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 100%)",
-                      boxShadow: isClicked
-                        ? "0 0 28px rgba(0, 120, 212, 0.85)"
-                        : "0 8px 24px rgba(255, 255, 255, 0.28)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      transform: `scale(${sendBtnScale})`,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {isClicked ? (
-                      <span
-                        style={{
-                          fontFamily: MONO_FONT,
-                          fontWeight: 900,
-                          fontSize: 18,
-                          color: "#FFFFFF",
-                        }}
-                      >
-                        ✓
-                      </span>
-                    ) : (
-                      <svg
-                        width="28"
-                        height="28"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                      >
-                        <path
-                          d="M5 12H19M19 12L13 6M19 12L13 18"
-                          stroke="#121212"
-                          strokeWidth="2.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    )}
-                  </div>
-                </div>
-
-                {frame >= 574 && frame < 596 && (
-                  <CursorActor
-                    x={interpolate(frame, [574, 588], [620, 468], CLAMP)}
-                    y={interpolate(frame, [574, 588], [260, 12], CLAMP)}
-                    clickFrame={590}
-                    showRipple={false}
-                  />
-                )}
-
-                {frame >= 598 && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 110,
-                      top: 310,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "flex-start",
-                      gap: 20,
-                      transform: `translate3d(0, ${interpolate(agentReplySpr, [0, 1], [30, 0])}px, 0)`,
-                      opacity: interpolate(frame, [598, 604], [0, 1], CLAMP),
-                    }}
-                  >
-                    <div
-                      style={{
-                        padding: "8px 22px",
-                        borderRadius: 999,
-                        backgroundColor: "rgba(255, 255, 255, 0.08)",
-                        border: "1.5px solid rgba(255, 255, 255, 0.24)",
-                        fontFamily: CLEAN_SANS,
-                        fontWeight: 700,
-                        fontSize: 24,
-                        color: "#F5F3F0",
-                      }}
-                    >
-                      OK
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 16,
-                        opacity: frame >= 648 ? 0.68 : 1,
-                      }}
-                    >
-                      {frame >= 648
-                        ? renderCompletedBadge()
-                        : renderThreeSquareSpinner()}
-                      <div
-                        style={{
-                          fontFamily: MONO_FONT,
-                          fontWeight: 700,
-                          fontSize: 28,
-                          color: frame >= 648 ? "#CBD5E1" : "#F5F3F0",
-                          letterSpacing: "0.01em",
-                        }}
-                      >
-                        attaching demo
-                      </div>
-                    </div>
-
-                    {frame >= 648 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          transform: `translate3d(0, ${interpolate(attachAudioRowSpr, [0, 1], [22, 0])}px, 0)`,
-                          opacity:
-                            interpolate(frame, [648, 654], [0, 1], CLAMP) *
-                            (frame >= 694 ? 0.68 : 1),
-                        }}
-                      >
-                        {frame >= 694
-                          ? renderCompletedBadge()
-                          : renderThreeSquareSpinner()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 28,
-                            color: frame >= 694 ? "#CBD5E1" : "#F5F3F0",
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          attaching audio
-                        </div>
-                      </div>
-                    )}
-
-                    {frame >= 694 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          transform: `translate3d(0, ${interpolate(finalVideoRowSpr, [0, 1], [22, 0])}px, 0)`,
-                          opacity: interpolate(
-                            frame,
-                            [694, 700],
-                            [0, 1],
-                            CLAMP
-                          ),
-                        }}
-                      >
-                        {frame >= 718
-                          ? renderCompletedBadge()
-                          : renderThreeSquareSpinner()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 28,
-                            color: "#F5F3F0",
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          giving final video
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {frame >= 598 && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 780,
-                      top: 236,
-                      width: 344,
-                      height: 612,
-                      transform: `translate3d(0, ${interpolate(cardEnterSpr, [0, 1], [32, 0])}px, 0) scale(${interpolate(cardEnterSpr, [0, 1], [0.9, 1])})`,
-                      opacity: interpolate(frame, [598, 604], [0, 1], CLAMP),
-                    }}
-                  >
-                    <div
-                      style={{
-                        position: "relative",
-                        width: "100%",
-                        height: "100%",
-                        borderRadius: 28,
-                        overflow: "hidden",
-                        backgroundColor: "#1C1E24",
-                        border:
-                          frame >= 678
-                            ? "2.5px solid #34D399"
-                            : isDemoAttached
-                              ? "2.5px solid #38BDF8"
-                              : "2px solid rgba(255, 255, 255, 0.28)",
-                        boxShadow:
-                          frame >= 678
-                            ? "0 36px 90px rgba(0, 0, 0, 0.95), 0 0 58px rgba(52, 211, 153, 0.45)"
-                            : isDemoAttached
-                              ? "0 36px 90px rgba(0, 0, 0, 0.95), 0 0 54px rgba(0, 120, 212, 0.48)"
-                              : "0 36px 90px rgba(0, 0, 0, 0.92), 0 0 36px rgba(0, 120, 212, 0.25)",
-                      }}
-                    >
-                      <Sequence from={598} durationInFrames={140}>
-                        <Video
-                          src={hookRecreatedVideoSrc}
-                          muted
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                          }}
-                        />
-                      </Sequence>
-
-                      <div
-                        style={{
-                          position: "absolute",
-                          top: 116,
-                          left: 0,
-                          right: 0,
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          gap: 4,
-                          pointerEvents: "none",
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontFamily: CLEAN_SANS,
-                            fontWeight: 700,
-                            fontSize: 18,
-                            lineHeight: 1.24,
-                            color: "#FFFFFF",
-                            whiteSpace: "nowrap",
-                            textShadow:
-                              "-1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), 0 3px 8px rgba(0,0,0,0.65)",
-                          }}
-                        >
-                          Coding for 6 months ❌
-                        </div>
-                        <div
-                          style={{
-                            fontFamily: CLEAN_SANS,
-                            fontWeight: 700,
-                            fontSize: 18,
-                            lineHeight: 1.24,
-                            color: "#FFFFFF",
-                            whiteSpace: "nowrap",
-                            textShadow:
-                              "-1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), 0 3px 8px rgba(0,0,0,0.65)",
-                          }}
-                        >
-                          This can make content for me ✅
-                        </div>
-                      </div>
-
-                      <div
-                        style={{
-                          position: "absolute",
-                          right: 14,
-                          bottom: 14,
-                          padding: "5px 12px",
-                          borderRadius: 999,
-                          backgroundColor: isDemoAttached
-                            ? "rgba(0, 120, 212, 0.88)"
-                            : "rgba(18, 18, 18, 0.84)",
-                          border: isDemoAttached
-                            ? "1.5px solid rgba(125, 211, 252, 0.9)"
-                            : "1px solid rgba(255, 255, 255, 0.24)",
-                          boxShadow: isDemoAttached
-                            ? "0 0 20px rgba(0, 120, 212, 0.65)"
-                            : "none",
-                          fontFamily: MONO_FONT,
-                          fontWeight: 700,
-                          fontSize: 14,
-                          color: "#FFFFFF",
-                          letterSpacing: "0.02em",
-                          transform: `scale(${timeBadgeScale})`,
-                          zIndex: 35,
-                        }}
-                      >
-                        {isDemoAttached ? "0:15" : "0:04"}
-                      </div>
-                    </div>
-
-                    {frame >= 648 && frame < 692 && (
-                      <>
-                        <div
-                          style={{
-                            position: "absolute",
-                            left: "50%",
-                            top: "50%",
-                            width: 112,
-                            height: 112,
-                            marginLeft: -56,
-                            marginTop: -56,
-                            borderRadius: 24,
-                            overflow: "hidden",
-                            backgroundColor: "#121212",
-                            border: "2px solid rgba(56, 189, 248, 0.88)",
-                            boxShadow:
-                              "0 24px 55px rgba(0, 0, 0, 0.9), 0 0 36px rgba(0, 120, 212, 0.55)",
-                            transform: `translate3d(${audioDragX}px, ${audioDragY}px, 0) scale(${audioTileScale})`,
-                            opacity: audioTileOpacity,
-                            zIndex: 50,
-                          }}
-                        >
-                          <Sequence from={648} durationInFrames={44}>
-                            <Video
-                              src={audioDragVideoSrc}
-                              muted
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
-                              }}
-                            />
-                          </Sequence>
-                        </div>
-
-                        <CursorActor
-                          x={interpolate(frame, [652, 678], [435, 125], CLAMP)}
-                          y={interpolate(frame, [652, 678], [160, 100], CLAMP)}
-                          clickFrame={678}
-                          showRipple={false}
-                        />
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </AbsoluteFill>
-      )}
-
-      {/* =================================================================== */}
-      {/* STEP 3: TALKING HEAD + DEMO WORKFLOW (Frames 738–926 / 24.6s–30.87s)*/}
-      {/*   - Input Bar types "Create a talking head with demo"               */}
-      {/*   - "[3-square spinner] generating talking head" -> Single center   */}
-      {/*     Talking Head video card (0:08)                                  */}
-      {/*   - "[3-square spinner] attaching demo" -> Duration updates         */}
-      {/*     0:08 -> 0:18 on the single center video card!                   */}
-      {/*   - "giving final video"                                            */}
-      {/* =================================================================== */}
-      {frame >= 738 && frame < 926 && (
-        <AbsoluteFill
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            transform: getTypingCameraTransform(744, 780),
-          }}
-        >
-          {(() => {
-            const PROMPT_TH = "Create a talking head with demo";
-            const typedCount = Math.floor(
-              interpolate(frame, [744, 772], [0, PROMPT_TH.length], CLAMP)
-            );
-            const typedStr = PROMPT_TH.slice(0, typedCount);
-
-            const barEnterSpr = spring({
-              frame: Math.max(0, frame - 738),
-              fps,
-              config: { damping: 13, mass: 0.45, stiffness: 250 },
-            });
-            const barOpacity = interpolate(frame, [738, 746], [0, 1], CLAMP);
-
-            const isClicked = frame >= 780;
-            const clickAge = Math.max(0, frame - 780);
-            const postSendSpr = isClicked
-              ? spring({
-                  frame: frame - 780,
-                  fps,
-                  config: { damping: 14, mass: 0.46, stiffness: 250 },
-                })
-              : 0;
-
-            const sendBtnScale = isClicked
-              ? interpolate(clickAge, [0, 3, 8, 14], [1, 0.82, 1.14, 1], CLAMP)
-              : interpolate(frame, [770, 779], [1, 1.07], CLAMP);
-
-            const barX = interpolate(postSendSpr, [0, 1], [0, 410]);
-            const barY =
-              interpolate(barEnterSpr, [0, 1], [34, 0]) +
-              interpolate(postSendSpr, [0, 1], [0, -365]);
-            const barWidth = interpolate(postSendSpr, [0, 1], [1020, 680]);
-            const barHeight = interpolate(postSendSpr, [0, 1], [92, 74]);
-
-            const agentReplySpr =
-              frame >= 788
-                ? spring({
-                    frame: frame - 788,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 280 },
-                  })
-                : 0;
-            const attachDemoRowSpr =
-              frame >= 842
-                ? spring({
-                    frame: frame - 842,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-            const finalThRowSpr =
-              frame >= 888
-                ? spring({
-                    frame: frame - 888,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-
-            const cardEnterSpr =
-              frame >= 788
-                ? spring({
-                    frame: frame - 788,
-                    fps,
-                    config: { damping: 13, mass: 0.45, stiffness: 250 },
-                  })
-                : 0;
-
-            const isThDemoAttached = frame >= 862;
-            const timeBadgePopSpr = isThDemoAttached
-              ? spring({
-                  frame: frame - 862,
-                  fps,
-                  config: { damping: 10, mass: 0.4, stiffness: 300 },
-                })
-              : 0;
-            const timeBadgeScale = isThDemoAttached
-              ? interpolate(timeBadgePopSpr, [0, 0.5, 1], [1, 1.26, 1])
-              : 1;
-
-            return (
-              <div
-                style={{
-                  position: "relative",
-                  width: 1680,
-                  height: 920,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <div
-                  style={{
-                    position: "absolute",
-                    width: barWidth,
-                    height: barHeight,
-                    left: "50%",
-                    top: "50%",
-                    marginLeft: -barWidth / 2,
-                    marginTop: -barHeight / 2,
-                    transform: `translate3d(${barX}px, ${barY}px, 0)`,
-                    opacity: barOpacity,
-                    borderRadius: 999,
-                    backgroundColor: isClicked
-                      ? "rgba(0, 120, 212, 0.22)"
-                      : "rgba(36, 36, 36, 0.94)",
-                    border: isClicked
-                      ? "2px solid rgba(56, 189, 248, 0.88)"
-                      : "1.5px solid rgba(255, 255, 255, 0.22)",
-                    boxShadow: isClicked
-                      ? "0 24px 60px rgba(0, 0, 0, 0.85), 0 0 42px rgba(0, 120, 212, 0.42)"
-                      : "0 30px 80px rgba(0, 0, 0, 0.9), 0 0 45px rgba(0, 120, 212, 0.25)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: isClicked ? "0 28px" : "0 18px 0 36px",
-                    zIndex: 60,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      fontFamily: CLEAN_SANS,
-                      fontWeight: 600,
-                      fontSize: isClicked ? 26 : 31,
-                      letterSpacing: "-0.015em",
-                      color: "#F5F3F0",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    <span>{typedStr}</span>
-                    {!isClicked && (
-                      <span
-                        style={{
-                          display: "inline-block",
-                          width: 3,
-                          height: 34,
-                          marginLeft: 6,
-                          borderRadius: 2,
-                          backgroundColor: VIDMAKE_BLUE_BRIGHT,
-                          opacity: Math.floor(frame / 4) % 2 === 0 ? 1 : 0.2,
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      width: isClicked ? 44 : 64,
-                      height: isClicked ? 44 : 64,
-                      borderRadius: 999,
-                      background: isClicked
-                        ? "linear-gradient(135deg, #0078D4 0%, #38BDF8 100%)"
-                        : "linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 100%)",
-                      boxShadow: isClicked
-                        ? "0 0 28px rgba(0, 120, 212, 0.85)"
-                        : "0 8px 24px rgba(255, 255, 255, 0.28)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      transform: `scale(${sendBtnScale})`,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {isClicked ? (
-                      <span
-                        style={{
-                          fontFamily: MONO_FONT,
-                          fontWeight: 900,
-                          fontSize: 18,
-                          color: "#FFFFFF",
-                        }}
-                      >
-                        ✓
-                      </span>
-                    ) : (
-                      <svg
-                        width="28"
-                        height="28"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                      >
-                        <path
-                          d="M5 12H19M19 12L13 6M19 12L13 18"
-                          stroke="#121212"
-                          strokeWidth="2.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    )}
-                  </div>
-                </div>
-
-                {frame >= 764 && frame < 786 && (
-                  <CursorActor
-                    x={interpolate(frame, [764, 778], [620, 468], CLAMP)}
-                    y={interpolate(frame, [764, 778], [260, 12], CLAMP)}
-                    clickFrame={780}
-                    showRipple={false}
-                  />
-                )}
-
-                {frame >= 788 && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 110,
-                      top: 310,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "flex-start",
-                      gap: 20,
-                      transform: `translate3d(0, ${interpolate(agentReplySpr, [0, 1], [30, 0])}px, 0)`,
-                      opacity: interpolate(frame, [788, 794], [0, 1], CLAMP),
-                    }}
-                  >
-                    <div
-                      style={{
-                        padding: "8px 22px",
-                        borderRadius: 999,
-                        backgroundColor: "rgba(255, 255, 255, 0.08)",
-                        border: "1.5px solid rgba(255, 255, 255, 0.24)",
-                        fontFamily: CLEAN_SANS,
-                        fontWeight: 700,
-                        fontSize: 24,
-                        color: "#F5F3F0",
-                      }}
-                    >
-                      OK
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 16,
-                        opacity: frame >= 842 ? 0.68 : 1,
-                      }}
-                    >
-                      {frame >= 842
-                        ? renderCompletedBadge()
-                        : renderThreeSquareSpinner()}
-                      <div
-                        style={{
-                          fontFamily: MONO_FONT,
-                          fontWeight: 700,
-                          fontSize: 28,
-                          color: frame >= 842 ? "#CBD5E1" : "#F5F3F0",
-                          letterSpacing: "0.01em",
-                        }}
-                      >
-                        generating talking head
-                      </div>
-                    </div>
-
-                    {frame >= 842 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          transform: `translate3d(0, ${interpolate(attachDemoRowSpr, [0, 1], [22, 0])}px, 0)`,
-                          opacity:
-                            interpolate(frame, [842, 848], [0, 1], CLAMP) *
-                            (frame >= 888 ? 0.68 : 1),
-                        }}
-                      >
-                        {frame >= 888
-                          ? renderCompletedBadge()
-                          : renderThreeSquareSpinner()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 28,
-                            color: frame >= 888 ? "#CBD5E1" : "#F5F3F0",
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          attaching demo
-                        </div>
-                      </div>
-                    )}
-
-                    {frame >= 888 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          transform: `translate3d(0, ${interpolate(finalThRowSpr, [0, 1], [22, 0])}px, 0)`,
-                          opacity: interpolate(
-                            frame,
-                            [888, 894],
-                            [0, 1],
-                            CLAMP
-                          ),
-                        }}
-                      >
-                        {frame >= 908
-                          ? renderCompletedBadge()
-                          : renderThreeSquareSpinner()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 28,
-                            color: "#F5F3F0",
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          giving final video
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* SINGLE TALKING HEAD + DEMO VIDEO CARD IN CENTER (Frames 788–926) */}
-                {frame >= 788 && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 780,
-                      top: 236,
-                      width: 344,
-                      height: 612,
-                      transform: `translate3d(0, ${interpolate(cardEnterSpr, [0, 1], [32, 0])}px, 0) scale(${interpolate(cardEnterSpr, [0, 1], [0.9, 1])})`,
-                      opacity: interpolate(frame, [788, 794], [0, 1], CLAMP),
-                    }}
-                  >
-                    <div
-                      style={{
-                        position: "relative",
-                        width: "100%",
-                        height: "100%",
-                        borderRadius: 28,
-                        overflow: "hidden",
-                        backgroundColor: "#1C1E24",
-                        border: isThDemoAttached
-                          ? "2.5px solid #38BDF8"
-                          : "2px solid rgba(255, 255, 255, 0.28)",
-                        boxShadow: isThDemoAttached
-                          ? "0 36px 90px rgba(0, 0, 0, 0.95), 0 0 54px rgba(0, 120, 212, 0.48)"
-                          : "0 36px 90px rgba(0, 0, 0, 0.92), 0 0 36px rgba(0, 120, 212, 0.25)",
-                      }}
-                    >
-                      <Sequence from={788} durationInFrames={138}>
-                        <Video
-                          src={thRecreatedVideoSrc}
-                          muted
-                          style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
-                          }}
-                        />
-                      </Sequence>
-
-                      {/* Bottom-Right Duration Pill: Updates 0:08 -> 0:18 when Demo attaches! */}
-                      <div
-                        style={{
-                          position: "absolute",
-                          right: 14,
-                          bottom: 14,
-                          padding: "5px 12px",
-                          borderRadius: 999,
-                          backgroundColor: isThDemoAttached
-                            ? "rgba(0, 120, 212, 0.88)"
-                            : "rgba(18, 18, 18, 0.84)",
-                          border: isThDemoAttached
-                            ? "1.5px solid rgba(125, 211, 252, 0.9)"
-                            : "1px solid rgba(255, 255, 255, 0.24)",
-                          boxShadow: isThDemoAttached
-                            ? "0 0 20px rgba(0, 120, 212, 0.65)"
-                            : "none",
-                          fontFamily: MONO_FONT,
-                          fontWeight: 700,
-                          fontSize: 14,
-                          color: "#FFFFFF",
-                          letterSpacing: "0.02em",
-                          transform: `scale(${timeBadgeScale})`,
-                          zIndex: 35,
-                        }}
-                      >
-                        {isThDemoAttached ? "0:18" : "0:08"}
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-        </AbsoluteFill>
-      )}
-
-      {/* =================================================================== */}
-      {/* STEP 4: SCHEDULE & PUBLISH (Frames 926–1080 / 30.87s–36.00s)        */}
-      {/*   - Input Bar types "Schedule and publish"                          */}
-      {/*   - "connecting to accounts" (with IG & TikTok icons)               */}
-      {/*   - "scheduling to accounts"                                        */}
-      {/*   - "✓ Posted to Instagram & TikTok"                                */}
-      {/* =================================================================== */}
-      {frame >= 926 && (
-        <AbsoluteFill
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            transform: getTypingCameraTransform(932, 968),
-          }}
-        >
-          {(() => {
-            const PROMPT_4 = "Schedule and publish";
-            const typedCount = Math.floor(
-              interpolate(frame, [932, 960], [0, PROMPT_4.length], CLAMP)
-            );
-            const typedStr = PROMPT_4.slice(0, typedCount);
-
-            const barEnterSpr = spring({
-              frame: Math.max(0, frame - 926),
-              fps,
-              config: { damping: 13, mass: 0.45, stiffness: 250 },
-            });
-            const barOpacity = interpolate(frame, [926, 934], [0, 1], CLAMP);
-
-            const isClicked = frame >= 968;
-            const clickAge = Math.max(0, frame - 968);
-            const postSendSpr = isClicked
-              ? spring({
-                  frame: frame - 968,
-                  fps,
-                  config: { damping: 14, mass: 0.46, stiffness: 250 },
-                })
-              : 0;
-
-            const sendBtnScale = isClicked
-              ? interpolate(clickAge, [0, 3, 8, 14], [1, 0.82, 1.14, 1], CLAMP)
-              : interpolate(frame, [958, 967], [1, 1.07], CLAMP);
-
-            const barX = interpolate(postSendSpr, [0, 1], [0, 410]);
-            const barY =
-              interpolate(barEnterSpr, [0, 1], [34, 0]) +
-              interpolate(postSendSpr, [0, 1], [0, -365]);
-            const barWidth = interpolate(postSendSpr, [0, 1], [920, 620]);
-            const barHeight = interpolate(postSendSpr, [0, 1], [92, 74]);
-
-            const renderInstagramIcon = (size = 34) => (
-              <div
-                style={{
-                  width: size,
-                  height: size,
-                  borderRadius: Math.round(size * 0.28),
+                  gap: 18,
+                  padding: "14px 36px 14px 16px",
+                  borderRadius: 999,
                   background:
-                    "radial-gradient(circle at 30% 107%, #fdf497 0%, #fdf497 5%, #fd5949 45%, #d6249f 60%, #285AEB 90%)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  boxShadow: "0 4px 16px rgba(214, 36, 159, 0.45)",
-                  flexShrink: 0,
+                    "linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(240,249,255,0.90) 100%)",
+                  border: "2.5px solid #FFFFFF",
+                  boxShadow: `0 24px 60px rgba(5, 18, 42, 0.35), 0 0 40px ${BRAND.cyanGlow}`,
+                  transform: `scale(${interpolate(pillLockSpring, [0, 1], [0.82, 1])})`,
                 }}
               >
-                <svg
-                  width={Math.round(size * 0.62)}
-                  height={Math.round(size * 0.62)}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                >
-                  <rect
-                    x="2.5"
-                    y="2.5"
-                    width="19"
-                    height="19"
-                    rx="5"
-                    stroke="#FFFFFF"
-                    strokeWidth="2.3"
-                  />
-                  <circle
-                    cx="12"
-                    cy="12"
-                    r="4.2"
-                    stroke="#FFFFFF"
-                    strokeWidth="2.3"
-                  />
-                  <circle cx="17.5" cy="6.5" r="1.3" fill="#FFFFFF" />
-                </svg>
-              </div>
-            );
-
-            const renderTikTokIcon = (size = 34) => (
-              <div
-                style={{
-                  width: size,
-                  height: size,
-                  borderRadius: Math.round(size * 0.28),
-                  backgroundColor: "#18181B",
-                  border: "1.5px solid rgba(255, 255, 255, 0.28)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  boxShadow:
-                    "-2px -2px 10px rgba(37, 244, 238, 0.35), 2px 2px 10px rgba(254, 44, 85, 0.35)",
-                  flexShrink: 0,
-                }}
-              >
-                <svg
-                  width={Math.round(size * 0.6)}
-                  height={Math.round(size * 0.6)}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                >
-                  <path
-                    d="M16 4V14.5C16 16.9853 13.9853 19 11.5 19C9.01472 19 7 16.9853 7 14.5C7 12.0147 9.01472 10 11.5 10C12.05 10 12.57 10.1 13.05 10.28V6.9C12.55 6.8 12.03 6.75 11.5 6.75C7.22 6.75 3.75 10.22 3.75 14.5C3.75 18.78 7.22 22.25 11.5 22.25C15.78 22.25 19.25 18.78 19.25 14.5V9.1C20.42 9.95 21.85 10.45 23.4 10.45V7.2C20.9 7.2 19.25 5.5 19.25 4H16Z"
-                    fill="#FFFFFF"
-                  />
-                </svg>
-              </div>
-            );
-
-            const agentReplySpr =
-              frame >= 976
-                ? spring({
-                    frame: frame - 976,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 280 },
-                  })
-                : 0;
-            const scheduleRowSpr =
-              frame >= 1012
-                ? spring({
-                    frame: frame - 1012,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-            const postedRowSpr =
-              frame >= 1040
-                ? spring({
-                    frame: frame - 1040,
-                    fps,
-                    config: { damping: 13, mass: 0.42, stiffness: 270 },
-                  })
-                : 0;
-
-            const stageEnterSpr =
-              frame >= 976
-                ? spring({
-                    frame: frame - 976,
-                    fps,
-                    config: { damping: 13, mass: 0.45, stiffness: 250 },
-                  })
-                : 0;
-
-            const isConnected = frame >= 1012;
-            const isPublished = frame >= 1040;
-
-            return (
-              <div
-                style={{
-                  position: "relative",
-                  width: 1680,
-                  height: 920,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <div
+                <VidmakeAppIcon size={64} />
+                <span
                   style={{
-                    position: "absolute",
-                    width: barWidth,
-                    height: barHeight,
-                    left: "50%",
-                    top: "50%",
-                    marginLeft: -barWidth / 2,
-                    marginTop: -barHeight / 2,
-                    transform: `translate3d(${barX}px, ${barY}px, 0)`,
-                    opacity: barOpacity,
-                    borderRadius: 999,
-                    backgroundColor: isClicked
-                      ? "rgba(0, 120, 212, 0.22)"
-                      : "rgba(36, 36, 36, 0.94)",
-                    border: isClicked
-                      ? "2px solid rgba(56, 189, 248, 0.88)"
-                      : "1.5px solid rgba(255, 255, 255, 0.22)",
-                    boxShadow: isClicked
-                      ? "0 24px 60px rgba(0, 0, 0, 0.85), 0 0 42px rgba(0, 120, 212, 0.42)"
-                      : "0 30px 80px rgba(0, 0, 0, 0.9), 0 0 45px rgba(0, 120, 212, 0.25)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    padding: isClicked ? "0 28px" : "0 18px 0 36px",
-                    zIndex: 60,
+                    fontFamily: interFont,
+                    fontSize: 44,
+                    fontWeight: 800,
+                    letterSpacing: "-0.04em",
+                    color: BRAND.ink,
                   }}
                 >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      fontFamily: CLEAN_SANS,
-                      fontWeight: 600,
-                      fontSize: isClicked ? 26 : 31,
-                      letterSpacing: "-0.015em",
-                      color: "#F5F3F0",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    <span>{typedStr}</span>
-                    {!isClicked && (
-                      <span
-                        style={{
-                          display: "inline-block",
-                          width: 3,
-                          height: 34,
-                          marginLeft: 6,
-                          borderRadius: 2,
-                          backgroundColor: VIDMAKE_BLUE_BRIGHT,
-                          opacity: Math.floor(frame / 4) % 2 === 0 ? 1 : 0.2,
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      width: isClicked ? 44 : 64,
-                      height: isClicked ? 44 : 64,
-                      borderRadius: 999,
-                      background: isClicked
-                        ? "linear-gradient(135deg, #0078D4 0%, #38BDF8 100%)"
-                        : "linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 100%)",
-                      boxShadow: isClicked
-                        ? "0 0 28px rgba(0, 120, 212, 0.85)"
-                        : "0 8px 24px rgba(255, 255, 255, 0.28)",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      transform: `scale(${sendBtnScale})`,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {isClicked ? (
-                      <span
-                        style={{
-                          fontFamily: MONO_FONT,
-                          fontWeight: 900,
-                          fontSize: 18,
-                          color: "#FFFFFF",
-                        }}
-                      >
-                        ✓
-                      </span>
-                    ) : (
-                      <svg
-                        width="28"
-                        height="28"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                      >
-                        <path
-                          d="M5 12H19M19 12L13 6M19 12L13 18"
-                          stroke="#121212"
-                          strokeWidth="2.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    )}
-                  </div>
-                </div>
-
-                {frame >= 952 && frame < 974 && (
-                  <CursorActor
-                    x={interpolate(frame, [952, 966], [580, 418], CLAMP)}
-                    y={interpolate(frame, [952, 966], [260, 12], CLAMP)}
-                    clickFrame={968}
-                    showRipple={false}
-                  />
-                )}
-
-                {frame >= 976 && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 110,
-                      top: 310,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "flex-start",
-                      gap: 20,
-                      transform: `translate3d(0, ${interpolate(agentReplySpr, [0, 1], [30, 0])}px, 0)`,
-                      opacity: interpolate(frame, [976, 982], [0, 1], CLAMP),
-                    }}
-                  >
-                    <div
-                      style={{
-                        padding: "8px 22px",
-                        borderRadius: 999,
-                        backgroundColor: "rgba(255, 255, 255, 0.08)",
-                        border: "1.5px solid rgba(255, 255, 255, 0.24)",
-                        fontFamily: CLEAN_SANS,
-                        fontWeight: 700,
-                        fontSize: 24,
-                        color: "#F5F3F0",
-                      }}
-                    >
-                      OK
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 16,
-                        opacity: isConnected ? 0.72 : 1,
-                      }}
-                    >
-                      {isConnected
-                        ? renderCompletedBadge()
-                        : renderThreeSquareSpinner()}
-                      <div
-                        style={{
-                          fontFamily: MONO_FONT,
-                          fontWeight: 700,
-                          fontSize: 26,
-                          color: isConnected ? "#CBD5E1" : "#F5F3F0",
-                          letterSpacing: "0.01em",
-                        }}
-                      >
-                        connecting to accounts
-                      </div>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 10,
-                          marginLeft: 4,
-                        }}
-                      >
-                        {renderInstagramIcon(32)}
-                        {renderTikTokIcon(32)}
-                      </div>
-                    </div>
-
-                    {frame >= 1012 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          transform: `translate3d(0, ${interpolate(scheduleRowSpr, [0, 1], [22, 0])}px, 0)`,
-                          opacity:
-                            interpolate(frame, [1012, 1018], [0, 1], CLAMP) *
-                            (isPublished ? 0.72 : 1),
-                        }}
-                      >
-                        {isPublished
-                          ? renderCompletedBadge()
-                          : renderThreeSquareSpinner()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 26,
-                            color: isPublished ? "#CBD5E1" : "#F5F3F0",
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          scheduling to accounts
-                        </div>
-                      </div>
-                    )}
-
-                    {frame >= 1040 && (
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: 16,
-                          transform: `translate3d(0, ${interpolate(postedRowSpr, [0, 1], [22, 0])}px, 0)`,
-                          opacity: interpolate(
-                            frame,
-                            [1040, 1046],
-                            [0, 1],
-                            CLAMP
-                          ),
-                        }}
-                      >
-                        {renderCompletedBadge()}
-                        <div
-                          style={{
-                            fontFamily: MONO_FONT,
-                            fontWeight: 700,
-                            fontSize: 26,
-                            color: VIDMAKE_EMERALD_TEXT,
-                            letterSpacing: "0.01em",
-                          }}
-                        >
-                          Posted to Instagram & TikTok
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {frame >= 976 && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 780,
-                      top: 236,
-                      width: 344,
-                      height: 612,
-                      borderRadius: 28,
-                      overflow: "hidden",
-                      backgroundColor: "#1C1E24",
-                      border: isPublished
-                        ? "2.5px solid #34D399"
-                        : "2px solid #38BDF8",
-                      boxShadow: isPublished
-                        ? "0 36px 90px rgba(0,0,0,0.95), 0 0 54px rgba(52, 211, 153, 0.42)"
-                        : "0 36px 90px rgba(0,0,0,0.95), 0 0 48px rgba(0, 120, 212, 0.45)",
-                      transform: `translate3d(0, ${interpolate(stageEnterSpr, [0, 1], [36, 0])}px, 0) scale(${interpolate(stageEnterSpr, [0, 1], [0.9, 1])})`,
-                      opacity: interpolate(frame, [976, 982], [0, 1], CLAMP),
-                    }}
-                  >
-                    <Sequence from={976} durationInFrames={104}>
-                      <Video
-                        src={hookRecreatedVideoSrc}
-                        muted
-                        style={{
-                          width: "100%",
-                          height: "100%",
-                          objectFit: "cover",
-                        }}
-                      />
-                    </Sequence>
-                    <div
-                      style={{
-                        position: "absolute",
-                        top: 116,
-                        left: 0,
-                        right: 0,
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: 4,
-                        pointerEvents: "none",
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontFamily: CLEAN_SANS,
-                          fontWeight: 700,
-                          fontSize: 18,
-                          lineHeight: 1.24,
-                          color: "#FFFFFF",
-                          whiteSpace: "nowrap",
-                          textShadow:
-                            "-1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), 0 3px 8px rgba(0,0,0,0.65)",
-                        }}
-                      >
-                        Coding for 6 months ❌
-                      </div>
-                      <div
-                        style={{
-                          fontFamily: CLEAN_SANS,
-                          fontWeight: 700,
-                          fontSize: 18,
-                          lineHeight: 1.24,
-                          color: "#FFFFFF",
-                          whiteSpace: "nowrap",
-                          textShadow:
-                            "-1px -1px 0 rgba(0,0,0,0.9), 1px -1px 0 rgba(0,0,0,0.9), -1px 1px 0 rgba(0,0,0,0.9), 1px 1px 0 rgba(0,0,0,0.9), 0 3px 8px rgba(0,0,0,0.65)",
-                        }}
-                      >
-                        This can make content for me ✅
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        position: "absolute",
-                        right: 14,
-                        bottom: 14,
-                        padding: "5px 12px",
-                        borderRadius: 999,
-                        backgroundColor: "rgba(18, 18, 18, 0.84)",
-                        border: "1px solid rgba(255, 255, 255, 0.24)",
-                        fontFamily: MONO_FONT,
-                        fontWeight: 700,
-                        fontSize: 14,
-                        color: "#FFFFFF",
-                        letterSpacing: "0.02em",
-                        zIndex: 35,
-                      }}
-                    >
-                      0:15
-                    </div>
-                  </div>
-                )}
+                  Vidmake
+                </span>
+                <span
+                  style={{
+                    padding: "6px 16px",
+                    borderRadius: 999,
+                    background: `linear-gradient(135deg, ${BRAND.cyan} 0%, ${BRAND.cyanDeep} 100%)`,
+                    fontFamily: monoFont,
+                    fontSize: 16,
+                    fontWeight: 700,
+                    color: "#FFFFFF",
+                    letterSpacing: "0.06em",
+                  }}
+                >
+                  STUDIO
+                </span>
               </div>
-            );
-          })()}
+            )}
+          </div>
         </AbsoluteFill>
       )}
     </AbsoluteFill>
   );
 };
+
+// ============================================================================
+// SCENE 3 (8.0s – 10.5s | Frames 240–315):
+// 3D TILTED PERSPECTIVE PROMPT BAR + 3.3x MACRO CLICK + CONTINUOUS VORTEX
+// Fix: High-contrast VidmakeAppIcon inside the cyan clicked button (never
+// cyan-on-cyan) and vortex cards remain visible through frame 75.
+// ============================================================================
+
+const Scene3PromptAndMacroVortex: React.FC = () => {
+  const frame = useCurrentFrame(); // 0..75 (global 240..315)
+  const { fps } = useVideoConfig();
+
+  const fullText = "Clone this viral hook & apple-cut creator for our SaaS";
+  const typedCount = Math.floor(
+    interpolate(frame, [2, 26], [0, fullText.length], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    })
+  );
+  const typedText = fullText.slice(0, typedCount);
+
+  const isMacroCut = frame >= 28 && frame < 50;
+  const isVortex = frame >= 50;
+
+  const isClicked = frame >= 36;
+  const clickBump = spring({
+    frame: frame - 36,
+    fps,
+    config: { damping: 12, stiffness: 220, mass: 0.6 },
+  });
+
+  const panX = interpolate(frame, [0, 26], [110, -110], {
+    easing: Easing.inOut(Easing.quad),
+    extrapolateRight: "clamp",
+  });
+
+  const vortexLocal = Math.max(0, frame - 50);
+  const vortexItems = [
+    { src: "explore/covers/sources/vidmake/v19-casc-1.jpg", angle: 0 },
+    { src: "explore/covers/sources/vidmake/v19-casc-2.jpg", angle: 60 },
+    { src: "explore/covers/sources/vidmake/v19-casc-3.jpg", angle: 120 },
+    { src: "explore/covers/sources/vidmake/v19-casc-4.jpg", angle: 180 },
+    { src: "explore/covers/sources/vidmake/v19-casc-5.jpg", angle: 240 },
+    { src: "explore/covers/sources/vidmake/v17-lib-7.jpg", angle: 300 },
+  ];
+
+  return (
+    <AbsoluteFill
+      style={{
+        background: isVortex
+          ? "radial-gradient(circle at 50% 50%, #FFFFFF 0%, #D8F3FF 48%, #8ED8FF 100%)"
+          : "radial-gradient(circle at 50% 50%, #FFFFFF 0%, #F0F9FF 62%, #E0F2FE 100%)",
+        overflow: "hidden",
+      }}
+    >
+      {!isVortex && (
+        <AbsoluteFill
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            perspective: 1400,
+          }}
+        >
+          {!isMacroCut && (
+            <div
+              style={{
+                position: "absolute",
+                top: 112,
+                fontFamily: monoFont,
+                fontSize: 14,
+                fontWeight: 600,
+                letterSpacing: "0.16em",
+                color: BRAND.cyanDeep,
+                backgroundColor: "rgba(0, 174, 255, 0.08)",
+                border: "1px solid rgba(0, 174, 255, 0.24)",
+                padding: "8px 20px",
+                borderRadius: 999,
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <VidmakeMarkSVG size={15} />
+              STEP 1 • DROP ANY VIRAL REFERENCE LINK OR PROMPT
+            </div>
+          )}
+
+          <div
+            style={{
+              width: 1360,
+              height: 128,
+              borderRadius: 999,
+              backgroundColor: "#FFFFFF",
+              border: "2.5px solid rgba(0, 174, 255, 0.32)",
+              boxShadow: `0 38px 90px ${BRAND.cyanGlow}, 0 14px 32px rgba(15, 23, 42, 0.08), inset 0 2px 0 #FFFFFF`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "0 20px 0 32px",
+              transform: isMacroCut
+                ? "scale(2.85) translate(-385px, -8px)"
+                : `translateX(${panX}px) rotateX(18deg) rotateY(-12deg) rotateZ(-5deg) scale(1.06)`,
+              transformStyle: "preserve-3d",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+              <VidmakeAppIcon size={58} />
+              <div
+                style={{
+                  fontFamily: interFont,
+                  fontSize: 33,
+                  fontWeight: 600,
+                  letterSpacing: "-0.03em",
+                  color: "#0F172A",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {typedText}
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 3.5,
+                    height: 36,
+                    backgroundColor: BRAND.cyan,
+                    marginLeft: 5,
+                    verticalAlign: "middle",
+                  }}
+                />
+              </div>
+            </div>
+
+            <div
+              style={{
+                height: 86,
+                padding: "0 34px 0 22px",
+                borderRadius: 999,
+                background: isClicked
+                  ? `linear-gradient(135deg, ${BRAND.cyan} 0%, ${BRAND.cyanDeep} 100%)`
+                  : BRAND.black,
+                color: "#FFFFFF",
+                fontFamily: interFont,
+                fontSize: 25,
+                fontWeight: 700,
+                letterSpacing: "-0.02em",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                transform: `scale(${isClicked ? interpolate(clickBump, [0, 0.5, 1], [1, 0.92, 1.03]) : 1})`,
+                boxShadow: isClicked
+                  ? `0 16px 38px ${BRAND.cyanGlow}`
+                  : "0 12px 24px rgba(15, 23, 42, 0.22)",
+              }}
+            >
+              {/* High-contrast dark squircle icon so cyan triangle is never invisible on cyan button! */}
+              <VidmakeAppIcon size={38} />
+              <span>{isClicked ? "Generating Studio..." : "Generate"}</span>
+            </div>
+          </div>
+
+          {isMacroCut && (
+            <MacCursor
+              x={interpolate(frame, [28, 35], [1340, 1140], {
+                easing: Easing.out(Easing.cubic),
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+              })}
+              y={interpolate(frame, [28, 35], [760, 565], {
+                easing: Easing.out(Easing.cubic),
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+              })}
+              scale={isClicked ? 0.88 : 1.25}
+            />
+          )}
+        </AbsoluteFill>
+      )}
+
+      {isVortex && (
+        <AbsoluteFill
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {vortexItems.map((item, idx) => {
+            const progress = interpolate(vortexLocal, [0, 25], [0, 0.88], {
+              easing: Easing.inOut(Easing.cubic),
+              extrapolateLeft: "clamp",
+              extrapolateRight: "clamp",
+            });
+            const deg = item.angle + progress * 125;
+            const rad = (deg * Math.PI) / 180;
+            const radius = interpolate(progress, [0, 1], [540, 95]);
+            const x = Math.cos(rad) * radius;
+            const y = Math.sin(rad) * radius * 0.68;
+            const cardScale = interpolate(progress, [0, 1], [1, 0.42]);
+
+            return (
+              <div
+                key={idx}
+                style={{
+                  position: "absolute",
+                  width: 176,
+                  height: 304,
+                  borderRadius: 22,
+                  overflow: "hidden",
+                  border: "4px solid #FFFFFF",
+                  boxShadow: "0 24px 48px rgba(0, 132, 204, 0.25)",
+                  transform: `translate(${x}px, ${y}px) rotate(${deg * 0.15}deg) scale(${cardScale})`,
+                }}
+              >
+                <Img
+                  src={staticFile(item.src)}
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              </div>
+            );
+          })}
+
+          <div
+            style={{
+              transform: `scale(${interpolate(vortexLocal, [0, 14, 25], [0.75, 1.15, 1.32], {
+                extrapolateRight: "clamp",
+              })})`,
+              zIndex: 20,
+            }}
+          >
+            <VidmakeAppIcon size={132} withOuterRim />
+          </div>
+        </AbsoluteFill>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// SCENE 4 (10.5s – 14.5s | Frames 315–435):
+// VIRAL HOOK CLONE SHOWCASE
+// Fix: Uses synced, non-freezing v19-hook-src.mp4 + v19-hook-rec.mp4 (both
+// start with eyes open holding the glasses rim at frame 0 and move in sync).
+// ============================================================================
+
+const Scene4HookCloneShowcase: React.FC = () => {
+  const frame = useCurrentFrame(); // 0..120 (global 315..435)
+  const { fps } = useVideoConfig();
+
+  const cardIn = spring({
+    frame,
+    fps,
+    config: { damping: 16, stiffness: 140, mass: 0.85 },
+  });
+
+  const statIn = spring({
+    frame: frame - 12,
+    fps,
+    config: { damping: 15, stiffness: 150, mass: 0.8 },
+  });
+
+  return (
+    <AbsoluteFill>
+      <VolumetricSkyWorld blurAmount={22} showTelemetry={false} />
+
+      {/* Top Headline with Inline Pill */}
+      <div
+        style={{
+          position: "absolute",
+          top: 42,
+          left: 0,
+          right: 0,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 14,
+          fontFamily: interFont,
+          fontSize: 62,
+          fontWeight: 700,
+          letterSpacing: "-0.035em",
+          color: "#FFFFFF",
+          textShadow: "0 8px 24px rgba(7, 22, 48, 0.28)",
+          zIndex: 20,
+        }}
+      >
+        <span>Clone any viral hook</span>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "6px 20px 6px 12px",
+            borderRadius: 999,
+            background: "rgba(255,255,255,0.24)",
+            border: "1.5px solid rgba(255,255,255,0.72)",
+            backdropFilter: "blur(12px)",
+            fontFamily: serifFont,
+            fontStyle: "italic",
+            fontSize: 66,
+            fontWeight: 400,
+          }}
+        >
+          <VidmakeAppIcon size={28} />
+          frame for frame
+        </span>
+      </div>
+
+      {/* Main Centered Side-by-Side 9:16 Glass Frame */}
+      <div
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 152,
+          width: 1020,
+          height: 876,
+          borderRadius: 34,
+          padding: 8,
+          background: "rgba(255,255,255,0.44)",
+          border: "1.5px solid rgba(255,255,255,0.78)",
+          boxShadow: "0 36px 90px rgba(8, 25, 54, 0.28)",
+          backdropFilter: "blur(20px)",
+          transform: `translateY(${interpolate(cardIn, [0, 1], [36, 0])}px) scale(${interpolate(
+            cardIn,
+            [0, 1],
+            [0.95, 1]
+          )})`,
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            borderRadius: 26,
+            backgroundColor: "#FFFFFF",
+            padding: 14,
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 14,
+          }}
+        >
+          {/* Left: Synced & Non-Freezing Viral Reference */}
+          <div
+            style={{
+              position: "relative",
+              borderRadius: 20,
+              overflow: "hidden",
+              backgroundColor: "#0B0F19",
+            }}
+          >
+            <OffthreadVideo
+              src={staticFile("explore/covers/sources/vidmake/v20-hook-src.mp4")}
+              muted
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                top: 16,
+                left: 16,
+                padding: "7px 14px",
+                borderRadius: 999,
+                backgroundColor: "rgba(15, 23, 42, 0.72)",
+                backdropFilter: "blur(10px)",
+                color: "#FFFFFF",
+                fontFamily: monoFont,
+                fontSize: 12,
+                fontWeight: 600,
+                letterSpacing: "0.08em",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: "#F43F5E" }} />
+              VIRAL SOURCE • 3.4M
+            </div>
+          </div>
+
+          {/* Right: Synced AI Recreation (starts at 0.85s with eyes open holding glasses frame!) */}
+          <div
+            style={{
+              position: "relative",
+              borderRadius: 20,
+              overflow: "hidden",
+              backgroundColor: "#0B0F19",
+              border: `2.5px solid ${BRAND.cyan}`,
+            }}
+          >
+            <OffthreadVideo
+              src={staticFile("explore/covers/sources/vidmake/v20-hook-rec.mp4")}
+              muted
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                top: 16,
+                left: 16,
+                padding: "7px 14px",
+                borderRadius: 999,
+                backgroundColor: BRAND.black,
+                border: `1px solid ${BRAND.cyan}`,
+                color: "#FFFFFF",
+                fontFamily: monoFont,
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <VidmakeMarkSVG size={14} />
+              YOUR AI RECREATION
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Right Side: Clean Percentage */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1330,
+          top: 430,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-start",
+          opacity: statIn,
+          transform: `translateX(${interpolate(statIn, [0, 1], [28, 0])}px)`,
+        }}
+      >
+        <div
+          style={{
+            padding: "6px 16px",
+            borderRadius: 999,
+            backgroundColor: "rgba(5, 7, 11, 0.52)",
+            border: "1px solid rgba(255,255,255,0.38)",
+            backdropFilter: "blur(12px)",
+            fontFamily: monoFont,
+            fontSize: 13,
+            fontWeight: 700,
+            letterSpacing: "0.14em",
+            color: BRAND.cyanLight,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <VidmakeMarkSVG size={14} />
+          MOTION SYNC
+        </div>
+
+        <div
+          style={{
+            fontFamily: serifFont,
+            fontStyle: "italic",
+            fontSize: 148,
+            lineHeight: 0.9,
+            color: "#FFFFFF",
+            letterSpacing: "-0.03em",
+            textShadow: "0 18px 44px rgba(5, 18, 42, 0.38)",
+          }}
+        >
+          99.4%
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// SCENE 5 (14.5s – 18.8s | Frames 435–564):
+// APPLE TALKING HEAD + GLOWING GREEN/CYAN MESH AUDIO-WAVEFORM BADGE
+// Fix: Uses v19-th-src.mp4 trimmed at -ss 2.35s so BOTH left and right clips
+// start with the black knife resting on top of the apple and slice down in
+// lockstep from frame 0!
+// ============================================================================
+
+const Scene5TalkingHeadShowcase: React.FC = () => {
+  const frame = useCurrentFrame(); // 0..129 (global 435..564)
+  const { fps } = useVideoConfig();
+
+  const whipIn = spring({
+    frame,
+    fps,
+    config: { damping: 15, stiffness: 180, mass: 0.75 },
+  });
+
+  const badgeIn = spring({
+    frame: frame - 12,
+    fps,
+    config: { damping: 15, stiffness: 150, mass: 0.8 },
+  });
+
+  return (
+    <AbsoluteFill>
+      <VolumetricSkyWorld blurAmount={22} showTelemetry={false} />
+
+      {/* Top Headline with Inline Pill */}
+      <div
+        style={{
+          position: "absolute",
+          top: 42,
+          left: 0,
+          right: 0,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 14,
+          fontFamily: interFont,
+          fontSize: 62,
+          fontWeight: 700,
+          letterSpacing: "-0.035em",
+          color: "#FFFFFF",
+          textShadow: "0 8px 24px rgba(7, 22, 48, 0.28)",
+          zIndex: 20,
+        }}
+      >
+        <span>Same hands, voice &amp; props.</span>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "6px 20px 6px 12px",
+            borderRadius: 999,
+            background: "rgba(255,255,255,0.24)",
+            border: "1.5px solid rgba(255,255,255,0.72)",
+            backdropFilter: "blur(12px)",
+            fontFamily: serifFont,
+            fontStyle: "italic",
+            fontSize: 66,
+            fontWeight: 400,
+          }}
+        >
+          <VidmakeAppIcon size={28} />
+          Brand new creator
+        </span>
+      </div>
+
+      {/* Main Centered Side-by-Side 9:16 Glass Frame */}
+      <div
+        style={{
+          position: "absolute",
+          left: 260,
+          top: 152,
+          width: 1020,
+          height: 876,
+          borderRadius: 34,
+          padding: 8,
+          background: "rgba(255,255,255,0.44)",
+          border: "1.5px solid rgba(255,255,255,0.78)",
+          boxShadow: "0 36px 90px rgba(8, 25, 54, 0.28)",
+          backdropFilter: "blur(20px)",
+          transform: `translateX(${interpolate(whipIn, [0, 1], [60, 0])}px) scale(${interpolate(
+            whipIn,
+            [0, 1],
+            [0.95, 1]
+          )})`,
+        }}
+      >
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            borderRadius: 26,
+            backgroundColor: "#FFFFFF",
+            padding: 14,
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 14,
+          }}
+        >
+          {/* Left: Synced Apple-Cutting Talking Head Source (trimmed at 2.35s so knife is on the apple at t=0!) */}
+          <div
+            style={{
+              position: "relative",
+              borderRadius: 20,
+              overflow: "hidden",
+              backgroundColor: "#0B0F19",
+            }}
+          >
+            <OffthreadVideo
+              src={staticFile("explore/covers/sources/vidmake/v20-th-src.mp4")}
+              muted
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                top: 16,
+                left: 16,
+                padding: "7px 14px",
+                borderRadius: 999,
+                backgroundColor: "rgba(15, 23, 42, 0.72)",
+                backdropFilter: "blur(10px)",
+                color: "#FFFFFF",
+                fontFamily: monoFont,
+                fontSize: 12,
+                fontWeight: 600,
+                letterSpacing: "0.08em",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <span style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: "#F59E0B" }} />
+              SOURCE TALKING HEAD
+            </div>
+          </div>
+
+          {/* Right: Synced AI Creator slicing the apple in lockstep */}
+          <div
+            style={{
+              position: "relative",
+              borderRadius: 20,
+              overflow: "hidden",
+              backgroundColor: "#0B0F19",
+              border: `2.5px solid ${BRAND.cyan}`,
+            }}
+          >
+            <OffthreadVideo
+              src={staticFile("explore/covers/sources/vidmake/v20-th-rec.mp4")}
+              muted
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                top: 16,
+                left: 16,
+                padding: "7px 14px",
+                borderRadius: 999,
+                backgroundColor: BRAND.black,
+                border: `1px solid ${BRAND.cyan}`,
+                color: "#FFFFFF",
+                fontFamily: monoFont,
+                fontSize: 12,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              <VidmakeMarkSVG size={14} />
+              SYNCED AI CREATOR
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Right Side: Glowing Emerald/Cyan Mesh-Gradient Audio Waveform Square + 100% */}
+      <div
+        style={{
+          position: "absolute",
+          left: 1330,
+          top: 340,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "flex-start",
+          gap: 22,
+          opacity: badgeIn,
+          transform: `translateX(${interpolate(badgeIn, [0, 1], [28, 0])}px)`,
+        }}
+      >
+        <div
+          style={{
+            width: 164,
+            height: 164,
+            borderRadius: 28,
+            position: "relative",
+            overflow: "hidden",
+            backgroundColor: "#0A191E",
+            border: "1.5px solid rgba(255,255,255,0.45)",
+            boxShadow:
+              "0 28px 60px rgba(5, 22, 42, 0.38), inset 0 1.5px 1px rgba(255,255,255,0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              inset: -24,
+              background:
+                "radial-gradient(circle at 28% 28%, #34D399 0%, rgba(52,211,153,0.45) 36%, transparent 68%), radial-gradient(circle at 76% 74%, #00AEFF 0%, rgba(0,174,255,0.5) 38%, transparent 72%), radial-gradient(circle at 60% 25%, #10B981 0%, transparent 55%), linear-gradient(135deg, #071A1E 0%, #0D2D38 100%)",
+            }}
+          />
+
+          <OffthreadVideo
+            src={staticFile("explore/covers/sources/audio-wave.mp4")}
+            muted
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              mixBlendMode: "screen",
+              opacity: 0.42,
+            }}
+          />
+
+          <div
+            style={{
+              position: "relative",
+              zIndex: 2,
+              display: "flex",
+              alignItems: "center",
+              gap: 7,
+              height: 64,
+            }}
+          >
+            {[0.45, 0.85, 1.0, 0.78, 0.5].map((baseH, idx) => {
+              const wave = Math.sin(frame * 0.32 + idx * 1.1) * 0.24;
+              const barH = Math.max(16, Math.min(58, (baseH + wave) * 52));
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    width: 6,
+                    height: barH,
+                    borderRadius: 99,
+                    backgroundColor: "#FFFFFF",
+                    boxShadow: "0 2px 10px rgba(255,255,255,0.45)",
+                  }}
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div
+            style={{
+              padding: "5px 14px",
+              borderRadius: 999,
+              backgroundColor: "rgba(5, 7, 11, 0.52)",
+              border: "1px solid rgba(255,255,255,0.38)",
+              fontFamily: monoFont,
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: "0.14em",
+              color: "#6EE7B7",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              marginBottom: 8,
+            }}
+          >
+            AUDIO &amp; PROP SYNC
+          </div>
+          <div
+            style={{
+              fontFamily: serifFont,
+              fontStyle: "italic",
+              fontSize: 136,
+              lineHeight: 0.9,
+              color: "#FFFFFF",
+              letterSpacing: "-0.03em",
+              textShadow: "0 18px 44px rgba(5, 18, 42, 0.38)",
+            }}
+          >
+            100%
+          </div>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// SCENE 6 (18.8s – 23.2s | Frames 564–696):
+// REAL VIRAL HOOK & AI CREATOR LIBRARY SHOWCASE
+// Fix: ALL 8 CARDS ARE NOW LIVE MOVING 30FPS VIDEOS (v19-g1.mp4 .. v19-g8.mp4)
+// with zero frozen JPEGs and zero laptop/keyboard cutaway splices!
+// ============================================================================
+
+const Scene6RealViralLibraryGrid: React.FC = () => {
+  const frame = useCurrentFrame(); // 0..132 (global 564..696)
+  const { fps } = useVideoConfig();
+
+  const rows = [
+    {
+      video: "explore/covers/sources/vidmake/v19-grid-row1.mp4",
+      badges: ["3.4M VIEWS", "2.8M VIEWS", "4.1M VIEWS", "1.9M VIEWS"],
+      delay: 0,
+    },
+    {
+      video: "explore/covers/sources/vidmake/v19-grid-row2.mp4",
+      badges: ["AI CREATOR", "AI CREATOR", "FACE SWAP", "AI STUDIO"],
+      delay: 7,
+    },
+  ];
+
+  return (
+    <AbsoluteFill>
+      <VolumetricSkyWorld blurAmount={22} showTelemetry={false} />
+
+      <svg width="0" height="0" style={{ position: "absolute" }}>
+        <defs>
+          <clipPath id="gridRowClip" clipPathUnits="userSpaceOnUse">
+            <rect x="6" y="6" width="330" height="418" rx="19" ry="19" />
+            <rect x="366" y="6" width="330" height="418" rx="19" ry="19" />
+            <rect x="726" y="6" width="330" height="418" rx="19" ry="19" />
+            <rect x="1086" y="6" width="330" height="418" rx="19" ry="19" />
+          </clipPath>
+        </defs>
+      </svg>
+
+      {/* Top Headline with Inline Pill */}
+      <div
+        style={{
+          position: "absolute",
+          top: 30,
+          left: 0,
+          right: 0,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 14,
+          fontFamily: interFont,
+          fontSize: 62,
+          fontWeight: 700,
+          letterSpacing: "-0.035em",
+          color: "#FFFFFF",
+          textShadow: "0 8px 24px rgba(7, 22, 48, 0.28)",
+          zIndex: 20,
+        }}
+      >
+        <span>Hundreds of viral hooks.</span>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "6px 20px 6px 12px",
+            borderRadius: 999,
+            background: "rgba(255,255,255,0.24)",
+            border: "1.5px solid rgba(255,255,255,0.72)",
+            backdropFilter: "blur(12px)",
+            fontFamily: serifFont,
+            fontStyle: "italic",
+            fontSize: 66,
+            fontWeight: 400,
+          }}
+        >
+          <VidmakeAppIcon size={28} />
+          Ready in your library
+        </span>
+      </div>
+
+      {/* 2x4 Bento Grid of 8 Live Moving Videos (2 compositor streams cleanly masked into 8 frosted glass cards!) */}
+      <div
+        style={{
+          position: "absolute",
+          left: 249,
+          top: 152,
+          width: 1422,
+          height: 878,
+          display: "flex",
+          flexDirection: "column",
+          gap: 18,
+        }}
+      >
+        {rows.map((row, rowIdx) => {
+          const sp = spring({
+            frame: frame - row.delay,
+            fps,
+            config: { damping: 15, stiffness: 155, mass: 0.78 },
+          });
+
+          return (
+            <div
+              key={rowIdx}
+              style={{
+                position: "relative",
+                width: 1422,
+                height: 430,
+                transform: `translateY(${interpolate(sp, [0, 1], [36, 0])}px) scale(${interpolate(
+                  sp,
+                  [0, 1],
+                  [0.95, 1]
+                )})`,
+                opacity: sp,
+              }}
+            >
+              {/* Frosted glass card frames aligned under each of the 4 video slots */}
+              {row.badges.map((_, colIdx) => (
+                <div
+                  key={`bg-${colIdx}`}
+                  style={{
+                    position: "absolute",
+                    left: colIdx * 360,
+                    top: 0,
+                    width: 342,
+                    height: 430,
+                    borderRadius: 24,
+                    backgroundColor: "rgba(255,255,255,0.52)",
+                    border: "1.5px solid rgba(255,255,255,0.82)",
+                    boxShadow: "0 24px 54px rgba(6, 20, 46, 0.26)",
+                    backdropFilter: "blur(16px)",
+                  }}
+                />
+              ))}
+
+              {/* Single 4-up Live 30fps OffthreadVideo clipped to the 4 inner rounded cards */}
+              <OffthreadVideo
+                src={staticFile(row.video)}
+                muted
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: 1422,
+                  height: 430,
+                  objectFit: "fill",
+                  clipPath: "url(#gridRowClip)",
+                  zIndex: 2,
+                }}
+              />
+
+              {/* Crisp dark pill badges over each card slot */}
+              {row.badges.map((badge, colIdx) => (
+                <div
+                  key={`badge-${colIdx}`}
+                  style={{
+                    position: "absolute",
+                    top: 18,
+                    left: colIdx * 360 + 18,
+                    padding: "5px 12px",
+                    borderRadius: 999,
+                    backgroundColor: "rgba(5, 7, 11, 0.72)",
+                    backdropFilter: "blur(8px)",
+                    fontFamily: monoFont,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    letterSpacing: "0.08em",
+                    color: "#FFFFFF",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    zIndex: 4,
+                  }}
+                >
+                  <VidmakeMarkSVG size={12} />
+                  {badge}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// SCENE 7 (23.2s – 27.0s | Frames 696–810):
+// GOLDEN-HOUR MACBOOK "VIDMAKE WORKS 24/7" SHOWCASE
+// Fix: All 3 fresh videos (v19-m1..m3.mp4) play live simultaneously, camera
+// notch never overlaps top-bar text, and golden-hour window-blind shadows are
+// softly diffused with optical blur (blur(22px)).
+// ============================================================================
+
+const Scene7MacBook247Autopilot: React.FC = () => {
+  const frame = useCurrentFrame(); // 0..114 (global 696..810)
+  const { fps } = useVideoConfig();
+
+  const shadowX = interpolate(frame, [0, 114], [-140, 220]);
+  const shadowY = interpolate(frame, [0, 114], [-35, 85]);
+
+  const pillRise = spring({
+    frame: frame - 6,
+    fps,
+    config: { damping: 15, stiffness: 130, mass: 0.9 },
+  });
+
+  const sparkProgress = interpolate(frame, [10, 75], [0, 1], {
+    easing: Easing.out(Easing.cubic),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  const freshReels = [
+    {
+      src: "explore/covers/sources/vidmake/v19-m1.mp4",
+      platform: "Instagram Reels",
+    },
+    {
+      src: "explore/covers/sources/vidmake/v19-m2.mp4",
+      platform: "TikTok",
+    },
+    {
+      src: "explore/covers/sources/vidmake/v19-m3.mp4",
+      platform: "YouTube Shorts",
+    },
+  ];
+
+  return (
+    <AbsoluteFill
+      style={{
+        background:
+          "radial-gradient(circle at 22% 18%, #FFE2B8 0%, #D99B66 36%, #5B3821 82%, #2B190E 100%)",
+        overflow: "hidden",
+      }}
+    >
+      {/* Warm wooden desk surface at bottom */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 250,
+          background: "linear-gradient(180deg, #6E4326 0%, #4A2B16 45%, #2D180B 100%)",
+          borderTop: "2px solid rgba(255, 214, 165, 0.28)",
+          boxShadow: "0 -20px 60px rgba(0,0,0,0.45)",
+        }}
+      />
+
+      {/* Soft Diffused Golden-Hour Venetian Window-Blind Shadow Gobo */}
+      <div
+        style={{
+          position: "absolute",
+          inset: -260,
+          pointerEvents: "none",
+          transform: `translate(${shadowX}px, ${shadowY}px) rotate(-24deg)`,
+          background:
+            "repeating-linear-gradient(180deg, rgba(28, 14, 5, 0.26) 0px, rgba(28, 14, 5, 0.26) 44px, rgba(255, 210, 150, 0.08) 44px, rgba(255, 210, 150, 0.08) 108px)",
+          filter: "blur(22px)",
+          mixBlendMode: "multiply",
+          zIndex: 5,
+        }}
+      />
+
+      {/* Physical MacBook Pro Bezel */}
+      <div
+        style={{
+          position: "absolute",
+          left: 220,
+          top: 58,
+          width: 1480,
+          height: 854,
+          borderRadius: "36px 36px 18px 18px",
+          backgroundColor: "#0D1117",
+          padding: "20px 20px 26px 20px",
+          boxShadow:
+            "0 50px 120px rgba(0,0,0,0.68), 0 0 0 3px #334155, inset 0 2px 3px rgba(255,255,255,0.22)",
+          zIndex: 20,
+        }}
+      >
+        {/* Camera Notch */}
+        <div
+          style={{
+            position: "absolute",
+            top: 20,
+            left: "50%",
+            transform: "translateX(-50%)",
+            width: 160,
+            height: 24,
+            borderRadius: "0 0 12px 12px",
+            backgroundColor: "#0D1117",
+            zIndex: 30,
+          }}
+        />
+
+        {/* Inner Screen */}
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            borderRadius: 20,
+            backgroundColor: "#F8FAFC",
+            overflow: "hidden",
+            position: "relative",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          {/* Minimal Top Header (Notch-safe: left and right clusters leave center notch clear!) */}
+          <div
+            style={{
+              height: 60,
+              backgroundColor: "#FFFFFF",
+              borderBottom: "1px solid #E2E8F0",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "0 32px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+              <VidmakeAppIcon size={28} />
+              <span
+                style={{
+                  fontFamily: interFont,
+                  fontSize: 18,
+                  fontWeight: 800,
+                  color: "#0F172A",
+                  letterSpacing: "-0.03em",
+                }}
+              >
+                vidmake.io
+              </span>
+              <div
+                style={{
+                  padding: "5px 14px",
+                  borderRadius: 999,
+                  backgroundColor: "#F1F5F9",
+                  fontFamily: monoFont,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#334155",
+                }}
+              >
+                Auto-Publishing • Active
+              </div>
+            </div>
+
+            <div
+              style={{
+                fontFamily: monoFont,
+                fontSize: 13,
+                fontWeight: 700,
+                color: "#10B981",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <span style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: "#10B981" }} />
+              LIVE AUTOPILOT
+            </div>
+          </div>
+
+          {/* Screen Body: Single-Stream 3-up Live Videos + Clean +318% Sparkline Card */}
+          <div
+            style={{
+              flex: 1,
+              padding: "28px 36px 90px 36px",
+              display: "flex",
+              gap: 22,
+              alignItems: "stretch",
+            }}
+          >
+            <svg width="0" height="0" style={{ position: "absolute" }}>
+              <defs>
+                <clipPath id="mac3Clip" clipPathUnits="userSpaceOnUse">
+                  <rect x="0" y="0" width="306" height="630" rx="22" ry="22" />
+                  <rect x="328" y="0" width="306" height="630" rx="22" ry="22" />
+                  <rect x="656" y="0" width="306" height="630" rx="22" ry="22" />
+                </clipPath>
+              </defs>
+            </svg>
+
+            <div
+              style={{
+                position: "relative",
+                width: 962,
+                height: 630,
+                flexShrink: 0,
+              }}
+            >
+              <OffthreadVideo
+                src={staticFile("explore/covers/sources/vidmake/v19-macbook-3up.mp4")}
+                muted
+                style={{
+                  width: 962,
+                  height: 630,
+                  objectFit: "fill",
+                  clipPath: "url(#mac3Clip)",
+                }}
+              />
+
+              {freshReels.map((r, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    position: "absolute",
+                    left: idx * 328,
+                    top: 0,
+                    width: 306,
+                    height: 630,
+                    borderRadius: 22,
+                    border: "2px solid #FFFFFF",
+                    boxShadow: "0 16px 36px rgba(15, 23, 42, 0.12)",
+                    pointerEvents: "none",
+                  }}
+                >
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: 14,
+                      left: 14,
+                      right: 14,
+                      padding: "8px 12px",
+                      borderRadius: 12,
+                      backgroundColor: "rgba(5, 7, 11, 0.76)",
+                      backdropFilter: "blur(8px)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      color: "#FFFFFF",
+                      fontFamily: interFont,
+                      fontSize: 13,
+                      fontWeight: 700,
+                    }}
+                  >
+                    <span>{r.platform}</span>
+                    <span style={{ color: "#34D399", fontFamily: monoFont, fontSize: 11 }}>
+                      ✓ POSTED
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Clean Visual Metric Card (+318% + Upward Green Sparkline) */}
+            <div
+              style={{
+                flex: 1,
+                borderRadius: 22,
+                backgroundColor: "#FFFFFF",
+                border: "1.5px solid #E2E8F0",
+                boxShadow: "0 16px 36px rgba(15, 23, 42, 0.06)",
+                padding: "32px 28px",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontFamily: monoFont,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    letterSpacing: "0.1em",
+                    color: "#64748B",
+                    marginBottom: 8,
+                  }}
+                >
+                  ORGANIC REEL REACH
+                </div>
+                <div
+                  style={{
+                    fontFamily: serifFont,
+                    fontStyle: "italic",
+                    fontSize: 112,
+                    lineHeight: 0.92,
+                    color: "#10B981",
+                    letterSpacing: "-0.03em",
+                  }}
+                >
+                  +318%
+                </div>
+              </div>
+
+              <svg width="100%" height="120" viewBox="0 0 300 120" style={{ overflow: "visible" }}>
+                <defs>
+                  <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#10B981" stopOpacity="0.28" />
+                    <stop offset="100%" stopColor="#10B981" stopOpacity="0.0" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M 8 104 Q 95 96, 165 58 T 292 14 L 292 114 L 8 114 Z"
+                  fill="url(#sparkFill)"
+                  opacity={sparkProgress}
+                />
+                <path
+                  d="M 8 104 Q 95 96, 165 58 T 292 14"
+                  fill="none"
+                  stroke="#10B981"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={360}
+                  strokeDashoffset={360 * (1 - sparkProgress)}
+                />
+              </svg>
+
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontFamily: interFont,
+                  fontSize: 15,
+                  fontWeight: 600,
+                  color: "#10B981",
+                }}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: "#10B981" }} />
+                Publishing 24/7 on autopilot
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Foreground 3D Liquid-Glass Pill ("Vidmake works 24/7") */}
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 54,
+          display: "flex",
+          justifyContent: "center",
+          zIndex: 60,
+          transform: `translateY(${interpolate(pillRise, [0, 1], [80, 0])}px)`,
+          opacity: pillRise,
+        }}
+      >
+        <div
+          style={{
+            padding: "18px 48px",
+            borderRadius: 999,
+            background:
+              "linear-gradient(180deg, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.68) 100%)",
+            border: "2.5px solid rgba(255,255,255,0.95)",
+            boxShadow:
+              "0 30px 70px rgba(0,0,0,0.45), inset 0 3px 2px #FFFFFF, inset 0 -3px 6px rgba(0, 174, 255, 0.24)",
+            backdropFilter: "blur(24px)",
+            display: "flex",
+            alignItems: "center",
+            gap: 18,
+          }}
+        >
+          <VidmakeAppIcon size={48} />
+          <span
+            style={{
+              fontFamily: interFont,
+              fontSize: 46,
+              fontWeight: 800,
+              letterSpacing: "-0.04em",
+              color: "#0F172A",
+            }}
+          >
+            Vidmake works{" "}
+            <span
+              style={{
+                fontFamily: serifFont,
+                fontStyle: "italic",
+                fontWeight: 400,
+                fontSize: 54,
+                color: BRAND.cyanDeep,
+              }}
+            >
+              24/7
+            </span>
+          </span>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// SCENE 8 (27.0s – 30.0s | Frames 810–900):
+// CLEAN VOLUMETRIC SKY & MEADOW FINALE
+// Fix: Widen CTA button (540px) + whiteSpace: "nowrap" so "✓ Start Creating"
+// stays on one single horizontal line after click!
+// ============================================================================
+
+const Scene8CleanFinale: React.FC = () => {
+  const frame = useCurrentFrame(); // 0..90 (global 810..900)
+  const { fps } = useVideoConfig();
+
+  const cardIn = spring({
+    frame,
+    fps,
+    config: { damping: 15, stiffness: 135, mass: 0.9 },
+  });
+
+  const isClicked = frame >= 28;
+  const fillProgress = spring({
+    frame: frame - 28,
+    fps,
+    config: { damping: 16, stiffness: 140, mass: 0.8 },
+  });
+
+  return (
+    <AbsoluteFill>
+      <VolumetricSkyWorld blurAmount={0} />
+
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          transform: `translateY(${interpolate(cardIn, [0, 1], [28, -14])}px)`,
+          opacity: cardIn,
+          zIndex: 20,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 22,
+            marginBottom: 16,
+          }}
+        >
+          <VidmakeAppIcon size={140} withOuterRim />
+          <span
+            style={{
+              fontFamily: interFont,
+              fontSize: 150,
+              fontWeight: 800,
+              letterSpacing: "-0.045em",
+              color: "#FFFFFF",
+              textShadow: "0 18px 44px rgba(7, 22, 48, 0.35)",
+            }}
+          >
+            Vidmake
+          </span>
+        </div>
+
+        <div
+          style={{
+            fontFamily: interFont,
+            fontSize: 58,
+            fontWeight: 600,
+            letterSpacing: "-0.03em",
+            color: "#FFFFFF",
+            marginBottom: 34,
+            textShadow: "0 8px 24px rgba(7, 22, 48, 0.32)",
+          }}
+        >
+          The AI Video Studio for{" "}
+          <span
+            style={{
+              fontFamily: serifFont,
+              fontStyle: "italic",
+              fontSize: 70,
+              fontWeight: 400,
+              color: "#FEF08A",
+            }}
+          >
+            SaaS Marketing
+          </span>
+        </div>
+
+        <div
+          style={{
+            position: "relative",
+            borderRadius: 999,
+            padding: 6,
+            background: "rgba(255,255,255,0.34)",
+            border: "2px solid rgba(255,255,255,0.85)",
+            boxShadow: "0 24px 60px rgba(7, 22, 48, 0.32)",
+            backdropFilter: "blur(16px)", zoom: 1.35,
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              width: 540,
+              height: 82,
+              borderRadius: 999,
+              backgroundColor: "#FFFFFF",
+              overflow: "hidden",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              padding: "0 24px 0 28px",
+            }}
+          >
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: `linear-gradient(135deg, ${BRAND.cyan} 0%, ${BRAND.cyanDeep} 100%)`,
+                clipPath: `circle(${interpolate(fillProgress, [0, 1], [0, 620])}px at 360px 41px)`,
+              }}
+            />
+
+            <div
+              style={{
+                position: "relative",
+                zIndex: 2,
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                fontFamily: interFont,
+                fontSize: 25,
+                fontWeight: 800,
+                letterSpacing: "-0.03em",
+                color: isClicked ? "#FFFFFF" : "#0F172A",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <VidmakeAppIcon size={38} />
+              <span style={{ whiteSpace: "nowrap" }}>
+                {isClicked ? "✓ Start Creating" : "+ Start with Vidmake"}
+              </span>
+            </div>
+
+            <div
+              style={{
+                position: "relative",
+                zIndex: 2,
+                padding: "8px 18px",
+                borderRadius: 999,
+                backgroundColor: isClicked ? "#FFFFFF" : BRAND.black,
+                fontFamily: monoFont,
+                fontSize: 14,
+                fontWeight: 700,
+                color: isClicked ? BRAND.cyanDeep : "#FFFFFF",
+                letterSpacing: "0.06em",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              {isClicked ? "VIDMAKE.IO" : "FROM $29/MO"}
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: 22,
+            padding: "8px 24px",
+            borderRadius: 999,
+            backgroundColor: "rgba(5, 7, 11, 0.45)",
+            border: "1px solid rgba(255,255,255,0.32)",
+            backdropFilter: "blur(10px)",
+            fontFamily: monoFont,
+            fontSize: 18,
+            fontWeight: 700,
+            letterSpacing: "0.08em",
+            color: "#FFFFFF",
+          }}
+        >
+          vidmake.io
+        </div>
+      </div>
+
+      <MacCursor
+        x={interpolate(frame, [6, 26], [1340, 1020], {
+          easing: Easing.out(Easing.cubic),
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+        })}
+        y={interpolate(frame, [6, 26], [860, 652], {
+          easing: Easing.out(Easing.cubic),
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+        })}
+        scale={frame >= 26 && frame <= 32 ? 0.9 : 1}
+      />
+    </AbsoluteFill>
+  );
+};
+
+// ============================================================================
+// v20 ATTENTION LAYER: continuous camera moves (no static holds) + flash cuts
+// ============================================================================
+
+const CameraMove: React.FC<{
+  children: React.ReactNode;
+  dur: number;
+  fromScale?: number;
+  toScale?: number;
+  fromX?: number;
+  toX?: number;
+  fromY?: number;
+  toY?: number;
+  origin?: string;
+  punchScale?: number;
+  punchDelay?: number;
+}> = ({
+  children,
+  dur,
+  fromScale = 1,
+  toScale = 1.06,
+  fromX = 0,
+  toX = 0,
+  fromY = 0,
+  toY = 0,
+  origin = "50% 50%",
+  punchScale,
+  punchDelay = 0,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = interpolate(frame, [0, dur], [0, 1], {
+    easing: Easing.inOut(Easing.sin),
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  let scale = fromScale + (toScale - fromScale) * t;
+  if (punchScale) {
+    const sp = spring({
+      frame: frame - punchDelay,
+      fps,
+      config: { damping: 20, stiffness: 90, mass: 0.9 },
+    });
+    scale *= interpolate(sp, [0, 1], [punchScale, 1]);
+  }
+  const x = fromX + (toX - fromX) * t;
+  const y = fromY + (toY - fromY) * t;
+  return (
+    <AbsoluteFill
+      style={{
+        transform: `translate(${x}px, ${y}px) scale(${scale})`,
+        transformOrigin: origin,
+      }}
+    >
+      {children}
+    </AbsoluteFill>
+  );
+};
+
+const FlashCut: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <AbsoluteFill
+      style={{
+        backgroundColor: "#FFFFFF",
+        opacity: interpolate(frame, [0, 2, 9], [0, 0.75, 0], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+        }),
+        pointerEvents: "none",
+      }}
+    />
+  );
+};
+
+// ============================================================================
+// MASTER COMPOSITION (900 FRAMES / 30.0s @ 30fps)
+// ============================================================================
+
+export const VidmakeLaunchPromo: React.FC = () => {
+  return (
+    <AbsoluteFill style={{ backgroundColor: BRAND.black }}>
+      <style>
+        {`@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');`}
+      </style>
+      <Audio
+        src={staticFile("explore/covers/sources/vidmake/bg-music.mp3")}
+        volume={0.78}
+      />
+      <Sequence from={42} durationInFrames={30}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-pop.mp3")} volume={0.35} />
+      </Sequence>
+      <Sequence from={188} durationInFrames={35}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-impact.mp3")} volume={0.38} />
+      </Sequence>
+      <Sequence from={276} durationInFrames={25}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-click.mp3")} volume={0.5} />
+      </Sequence>
+      <Sequence from={315} durationInFrames={30}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-whoosh.mp3")} volume={0.35} />
+      </Sequence>
+      <Sequence from={435} durationInFrames={30}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-whoosh.mp3")} volume={0.35} />
+      </Sequence>
+      <Sequence from={519} durationInFrames={30}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-pop.mp3")} volume={0.35} />
+      </Sequence>
+      <Sequence from={651} durationInFrames={30}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-whoosh.mp3")} volume={0.3} />
+      </Sequence>
+      <Sequence from={793} durationInFrames={25}>
+        <Audio src={staticFile("explore/covers/sources/vidmake/sfx-click.mp3")} volume={0.48} />
+      </Sequence>
+
+      {/* Scene 1 (0.0s – 3.2s): Odometer -> big two-line inline-pill hook, slow push-in */}
+      <Sequence from={0} durationInFrames={96}>
+        <CameraMove dur={96} fromScale={1.0} toScale={1.06}>
+          <Scene1SkyOdometerHook />
+        </CameraMove>
+      </Sequence>
+
+      {/* Scene 2 (3.2s – 8.0s): Kinetic block-cursor typing + cascade + icon drop, drifting camera */}
+      <Sequence from={96} durationInFrames={144}>
+        <CameraMove dur={144} fromScale={1.02} toScale={1.07} fromX={-12} toX={12}>
+          <Scene2DitherSkyNarrationAndDrop />
+        </CameraMove>
+      </Sequence>
+
+      {/* Scene 3 (8.0s – 10.5s): Prompt bar + macro click + vortex */}
+      <Sequence from={240} durationInFrames={75}>
+        <Scene3PromptAndMacroVortex />
+      </Sequence>
+
+      {/* Scene 4 (10.5s – 14.5s): Hook clone — light punch-in, then a slow push (max 1.04x: layout spans y=42..1028, so more scale clips headline/card) */}
+      <Sequence from={315} durationInFrames={120}>
+        <CameraMove dur={120} fromScale={1.0} toScale={1.04} toX={-14} origin="50% 50%" punchScale={1.08}>
+          <Scene4HookCloneShowcase />
+        </CameraMove>
+      </Sequence>
+      <Sequence from={315} durationInFrames={10}>
+        <FlashCut />
+      </Sequence>
+
+      {/* Scene 5 (14.5s – 17.3s): Talking head — only the opening 2.8s of the apple cut, then straight to the library */}
+      <Sequence from={435} durationInFrames={84}>
+        <CameraMove dur={84} fromScale={1.045} toScale={1.0} fromX={20} toX={0} origin="50% 50%">
+          <Scene5TalkingHeadShowcase />
+        </CameraMove>
+      </Sequence>
+      <Sequence from={435} durationInFrames={10}>
+        <FlashCut />
+      </Sequence>
+
+      {/* Scene 6 (18.8s – 23.2s): Library — macro on card 1, pull back to reveal all 8 */}
+      <Sequence from={519} durationInFrames={132}>
+        <CameraMove dur={132} fromScale={1.0} toScale={1.05} origin="420px 368px" punchScale={2.3} punchDelay={6}>
+          <Scene6RealViralLibraryGrid />
+        </CameraMove>
+      </Sequence>
+      <Sequence from={519} durationInFrames={10}>
+        <FlashCut />
+      </Sequence>
+
+      {/* Scene 7 (23.2s – 27.0s): MacBook 24/7 — dolly-in toward the screen */}
+      <Sequence from={651} durationInFrames={114}>
+        <CameraMove dur={114} fromScale={1.0} toScale={1.08} fromY={10} toY={-14} origin="50% 45%">
+          <Scene7MacBook247Autopilot />
+        </CameraMove>
+      </Sequence>
+      <Sequence from={651} durationInFrames={10}>
+        <FlashCut />
+      </Sequence>
+
+      {/* Scene 8 (27.0s – 30.0s): Finale — settle-in with big logo + CTA */}
+      <Sequence from={765} durationInFrames={90}>
+        <CameraMove dur={90} fromScale={1.06} toScale={1.0}>
+          <Scene8CleanFinale />
+        </CameraMove>
+      </Sequence>
+      <Sequence from={765} durationInFrames={10}>
+        <FlashCut />
+      </Sequence>
+    </AbsoluteFill>
+  );
+};
+

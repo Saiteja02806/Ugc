@@ -5,7 +5,7 @@ import {
   AlertCircle,
   RefreshCw,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -149,7 +149,7 @@ function GuardLoadingState({ label }: { label: string }) {
         role="status"
         className="flex items-center gap-3 text-sm font-semibold text-muted"
       >
-        <BlocksSpinner
+        <Spinner
           className="size-5 text-primary"
           aria-hidden="true"
         />

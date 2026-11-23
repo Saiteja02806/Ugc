@@ -7,7 +7,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
@@ -204,7 +204,7 @@ export function InfluencerVideoPickerDrawer({
             >
               <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
                 {loadingSurprise ? (
-                  <BlocksSpinner className="size-4" aria-hidden="true" />
+                  <Spinner className="size-4" aria-hidden="true" />
                 ) : (
                   <Sparkles className="size-4" aria-hidden="true" />
                 )}
@@ -272,7 +272,7 @@ export function InfluencerVideoPickerDrawer({
                   {selectedInfluencer?.name ?? "Videos"}
                 </h3>
                 {loadingVideos ? (
-                  <BlocksSpinner className="size-4 shrink-0 text-muted" aria-hidden="true" />
+                  <Spinner className="size-4 shrink-0 text-muted" aria-hidden="true" />
                 ) : null}
               </div>
 

@@ -1,6 +1,10 @@
 "use client";
 import localFont from "next/font/local";
 import { CarouselManualText, CarouselTextControls } from "./carousel-text-controls";
+import {
+  TRENDING_ACTION_BUTTON_CLASS,
+  TRENDING_BUTTON_SURFACE_CLASS,
+} from "./trending-button-styles";
 import { createCarouselManualLayout, resolveCarouselManualTextStyle } from "@/lib/carousel/manual-text";
 import { applyCarouselBodyTextEdit, getCarouselTextOverflowSlides, type CarouselTextEditScope } from "@/lib/trending/carousel-body-text-edit";
 import { CAROUSEL_BODY_FONT_SIZE, CAROUSEL_HEADING_FONT_SIZE, CAROUSEL_HOOK_FONT_SIZE, CAROUSEL_TEXT_BLOCK_GAP, getCarouselBodyBlocks } from "@/lib/carousel/text-presentation";
@@ -20,7 +24,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import {
   useCallback,
@@ -996,7 +1000,7 @@ export function TrendingCreativeEditor({
     >
       <DialogContent
         showCloseButton={!saving && !slideImageUploading}
-        className="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-5xl"
+        className={`grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-5xl ${TRENDING_BUTTON_SURFACE_CLASS}`}
       >
         <DialogHeader className="border-b border-border bg-card px-5 py-4 pr-14 sm:px-6">
           <div className="flex items-center gap-2">
@@ -1157,6 +1161,7 @@ export function TrendingCreativeEditor({
           <Button
             type="button"
             variant="outline"
+            className={TRENDING_ACTION_BUTTON_CLASS}
             disabled={saving || slideImageUploading}
             onClick={onClose}
           >
@@ -1164,6 +1169,7 @@ export function TrendingCreativeEditor({
           </Button>
           <Button
             type="button"
+            className={TRENDING_ACTION_BUTTON_CLASS}
             aria-label="Confirm and save creative edit"
             disabled={
               !content ||
@@ -1178,7 +1184,7 @@ export function TrendingCreativeEditor({
             onClick={() => void saveEdit()}
           >
             {saving || renderPending ? (
-              <BlocksSpinner
+              <Spinner
                 data-icon="inline-start"
                 
               />
@@ -2335,7 +2341,7 @@ function HyperHookLibrarySection({
           </p>
         </div>
         {loading ? (
-          <BlocksSpinner
+          <Spinner
             className="size-4 text-muted-foreground"
             aria-label="Loading Hook library"
           />
@@ -2524,7 +2530,7 @@ function AppScreenshotsSection({
           onClick={onUpload}
         >
           {uploading ? (
-            <BlocksSpinner  />
+            <Spinner  />
           ) : (
             <Upload />
           )}
@@ -2733,7 +2739,7 @@ function CreativeAssetsSection({
           </p>
         </div>
         {loading ? (
-          <BlocksSpinner
+          <Spinner
             className="size-4 text-muted-foreground"
             aria-label="Loading Creative Assets"
           />
@@ -2842,7 +2848,7 @@ function CreativeAssetsSection({
                   </p>
                 </div>
                 {loadingGroupId === activeGroupId && activeGroupId ? (
-                  <BlocksSpinner
+                  <Spinner
                     className="size-3.5 text-muted-foreground"
                     aria-label="Loading group videos"
                   />

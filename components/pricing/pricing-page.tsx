@@ -10,6 +10,7 @@ import {
   UserRound,
 } from "lucide-react";
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { ProductLogoMark, ProductWordmark } from "@/components/brand/product-logo";
 import { DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND, STANDARD_VIDEO_GENERATION_CREDITS_PER_SECOND } from "@/lib/billing/generation-credit-policy";
@@ -64,10 +65,10 @@ const faqs = [
 ];
 
 type PricingPageProps = {
-  initialBillingInterval: BillingInterval;
+  initialBillingInterval?: BillingInterval;
 };
 
-export function PricingPage({ initialBillingInterval }: PricingPageProps) {
+export function PricingPage({ initialBillingInterval = "monthly" }: PricingPageProps) {
   const { user, loading } = useAuth();
 
   return (
@@ -160,7 +161,9 @@ export function PricingPage({ initialBillingInterval }: PricingPageProps) {
             </div>
 
             {/* Pricing Cards Catalog */}
-            <PricingCatalog initialBillingInterval={initialBillingInterval} />
+            <Suspense fallback={null}>
+              <PricingCatalog initialBillingInterval={initialBillingInterval} />
+            </Suspense>
           </div>
         </section>
 

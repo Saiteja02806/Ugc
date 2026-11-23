@@ -138,27 +138,26 @@ test("picked settings stay hidden until a choice differs from the default", () =
   assert.deepEqual(changed.map((pill) => pill.category), ["Ethnicity", "Framing"]);
 });
 
-test("the character studio header, selection color, and color tiles stay compact", () => {
+test("the character studio header and simplified creator dock stay compact", () => {
   const workspace = readFileSync(new URL("./character-workspace.tsx", import.meta.url), "utf8");
-  const dock = readFileSync(new URL("./influencer-customizer-dock.tsx", import.meta.url), "utf8");
+  const dock = readFileSync(new URL("./character-creator-dock.tsx", import.meta.url), "utf8");
   const canvas = readFileSync(new URL("./influencer-canvas.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("./influencer-studio.module.css", import.meta.url), "utf8");
   assert.match(workspace, /AI character influencer/);
   assert.match(workspace, /studioBack/);
   assert.doesNotMatch(canvas, /Studio Canvas/);
-  assert.match(dock, /changedInfluencerPills/);
-  assert.match(dock, /colorTile/);
+  assert.match(dock, /data-character-mode="character"/);
+  assert.match(dock, /data-character-mode="character_sheet"/);
   assert.match(dock, /generationOptions/);
-  assert.match(css, /\.traitCardSelected[\s\S]*var\(--app-primary\)/);
-  assert.match(css, /\.colorTile \{/);
+  assert.match(css, /\.creatorModeTabActive[\s\S]*var\(--app-primary\)/);
 });
 
-test("the visual influencer studio generates with Gemini 3 Pro", () => {
+test("the simplified AI character studio defaults to Gemini 3 Pro without requiring the legacy trait dock", () => {
   assert.equal(CHARACTER_STUDIO_IMAGE_MODEL, "gemini_3_pro");
   assert.equal(getCharacterPromptLimit(CHARACTER_STUDIO_IMAGE_MODEL), 32_000);
   const source = readFileSync(new URL("./character-workspace.tsx", import.meta.url), "utf8");
-  assert.match(source, /model: CHARACTER_STUDIO_IMAGE_MODEL/);
+  assert.match(source, /DEFAULT_CHARACTER_CREATOR_MODEL/);
   assert.match(source, /studioReferenceFile/);
   assert.match(source, /mutateAsync/);
-  assert.doesNotMatch(source, /model:\s*"seedream_5_pro"/);
+  assert.doesNotMatch(source, /InfluencerCustomizerDock/);
 });

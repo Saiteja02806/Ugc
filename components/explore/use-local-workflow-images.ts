@@ -14,6 +14,7 @@ export type WorkflowImageAttachment = WorkflowAttachment & {
   removeImage: (url: string) => void;
   chooseSavedImage?: (asset: MediaAsset, ownerId: string) => Promise<boolean>;
   chooseInfluencerImage?: (assetId: string, ownerId: string) => Promise<boolean>;
+  restoreOwnedAssets?: (assets: MediaAsset[]) => void;
 };
 
 /** Ordered local references. Files upload only when the user generates. */
@@ -98,6 +99,17 @@ export function useLocalWorkflowImages(maxImages = 6): WorkflowImageAttachment {
   }
   const chooseSavedImage = (saved: MediaAsset, ownerId: string) => chooseOwnedImage(saved.id, () => fetchFormatReferenceImage(saved.id, ownerId));
   const chooseInfluencerImage = (assetId: string, ownerId: string) => chooseOwnedImage(assetId, () => resolveInfluencerPhoto(ownerId, assetId));
+  function restoreOwnedAssets(owned: MediaAsset[]) {
+    if (reading.current || current.current.length > 0 || !owned.length) return;
+    const restored = owned.slice(0, maxImages).map((asset) => ({
+      name: asset.fileName ?? asset.title,
+      url: asset.url,
+      duration: null,
+      assetId: asset.id,
+    }));
+    update(restored);
+    setError(null);
+  }
   function removeImage(url: string) {
     revision.current += 1; reading.current = false;
     update(current.current.filter(asset => asset.url !== url)); setError(null); setLoading(false);
@@ -116,6 +128,6 @@ export function useLocalWorkflowImages(maxImages = 6): WorkflowImageAttachment {
   const chooseRemote: WorkflowAttachment["chooseRemote"] = async (loadFile, options, acceptFile) => {
     return selectFiles(async () => [await loadFile()], options, acceptFile);
   };
-  return { assets, asset: assets[0] ?? null, maxImages, chooseFiles, chooseSavedImage, chooseInfluencerImage, choose, chooseRemote, chooseLibraryImage, removeImage, remove,
+  return { assets, asset: assets[0] ?? null, maxImages, chooseFiles, chooseSavedImage, chooseInfluencerImage, restoreOwnedAssets, choose, chooseRemote, chooseLibraryImage, removeImage, remove,
     error, loading, clearError: () => setError(null) };
 }

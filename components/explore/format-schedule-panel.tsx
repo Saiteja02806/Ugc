@@ -180,12 +180,11 @@ export function FormatSchedulePanel({ output, localPreview, imageOnly, active, f
           }
           archiveConfirmedSchedule(localStorage, key, prior.input.idempotencyKey!, prior);
           setReceipt(null); setMessage(null);
-          return;
         }
         // A stale click from a confirmed screen only opens the new intent;
         // it cannot immediately submit it after another tab cleared the receipt.
         if (!prior && receipt?.scheduleId) { setReceipt(null); return; }
-        if (prior && !prior.timeRejected) { await send(prior); return; }
+        if (prior && !prior.scheduleId && !prior.timeRejected) { await send(prior); return; }
         if (prior?.timeRejected) {
           const value = await authorized("/api/schedules");
           if (!Array.isArray(value.schedules)) throw new Error("Could not verify the rejected scheduling request.");
@@ -216,12 +215,13 @@ export function FormatSchedulePanel({ output, localPreview, imageOnly, active, f
       {onBackToEdit ? <Button type="button" variant="outline" disabled={busy} className={reviewStyles.backButton} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />Back to Edit</Button> : <span />}
       <div className={reviewStyles.reviewAction}>
         <div className={`${reviewStyles.actionHelp} ${reviewStyles.confirmation}`}><p role="status">{receipt?.scheduleId ? message ?? "Post scheduled" : actionHelp}</p>{receipt?.scheduleId ? <Link href="/scheduling" className={`${reviewStyles.schedulingLink} ${reviewStyles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link> : null}</div>
-        <Button type="button" size="lg" className={reviewStyles.reviewButton} disabled={localPreview || pendingSource || !output || busy || !receipt && !targets.length} onClick={() => void schedule()}>{busy ? "Scheduling…" : receipt && !receipt.scheduleId && !receipt.timeRejected ? "Try again" : (draft.publishMode === "now" || !draft.publishMode && !draft.date && !draft.time) ? "Post now" : "Schedule post"}<ArrowRight size={16} aria-hidden="true" /></Button>
+        <Button type="button" size="lg" className={reviewStyles.reviewButton} disabled={localPreview || pendingSource || !output || busy || (!receipt || Boolean(receipt.scheduleId)) && !targets.length} onClick={() => void schedule()}>{busy ? "Scheduling…" : receipt && !receipt.scheduleId && !receipt.timeRejected ? "Try again" : (draft.publishMode === "now" || !draft.publishMode && !draft.date && !draft.time) ? "Post now" : "Schedule post"}<ArrowRight size={16} aria-hidden="true" /></Button>
       </div>
     </div>
   </div>;
-  if (pendingComposition && user && !localPreview && !imageOnly) return <PendingExploreSchedulePanel key={`${format}:${draftScopeId}`} owner={user.uid} scope={`${format}:${draftScopeId ?? "workflow"}`} composition={pendingComposition} draft={draft} onChange={setDraft} timezone={timezone} active={active} onBackToEdit={onBackToEdit} actionsTarget={actionsTarget} />;
-  return <div hidden={!active} className={reviewStyles.panel}><div><WorkflowSchedulingPanel ownerId={user?.uid ?? null} captionEnabled={active && !localPreview && storedDraft.key === draftKey && receiptLoadedKey === key && !receipt && !error && !busy} captionScope={draftKey ?? "format"} draft={draft} onChange={setDraft} imageOnly={imageOnly} timezone={timezone} presentation="review" footer={actions} footerTarget={active ? actionsTarget : null} accountsControl={<WorkflowConnectedAccounts enabled={!localPreview} active={active} ownerId={user?.uid ?? null} platforms={platforms} selectedIds={workflowSelectedAccountIds(draft)} onSelect={(platform, id) => setDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>
+  const draftReady = storedDraft.key === draftKey;
+  if (pendingComposition && user && !localPreview && !imageOnly) return <PendingExploreSchedulePanel key={`${format}:${draftScopeId}`} owner={user.uid} scope={`${format}:${draftScopeId ?? "workflow"}`} composition={pendingComposition} draft={draft} draftReady={draftReady} onChange={setDraft} timezone={timezone} active={active} onBackToEdit={onBackToEdit} actionsTarget={actionsTarget} />;
+  return <div hidden={!active} className={reviewStyles.panel}><div><WorkflowSchedulingPanel ownerId={user?.uid ?? null} captionEnabled={active && !localPreview && draftReady && receiptLoadedKey === key} captionDefaultEnabled={active && !localPreview && draftReady && receiptLoadedKey === key && !receipt && !error && !busy} captionScope={draftKey ?? "format"} draft={draft} onChange={setDraft} imageOnly={imageOnly} timezone={timezone} presentation="review" footer={actions} footerTarget={active ? actionsTarget : null} accountsControl={<WorkflowConnectedAccounts enabled={!localPreview} active={active} ownerId={user?.uid ?? null} platforms={platforms} selectedIds={workflowSelectedAccountIds(draft)} onSelect={(platform, id) => setDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>
     <section aria-label="Schedule summary" className={reviewStyles.summary}>
       <h3 className="sr-only">Schedule summary</h3>
       <p className={reviewStyles.summaryDestination}>{destinations || "Choose where to publish"}</p>

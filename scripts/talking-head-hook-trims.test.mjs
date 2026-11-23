@@ -24,22 +24,24 @@ const replacements = [
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 
 test("the notbeen3 upload leads the Talking Head gallery and is the only New batch", () => {
-  const kamile = ["talking-nicki-kitchen-reaction", "talking-lowlight-instagram-what"];
+  const remainingNotbeen3 = ["talking-nicki-kitchen-reaction"];
   const visible = visibleTalkingHeadReferences(getTalkingHeadReferences());
-  assert.deepEqual(visible.slice(0, kamile.length).map(item => item.id), kamile);
-  assert.deepEqual(visible.filter(item => item.isNew).map(item => item.id), kamile);
-  assert.equal(visible.find(item => item.id === "talking-taliameals-hook-v2").isNew, undefined);
+  assert.deepEqual(visible.slice(0, remainingNotbeen3.length).map(item => item.id), remainingNotbeen3);
+  assert.deepEqual(visible.filter(item => item.isNew).map(item => item.id), remainingNotbeen3);
+  assert.equal(visible.find(item => item.id === "talking-taliameals-hook-v2"), undefined);
 });
 
 test("the gallery replaces exactly four demo sources with hosted opening-only versions", () => {
   const all = getTalkingHeadReferences();
   const visible = visibleTalkingHeadReferences(all);
+  const movedToHook = new Set(["talking-carla-eatsss-hook-v2", "talking-taliameals-hook-v2"]);
   for (const [oldId, id, duration] of replacements) {
     const old = all.find(row => row.id === oldId);
-    const current = visible.find(row => row.id === id);
+    const current = all.find(row => row.id === id);
     assert.ok(old);
     assert.ok(current);
     assert.equal(visible.some(row => row.id === oldId), false);
+    assert.equal(visible.some(row => row.id === id), !movedToHook.has(id));
     assert.equal(current.sourceUrl, old.sourceUrl);
     assert.equal(current.durationSeconds, duration);
     assert.match(current.generationPrompt, /^(?:Opening at t=0|Hold the approved .*opening)/);

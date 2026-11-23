@@ -62,6 +62,40 @@ test("the real worker submits OpenRouter, validates MP4, stores output and retai
   assert.equal(requests.filter((request) => request.method === "POST").length, 1);
 });
 
+test("new MCP Omni jobs keep 3–10-second limits, their optional portrait, and OpenRouter recovery", async () => {
+  for (const [duration, image] of [[3, undefined], [10, "https://storage.example.com/creator.png"]]) {
+    const ctx = context();
+    let posts = 0;
+    const input = { ...job, input_json: { ...job.input_json, model: "google_omni", durationSeconds: duration,
+      ...(image ? { avatarImageUrl: image } : {}) } };
+    mock.method(globalThis, "fetch", async (url, init) => {
+      const endpoint = String(url);
+      assert.ok(endpoint.startsWith("https://openrouter.ai/api/v1/"));
+      if (endpoint.endsWith("/key")) return json({ data: { limit_remaining: 100 } });
+      if (init?.method === "POST") {
+        posts++;
+        const payload = JSON.parse(init.body);
+        assert.equal(payload.model, "google/gemini-omni-1.1-flash");
+        assert.equal(payload.duration, duration);
+        assert.equal(payload.resolution, "720p");
+        assert.equal(payload.aspect_ratio, "9:16");
+        assert.equal(payload.generate_audio, true);
+        assert.deepEqual(payload.input_references, image ? [{ type: "image_url", image_url: { url: image } }] : undefined);
+        return json({ id: "accepted-omni" }, 202);
+      }
+      return endpoint.includes("/content")
+        ? new Response(video, { headers: { "content-type": "video/mp4" } })
+        : json({ status: "completed" });
+    });
+    const output = await runGenerateHookVideoJob(input, ctx);
+    assert.equal(output.provider, "openrouter");
+    assert.equal(output.durationSeconds, duration);
+    await runGenerateHookVideoJob(input, ctx);
+    assert.equal(posts, 1);
+    mock.restoreAll();
+  }
+});
+
 test("the real worker forwards Create voice/video guidance only to OpenRouter and keeps it in the recovery fingerprint", async () => {
   const ctx = context(), references = {
     referenceImageUrls: ["https://storage.example.com/creator.png"],

@@ -1,4 +1,11 @@
 export const YOUTUBE_RECENT_VIDEO_LIMIT = 20;
+/** Google's playlistItems maximum for a single page. */
+export const YOUTUBE_UPLOAD_PAGE_SIZE = 50;
+/**
+ * Bounds provider quota while still reaching further back than one page:
+ * 2 pages x 50 = up to 100 of the newest uploads per channel.
+ */
+export const YOUTUBE_UPLOAD_MAX_PAGES = 2;
 
 export type YouTubeUploadedVideo = {
   commentCount: number | null;
@@ -28,6 +35,7 @@ export type YouTubePlaylistItemsResponse = {
       videoPublishedAt?: unknown;
     };
   }>;
+  nextPageToken?: unknown;
 };
 
 export type YouTubeVideosResponse = {
@@ -66,12 +74,17 @@ export function buildYouTubeUploadsChannelUrl(params: { apiBaseUrl: string }) {
 
 export function buildYouTubeUploadsPlaylistUrl(params: {
   apiBaseUrl: string;
+  pageToken?: string;
   playlistId: string;
 }) {
   const url = buildYouTubeDataApiUrl(params.apiBaseUrl, "playlistItems");
-  url.searchParams.set("maxResults", String(YOUTUBE_RECENT_VIDEO_LIMIT));
+  url.searchParams.set("maxResults", String(YOUTUBE_UPLOAD_PAGE_SIZE));
   url.searchParams.set("part", "contentDetails");
   url.searchParams.set("playlistId", params.playlistId);
+
+  if (params.pageToken) {
+    url.searchParams.set("pageToken", params.pageToken);
+  }
 
   return url;
 }

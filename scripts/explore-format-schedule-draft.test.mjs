@@ -342,14 +342,13 @@ test("Hook, Wall and Slideshow can schedule the same output an hour later with a
     assert.equal(footerNodes.filter(node => node.props?.role === "status" && node.props.children === "Post scheduled").length, 1);
     const repeat = nodes(h.form().footer).find(node => node.type === "Button" && node.props.size === "lg");
     assert.equal(repeat.props.disabled, false);
-    repeat.props.onClick(); repeat.props.onClick(); await settle(); h.render();
-    assert.equal(h.requests.filter(r => r.options.method === "POST").length, 1, "Opening another intent never posts");
-    assert.equal(h.storage.has(key), false);
-    assert.equal(JSON.parse(h.storage.get(`${key}:confirmed:${encodeURIComponent(previous.input.idempotencyKey)}`)).scheduleId, previous.scheduleId);
     h.form().onChange({ ...h.form().draft, time: "19:30" }); h.render();
-    clickSchedule(h); await settle(); h.render();
+    const submitRepeat = nodes(h.form().footer).find(node => node.type === "Button" && node.props.size === "lg");
+    submitRepeat.props.onClick(); submitRepeat.props.onClick(); await settle(); h.render();
+    assert.equal(JSON.parse(h.storage.get(`${key}:confirmed:${encodeURIComponent(previous.input.idempotencyKey)}`)).scheduleId, previous.scheduleId);
     const posts = h.requests.filter(r => r.options.method === "POST").map(r => JSON.parse(r.options.body));
-    assert.equal(posts.length, 2); assert.deepEqual(posts[1].source, posts[0].source);
+    assert.equal(posts.length, 2, "One repeat click archives the prior post and immediately submits the new post; double-click in flight is ignored");
+    assert.deepEqual(posts[1].source, posts[0].source);
     assert.notEqual(posts[1].idempotencyKey, posts[0].idempotencyKey);
     assert.equal(Date.parse(posts[1].scheduledFor) - Date.parse(posts[0].scheduledFor), 3600000);
     assert.equal(h.cache.data().schedules.length, 2, "Both posts remain visible in Scheduling");
@@ -434,4 +433,81 @@ test("Post now in Hook, Wall and Slideshow needs no manual time and submits only
     assert.equal(request.targets[0].connectionId,account);assert.ok(Date.parse(request.scheduledFor)>Date.now());
     assert.equal(h.cache.data().schedules.length,1);
   }
+});
+
+test("Explore Schedule separates Saved captions library access from default auto-fill and prevents draft-restore overwrite", async () => {
+  // 1. WorkflowSchedulingPanel forwards captionDefaultEnabled to PostCaptionField.applyDefault independently of enabled.
+  const jsx = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+  const imports = {
+    "@/components/scheduling/schedule-quick-actions": { ScheduleQuickActions: "quick-actions" },
+    "@/components/scheduling/use-device-time-format": { useDeviceTimeFormat: () => false },
+    "@/lib/scheduling/time-display": timeDisplay,
+    react: { useId: () => "caption-split-test" }, "react/jsx-runtime": jsx,
+    "react-dom": { createPortal: (children, target) => ({ type: "portal", props: { children, target } }) },
+    "lucide-react": { Check: "Check" },
+    "@/components/social/platform-icon": { SocialPlatformIcon: "SocialPlatformIcon" },
+    "@/components/ui/button": { Button: "Button" }, "@/components/ui/input": { Input: "Input" },
+    "@/components/scheduling/workflow-time-picker": { WorkflowTimePicker: "time-picker" },
+    "@/components/scheduling/post-caption-field": { PostCaptionField: "PostCaptionField" },
+    "@/components/explore/workflow-creation.module.css": { default: {} },
+    "@/components/explore/workflow-schedule-review.module.css": { default: {} },
+    "@/lib/social/platform-visibility": { isSocialPlatformVisible: () => true },
+    "@/lib/explore/workflow-scheduling-draft": scheduling,
+  };
+  const exported = {};
+  const code = ts.transpileModule(readFileSync(new URL("../components/explore/workflow-scheduling-panel.tsx", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  vm.runInNewContext(code, { exports: exported, require(name) { assert.ok(name in imports, name); return imports[name]; } });
+  const split = nodes(exported.WorkflowSchedulingPanel({ draft, onChange() {}, ownerId: "alice", captionEnabled: true, captionDefaultEnabled: false })).find(node => node.type === "PostCaptionField");
+  assert.equal(split.props.enabled, true, "Saved captions library stays enabled");
+  assert.equal(split.props.applyDefault, false, "Default auto-fill stays suppressed");
+  const fallback = nodes(exported.WorkflowSchedulingPanel({ draft, onChange() {}, ownerId: "alice", captionEnabled: true })).find(node => node.type === "PostCaptionField");
+  assert.equal(fallback.props.applyDefault, true, "Omitted captionDefaultEnabled preserves captionEnabled fallback");
+
+  // 2. FormatSchedulePanel keeps Saved captions enabled after a schedule or error while suppressing default auto-fill.
+  const account = randomUUID();
+  const h = harness(new Map(), { allowReview: true, allowConfirm: true, reviewAccountId: account });
+  h.render();
+  assert.equal(h.form().captionEnabled, false);
+  assert.equal(h.form().captionDefaultEnabled, false);
+  h.hydrate(); h.render();
+  assert.equal(h.form().captionEnabled, true);
+  assert.equal(h.form().captionDefaultEnabled, true);
+  h.form().onChange({ ...draft, connectionId: account, connectionIds: { instagram: account } }); h.render();
+  clickSchedule(h); await settle(); h.render();
+  assert.equal(h.form().captionEnabled, true, "Save caption and Saved captions remain available after scheduling");
+  assert.equal(h.form().captionDefaultEnabled, false, "Default auto-fill is suppressed after scheduling");
+
+  const errHarness = harness(new Map(), {
+    allowReview: true,
+    allowConfirm: true,
+    reviewAccountId: account,
+    transport: async (url, init) => {
+      if (url === "/api/schedules" && init.method === "POST") {
+        return Response.json({ ok: false, code: "schedule_selection_unavailable", message: "Choose your current account." }, { status: 409 });
+      }
+      if (url === "/api/schedules") return Response.json({ ok: true, schedules: [] });
+      return null;
+    },
+  });
+  errHarness.render(); errHarness.hydrate(); errHarness.render();
+  errHarness.form().onChange({ ...draft, connectionId: account, connectionIds: { instagram: account } }); errHarness.render();
+  clickSchedule(errHarness); await settle(); errHarness.render();
+  assert.equal(errHarness.form().captionEnabled, true, "Save caption and Saved captions remain available after a schedule error");
+  assert.equal(errHarness.form().captionDefaultEnabled, false, "Default auto-fill is suppressed while a schedule error is shown");
+
+  // 3. FormatSchedulePanel gates PendingExploreSchedulePanel with draftReady until localStorage draft hydration finishes.
+  const key = drafts.formatScheduleDraftKey(scope);
+  const savedDraft = { ...draft, caption: "Keep my custom caption", captionInitialized: true };
+  const pendingHarness = harness(new Map([[key, drafts.serializeFormatScheduleDraft(key, savedDraft)]]));
+  pendingHarness.props.pendingComposition = { signature: "pending-v1", sourceId: output.id, title: output.title, draft: null, error: null, resolve: async () => null };
+  const beforeHydrate = nodes(pendingHarness.render()).find(node => node.type === "PendingExploreSchedulePanel");
+  assert.ok(beforeHydrate);
+  assert.equal(beforeHydrate.props.draftReady, false, "Pending panel cannot enable default caption before draft hydration");
+  const afterHydrate = nodes(pendingHarness.hydrate()).find(node => node.type === "PendingExploreSchedulePanel");
+  assert.equal(afterHydrate.props.draftReady, true);
+  assert.equal(afterHydrate.props.draft.caption, "Keep my custom caption");
+
+  // 4. Talking Head mounts only one active schedule form (never a hidden active duplicate PostCaptionField).
+  const talking = readFileSync(new URL("../components/explore/hook-workflow-preview.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(talking, /<div hidden=\{Boolean\(finish\.pendingComposition && !finish\.output\)\}><WorkflowSchedulingPanel/);
 });

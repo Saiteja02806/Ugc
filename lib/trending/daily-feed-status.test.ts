@@ -40,6 +40,9 @@ test("one failed format exposes failure while other ready content remains delive
   assert.equal(shouldPollTrendingFeed({ pendingSlotCount: 1 }), true);
   assert.equal(shouldPollTrendingFeed({ pendingSlotCount: 1, upgradeRequired: true }), false);
   assert.equal(shouldPollTrendingFeed({ pendingSlotCount: 0 }), false);
+  // A held automatic-generation account has nothing to poll for.
+  assert.equal(shouldPollTrendingFeed({ generationPaused: true, pendingSlotCount: 3 }), false);
+  assert.equal(shouldPollTrendingFeed({ generationPaused: false, pendingSlotCount: 3 }), true);
 });
 
 for (const failingFormat of ["carousel", "hook_video", "wall_text", "reaction"]) {

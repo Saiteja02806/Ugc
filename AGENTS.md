@@ -90,6 +90,9 @@ video, run a test, or verified a backend call unless that work actually occurred
      for an original-t=0 animation opening, or
      `ugc-middle-frame-recreation-prompt` when later clarity evidence assists
      reconstructing the original opening for full-video recreation.
+    For camera movement, a phone moving toward or away from the body, the
+    person sitting up, leaning, or turning, a hand gesture, or an eye
+    movement, also read `ugc-camera-hand-prompt`.
    - Scheduling, timezone, targets, queues, workers, or publishing:
      `ugc-scheduling`.
 5. Inspect `git status`, existing behavior, source, tests, architecture, callers,

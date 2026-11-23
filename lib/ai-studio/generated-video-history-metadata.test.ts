@@ -43,3 +43,21 @@ test("identifies workflow correctly from job input tags, starting frame, or refe
   assert.equal(getGeneratedVideoHistoryMetadata({ exploreFormat: "wall_text", hookIdea: "Background" }).workflow, "wall_text");
   assert.equal(getGeneratedVideoHistoryMetadata({ exploreFormat: "hook", referenceId: "HV_001", hookIdea: "Hook idea" }).workflow, "hook");
 });
+
+test("retains Kling Motion Control model identity when restoring Hook video history", () => {
+  assert.deepEqual(
+    getGeneratedVideoHistoryMetadata({
+      exploreFormat: "hook",
+      workflow: "hook",
+      model: "kling_motion_control",
+      resolution: "720p",
+      hookIdea: "Natural handheld UGC reaction matching the source video's motion, expressions, gaze, and pacing.",
+    }),
+    {
+      model: "kling_motion_control",
+      prompt: "Natural handheld UGC reaction matching the source video's motion, expressions, gaze, and pacing.",
+      resolution: "720p",
+      workflow: "hook",
+    },
+  );
+});

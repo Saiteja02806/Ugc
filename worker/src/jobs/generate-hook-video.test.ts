@@ -18,7 +18,7 @@ test("WAN freezes the reference-capable route while preserving earlier image gen
 test("explicit OpenRouter Seedance routing preserves accepted legacy tasks", () => {
   assert.equal(resolveHookVideoProvider({ model: "seedance_2_5", provider: "openrouter" }, null), "openrouter");
   assert.equal(resolveHookVideoProvider({ model: "seedance_2_5", provider: "openrouter" }, { status: "submitted", provider_operation_id: "legacy" }), "higgsfield");
-  assert.throws(() => resolveHookVideoProvider({ model: "google_omni", provider: "openrouter" }, null), ProviderRequestNotSubmittedError);
+  assert.equal(resolveHookVideoProvider({ model: "google_omni", provider: "openrouter" }, null), "openrouter");
 });
 test("new explicitly frozen Seedance and WAN requests use ReAPI while older routes remain recoverable", () => {
   for (const model of ["seedance_2_5", "wan_3_0"] as const) {

@@ -1,0 +1,674 @@
+{
+  "method": "Actual OpenAI writer requests with current saved Vidmake business profile v4, configured gpt-5.6-luna at medium reasoning, max4000completiontokens and zero automatic retries. Eight v11 generation calls, one v12 named-tool follow-up that failed semantic acceptance, two v13 follow-ups. Optional reviewer remains off. All outputs retained as returned.",
+  "businessName": "Vidmake",
+  "profileVersion": 4,
+  "finalLocalPromptVersion": 13,
+  "latest": [
+    {
+      "case": 1,
+      "original": "Is this even legal?...",
+      "previousV10": {
+        "blocks": [
+          "Is this even legal?..."
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "Is this even legal?..."
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 11,
+      "validationError": null,
+      "review": "Generic disbelief preserved exactly.",
+      "providerResponseId": "chatcmpl-EkE9FF3FXOwqIbAgzNCy4ZO4Wju7g",
+      "providerModel": "gpt-5.6-luna"
+    },
+    {
+      "case": 2,
+      "original": "pov: you’re dating an IT guy",
+      "previousV10": {
+        "blocks": [
+          "pov: you’re building a SaaS"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "pov: dating a creator"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 11,
+      "validationError": null,
+      "review": "Fictional human dating setup retained; no SaaS/customer substitution.",
+      "providerResponseId": "chatcmpl-EkE9IddAAJ6vSRRM9614VE7AIXxRg",
+      "providerModel": "gpt-5.6-luna"
+    },
+    {
+      "case": 3,
+      "original": "9 years using Canva and I JUST found this?... 💀💀💀",
+      "previousV10": {
+        "blocks": [
+          "9 years using Vidmake and I JUST found this?... 💀💀💀"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "I JUST found this viral format?... 💀💀💀"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 13,
+      "validationError": null,
+      "review": "Unsupported nine-year history removed; keeps the discovery reaction.",
+      "providerResponseId": "chatcmpl-EkEDId701H3FJjdoHGbMwGoDUEX3g",
+      "providerModel": "gpt-5.6-luna"
+    },
+    {
+      "case": 4,
+      "original": "How I study Math in 2026📚",
+      "previousV10": {
+        "blocks": [
+          "How I market in 2026📚"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "How to post in 2026📱"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 11,
+      "validationError": null,
+      "review": "How-to setup retained with a topic-appropriate phone emoji and no invented personal study routine.",
+      "providerResponseId": "chatcmpl-EkE9RkKmaREqLGuOzSqLd1ZmH09rk",
+      "providerModel": "gpt-5.6-luna"
+    },
+    {
+      "case": 5,
+      "original": "POV: you finally understand\nhow to use Claude\nfor marketing",
+      "previousV10": {
+        "blocks": [
+          "POV: you finally understand\nhow to use Vidmake\nfor marketing"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "POV: you finally understand\nhow to use Vidmake\nfor marketing"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 13,
+      "validationError": null,
+      "review": "Vidmake replaces Claude with the source wording and line breaks retained.",
+      "providerResponseId": "chatcmpl-EkEDGdwbuz3SGU2yMrfoi87W7Yxp4",
+      "providerModel": "gpt-5.6-luna"
+    },
+    {
+      "case": 6,
+      "original": "UGC creators, are we cooked?",
+      "previousV10": {
+        "blocks": [
+          "Founders, are we cooked?"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "UGC creators, are we cooked?"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 11,
+      "validationError": null,
+      "review": "Existing UGC creator callout preserved exactly.",
+      "providerResponseId": "chatcmpl-EkE9bdHBCWafX5f1OmD1lcUVYPA8X",
+      "providerModel": "gpt-5.6-luna"
+    },
+    {
+      "case": 7,
+      "original": "POV: you're about to quit game dev until you found THIS",
+      "previousV10": {
+        "blocks": [
+          "POV: you're about to quit marketing until you found THIS"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "POV: about to quit posting till you found THIS"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 11,
+      "validationError": null,
+      "review": "Quitting/discovery tension retained with shorter wording that fits.",
+      "providerResponseId": "chatcmpl-EkE9dgF1Kl7Pj1znJC8JHEhKbi8vz",
+      "providerModel": "gpt-5.6-luna"
+    },
+    {
+      "case": 8,
+      "original": "They made a YOUTUBE for Your textbook?😳",
+      "previousV10": {
+        "blocks": [
+          "They made a YOUTUBE for Your SaaS?😳"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latest": {
+        "blocks": [
+          "They made a viral format library?😳"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "latestPromptVersion": 11,
+      "validationError": null,
+      "review": "Discovery question grounded in the reference library, without a YouTube-service analogy.",
+      "providerResponseId": "chatcmpl-EkE9jG7phaswJBe6h134cxzIE4OKG",
+      "providerModel": "gpt-5.6-luna"
+    }
+  ],
+  "attempts": [
+    {
+      "version": 11,
+      "requests": [
+        {
+          "index": 0,
+          "requestId": "2c5466e8-2283-40f0-9f93-29303ff22d1a",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:19.544Z",
+          "completedAt": "2026-11-14T19:56:22.744Z",
+          "providerResponseId": "chatcmpl-EkE9FF3FXOwqIbAgzNCy4ZO4Wju7g",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1134,
+            "completion_tokens": 101,
+            "total_tokens": 1235,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1131,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 70,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"Is this even legal?...\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "Is this even legal?..."
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "Is this even legal?..."
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 1,
+          "requestId": "c1f172e5-c410-4de3-96f9-395e125f082b",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:22.748Z",
+          "completedAt": "2026-11-14T19:56:26.913Z",
+          "providerResponseId": "chatcmpl-EkE9IddAAJ6vSRRM9614VE7AIXxRg",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1138,
+            "completion_tokens": 232,
+            "total_tokens": 1370,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1135,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 200,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"pov: dating a creator\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "pov: dating a creator"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "pov: dating a creator"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 2,
+          "requestId": "1531e97e-d066-4381-b758-e9c8fa93497e",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:26.916Z",
+          "completedAt": "2026-11-14T19:56:31.344Z",
+          "providerResponseId": "chatcmpl-EkE9MJdkmLaEar1qpe1Ya0chps6uq",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1145,
+            "completion_tokens": 278,
+            "total_tokens": 1423,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1142,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 239,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"I JUST found these content formats?... 💀💀💀\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "I JUST found these content formats?... 💀💀💀"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "I JUST found these content formats?... 💀💀💀"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 3,
+          "requestId": "4c45f21d-dbb1-44b6-8003-0ca9767e0499",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:31.350Z",
+          "completedAt": "2026-11-14T19:56:36.947Z",
+          "providerResponseId": "chatcmpl-EkE9RkKmaREqLGuOzSqLd1ZmH09rk",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1139,
+            "completion_tokens": 381,
+            "total_tokens": 1520,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1136,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 346,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"How to post in 2026📱\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "How to post in 2026📱"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "How to post in 2026📱"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 4,
+          "requestId": "11febe74-9e3a-4079-b3ae-89c6e8ee7937",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:36.952Z",
+          "completedAt": "2026-11-14T19:56:42.789Z",
+          "providerResponseId": "chatcmpl-EkE9V3KQxG1hiGxgMVUDXn6uzj96J",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1143,
+            "completion_tokens": 445,
+            "total_tokens": 1588,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1140,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 409,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"POV: you finally understand\\nviral content formats\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "POV: you finally understand\nviral content formats"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "POV: you finally understand\nviral content formats"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 5,
+          "requestId": "7978bfb0-8e74-4d73-889c-84b126b1893d",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:42.794Z",
+          "completedAt": "2026-11-14T19:56:44.877Z",
+          "providerResponseId": "chatcmpl-EkE9bdHBCWafX5f1OmD1lcUVYPA8X",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1136,
+            "completion_tokens": 124,
+            "total_tokens": 1260,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1133,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 91,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"UGC creators, are we cooked?\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "UGC creators, are we cooked?"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "UGC creators, are we cooked?"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 6,
+          "requestId": "15df1c04-9732-46b5-9ee2-50c87d8e65a4",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:44.881Z",
+          "completedAt": "2026-11-14T19:56:49.834Z",
+          "providerResponseId": "chatcmpl-EkE9dgF1Kl7Pj1znJC8JHEhKbi8vz",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1142,
+            "completion_tokens": 486,
+            "total_tokens": 1628,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1139,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 449,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"POV: about to quit posting till you found THIS\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "POV: about to quit posting till you found THIS"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "POV: about to quit posting till you found THIS"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 7,
+          "requestId": "394c972f-4cc5-4e71-a818-4f308b67fe1b",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:56:49.836Z",
+          "completedAt": "2026-11-14T19:56:55.860Z",
+          "providerResponseId": "chatcmpl-EkE9jG7phaswJBe6h134cxzIE4OKG",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1140,
+            "completion_tokens": 531,
+            "total_tokens": 1671,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1137,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 496,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"They made a viral format library?😳\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "They made a viral format library?😳"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "They made a viral format library?😳"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        }
+      ]
+    },
+    {
+      "version": 12,
+      "requests": [
+        {
+          "index": 0,
+          "requestId": "1d3a42dc-6470-4035-a775-f8a5e48e7cb0",
+          "state": "completed",
+          "startedAt": "2026-11-14T19:58:00.372Z",
+          "completedAt": "2026-11-14T19:58:06.845Z",
+          "providerResponseId": "chatcmpl-EkEArItxmgZnBOqVd1xszR1KLjLEi",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1229,
+            "completion_tokens": 599,
+            "total_tokens": 1828,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1226,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 553,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"POV: you discover\\nhow to make posts\\nwith proven hooks\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "POV: you discover\nhow to make posts\nwith proven hooks"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "POV: you discover\nhow to make posts\nwith proven hooks"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        }
+      ]
+    },
+    {
+      "version": 13,
+      "requests": [
+        {
+          "index": 0,
+          "requestId": "b953efb4-aa7c-48f2-a15e-1e4c4afc5f16",
+          "state": "completed",
+          "startedAt": "2026-11-14T20:00:28.737Z",
+          "completedAt": "2026-11-14T20:00:31.333Z",
+          "providerResponseId": "chatcmpl-EkEDGdwbuz3SGU2yMrfoi87W7Yxp4",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1360,
+            "completion_tokens": 96,
+            "total_tokens": 1456,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1357,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 55,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"POV: you finally understand\\nhow to use Vidmake\\nfor marketing\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "POV: you finally understand\nhow to use Vidmake\nfor marketing"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "POV: you finally understand\nhow to use Vidmake\nfor marketing"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        },
+        {
+          "index": 1,
+          "requestId": "8a8d344c-add4-48d5-9a7b-113b04ff65d9",
+          "state": "completed",
+          "startedAt": "2026-11-14T20:00:31.336Z",
+          "completedAt": "2026-11-14T20:00:34.089Z",
+          "providerResponseId": "chatcmpl-EkEDId701H3FJjdoHGbMwGoDUEX3g",
+          "providerModel": "gpt-5.6-luna",
+          "usage": {
+            "prompt_tokens": 1364,
+            "completion_tokens": 194,
+            "total_tokens": 1558,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "cache_write_tokens": 1361,
+              "audio_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 155,
+              "audio_tokens": 0,
+              "accepted_prediction_tokens": 0,
+              "rejected_prediction_tokens": 0
+            }
+          },
+          "rawOutput": "{\"blocks\":[\"I JUST found this viral format?... 💀💀💀\"],\"heading\":\"\",\"body\":\"\"}",
+          "parsedOutput": {
+            "blocks": [
+              "I JUST found this viral format?... 💀💀💀"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "finishReason": "stop",
+          "output": {
+            "blocks": [
+              "I JUST found this viral format?... 💀💀💀"
+            ],
+            "heading": "",
+            "body": ""
+          },
+          "validationError": null
+        }
+      ]
+    }
+  ],
+  "currentTaskPaidCalls": 11,
+  "totalTokens": 16537,
+  "openChecks": "Full eight-case rerun of final v13 was not performed. Six latest displayed outputs are from v11 and two from v13. Hosted UI/API receipt execution, optional reviewer and broader-library generalization remain unverified."
+}

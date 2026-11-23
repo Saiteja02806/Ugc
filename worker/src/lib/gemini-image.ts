@@ -4,6 +4,7 @@ import sharp from "sharp";
 import {
   ProviderOperationPollingError,
   ProviderOperationTerminalError,
+  ProviderImageResponseError,
   ProviderRequestNotSubmittedError,
 } from "./generation-provider.js";
 import type { AIStudioImageRatio } from "./image-output.js";
@@ -11,6 +12,7 @@ import { getRequiredProviderEnv } from "./provider-env.js";
 import { downloadReferenceImageBytes, downloadReferenceImageContext } from "./reference-image-download.js";
 import { hookKeyframeAnchorBytesMatch, hookKeyframePromptSha256, hookKeyframeProviderImageLabels, hookKeyframeReferenceImageCount, hookKeyframeSceneBytesMatch, parseHookKeyframeGenerationReceipt, type HookKeyframeGenerationReceipt } from "./hook-keyframe-generation-contract.js";
 import { hookKeyframeReceiptImageModel } from "./hook-keyframe-image-model.js";
+import type { OpenRouterGeminiImageInput } from "./openrouter-gemini-image.js";
 
 const DEFAULT_GEMINI_IMAGE_MODEL = "gemini-nano-banana-2.1";
 export const GEMINI_3_PRO_IMAGE_MODEL = "gemini-3-pro-image";
@@ -63,6 +65,23 @@ export async function generateGeminiImageBuffer(
     model,
     requestId: interaction.id,
   };
+}
+
+/** The staged Hook pipeline has already verified the ordered source and portrait bytes. */
+export async function generateNanoBananaStartingFrameStage(input: OpenRouterGeminiImageInput) {
+  const model = HOOK_NANO_BANANA_2_1_IMAGE_MODEL;
+  const interaction = await getGoogleClient().interactions.create(buildGeminiImageRequest({
+    model,
+    aspectRatio: input.aspectRatio,
+    imageSize: "2K",
+    prompt: input.prompt,
+    referenceImage: null,
+    referenceImages: input.referenceImages,
+  }));
+  if (interaction.status !== "completed" || !interaction.output_image?.data) {
+    throw new ProviderImageResponseError(interaction.status === "completed", interaction.status, interaction.id ?? null);
+  }
+  return { buffer: Buffer.from(interaction.output_image.data, "base64"), model, requestId: interaction.id };
 }
 
 export function buildGeminiImageRequest(params: {

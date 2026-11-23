@@ -75,8 +75,8 @@ test("preparation remains silent and cannot animate before image generation and 
   assert.equal(hookKeyframeAnimationReadiness(approved, { ...motion, sourceSha256: "c".repeat(64) }, duration).ready, false);
 });
 
-test("new drafts default to Pro and model changes invalidate the generated image and approval without discarding photos", () => {
-  assert.equal(createHookKeyframeDraft(scope).imageModel, "gemini_3_pro");
+test("new drafts default to Nano Banana 2.1 and model changes invalidate the approved frame without discarding photos", () => {
+  assert.equal(createHookKeyframeDraft(scope).imageModel, "nano_banana_2_1");
   assert.equal(createHookKeyframeDraft(scope).version, 4);
   const approved = approveHookKeyframeImage(generated());
   const changed = updateHookKeyframeDraft(approved, { imageModel: "nano_banana_2" });

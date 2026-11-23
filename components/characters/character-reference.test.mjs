@@ -5,8 +5,8 @@ import vm from "node:vm";
 import ts from "typescript";
 import { getReferenceImageFileError } from "../../lib/generation/reference-image.ts";
 
-import * as registry from "../../lib/characters/influencer-registry.ts";
-import * as compiler from "../../lib/characters/master-prompt-compiler.ts";
+import * as sheetPrompt from "../../lib/characters/character-sheet-prompt.ts";
+import * as promptSkills from "../../lib/characters/prompt-skills.ts";
 import * as references from "../../lib/characters/studio-references.ts";
 
 const assetId = "55555555-5555-4555-8555-555555555555";
@@ -27,30 +27,30 @@ function runtime(file, imports, globals = {}) {
     },
     useRef(initial) { const index = cursor++; return values[index] ??= { current: initial }; },
     useCallback: fn => fn,
+    useMemo: fn => fn(),
     useEffect: fn => { effects.push(fn); },
   };
   const modules = {
     react, "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }), Fragment: "Fragment" },
     "lucide-react": new Proxy({}, { get: (_, name) => name }),
-    "@/components/ui/blocks-spinner": { BlocksSpinner: "BlocksSpinner" },
+    "@/components/ui/spinner": { Spinner: "Spinner" },
     "@/components/ui/button": { Button: "Button" }, ...imports,
   };
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, {
-    exports: exported, crypto, URL, Array, Error, ...globals,
+    exports: exported, crypto, URL, Array, Error, File, ...globals,
     require: name => { assert.ok(name in modules, `Unexpected import ${name}`); return modules[name]; },
   });
   return { exported, effects, render: fn => { cursor = 0; return fn(); } };
 }
 
-// The trait studio replaced the old free-prompt composer. Exercise its current
-// admission/reference boundary; shared upload tests below remain unchanged.
+// Simplified prompt-driven AI character creator with optional Character Sheet mode.
 function characterHarness(owner = "owner") {
-  const submitted = [], prepared = [], saves = [], opened = [], pending = [];
-  let fail = false;
+  const submitted = [], uploads = [], saves = [], opened = [], pending = [];
+  let failUpload = false;
   const builder = {
-    access: { data: { access: { affordableImageCount: 3 } } },
+    access: { data: { access: { affordableImageCount: 3, message: "Get more credits to continue." } } },
     characters: { data: { characters: [] } }, generate: { isPending: false, reset() {}, mutateAsync: async request => submitted.push(request) },
     select: { isPending: false, mutate: id => saves.push(id) }, sessionResetVersion: 0,
     session: { pendingRequest: null },
@@ -60,70 +60,133 @@ function characterHarness(owner = "owner") {
   const h = runtime("./character-workspace.tsx", {
     "next/link": { default: "Link" },
     "@/contexts/auth-context": { useAuth: () => ({ user: owner ? { uid: owner } : null, loading: false }) },
-    "@/lib/ai-studio/reference-media-upload": { uploadAIStudioReferenceMedia: async () => ({ asset: { id: "uploaded-face" } }) },
+    "@/lib/ai-studio/reference-media-upload": {
+      uploadAIStudioReferenceMedia: async (file, _kind, _max, userId) => {
+        uploads.push({ fileName: file.name, userId });
+        if (failUpload) throw Error("Upload failed");
+        return { asset: { id: "66666666-6666-4666-8666-666666666666" } };
+      },
+    },
+    "@/lib/characters/character-sheet-prompt": sheetPrompt,
     "@/lib/characters/image-models": { CHARACTER_STUDIO_IMAGE_MODEL: "gemini_3_pro", getCharacterPromptLimit: () => 32000 },
-    "@/lib/characters/influencer-registry": registry,
-    "@/lib/characters/master-prompt-compiler": compiler,
+    "@/lib/characters/prompt-skills": promptSkills,
     "@/lib/characters/studio-references": references,
-    "@/lib/characters/studio-preparation-client": { prepareStudioReferenceAssets: async (id, traits) => { prepared.push({ id, traits }); if (fail) throw Error("Preparation failed"); return traits.map((_, index) => `owned-${index}`); } },
+    "@/lib/generation/reference-image": { getReferenceImageFileError },
     "./use-character-builder": { useCharacterBuilder: () => builder },
-    "./influencer-customizer-dock": { InfluencerCustomizerDock: "Dock" },
+    "./character-creator-dock": { CharacterCreatorDock: "Dock" },
     "./influencer-canvas": { InfluencerCanvas: "Canvas" },
     "./character-history": { CharacterHistory: "CharacterHistory" },
     "./influencer-studio.module.css": { default: {} },
   });
   const render = () => h.render(() => { let root = h.exported.CharacterWorkspace({}); while (typeof root.type === "function") root = root.type(root.props); return root; });
   const props = type => all(render(), node => node.type === type)[0].props;
-  return { builder, submitted, prepared, saves, opened, pending, render, dock: () => props("Dock"), canvas: () => props("Canvas"), history: () => props("CharacterHistory"), fail: value => { fail = value; } };
+  return { builder, submitted, uploads, saves, opened, pending, render, dock: () => props("Dock"), canvas: () => props("Canvas"), history: () => props("CharacterHistory"), failUpload: value => { failUpload = value; } };
 }
 
-test("stock references are prepared for the signed-in owner and only ordered owned IDs enter admission", async () => {
-  const h = characterHarness(); h.dock().onGenerate(); await flush();
-  assert.equal(h.submitted.length, 1); assert.equal(h.prepared[0].id, "owner");
-  assert.ok(h.prepared[0].traits.length > 0);
-  assert.deepEqual(Array.from(h.submitted[0].referenceImageAssetIds), h.prepared[0].traits.map((_, index) => `owned-${index}`));
-  assert.equal(h.submitted[0].referenceImageUrls, undefined);
-  assert.ok(h.submitted[0].prompt.length > 100);
+test("default character mode creates a portrait from prompt and realism skills without generating a character sheet", async () => {
+  const h = characterHarness();
+  assert.equal(h.dock().mode, "character");
+  assert.equal(h.dock().generateDisabled, true, "Blank description disables Generate");
+  h.dock().onPromptChange("25-year-old woman in a sunlit coffee shop wearing a cream knit sweater");
+  assert.equal(h.dock().generateDisabled, false);
+  h.dock().onGenerate();
+  await flush();
+  assert.equal(h.submitted.length, 1);
+  assert.equal(h.uploads.length, 0);
   assert.equal(h.submitted[0].model, "gemini_3_pro");
+  assert.equal(h.submitted[0].imageCount, 1);
+  assert.equal(h.submitted[0].selection, undefined);
+  assert.deepEqual(Array.from(h.submitted[0].skillIds), ["realistic-skin", "natural-face"]);
+  assert.equal(h.submitted[0].prompt, "25-year-old woman in a sunlit coffee shop wearing a cream knit sweater");
 });
-test("preparation failure cannot admit a generation and explicit retry recovers", async () => {
-  const h = characterHarness(); h.fail(true); h.dock().onGenerate(); await flush();
-  assert.equal(h.submitted.length, 0); assert.match(JSON.stringify(h.render()), /Preparation failed/);
-  h.fail(false); h.dock().onGenerate(); await flush(); assert.equal(h.submitted.length, 1);
+test("optional uploaded reference photo uploads once, blocks on upload failure, and retries cleanly", async () => {
+  const h = characterHarness();
+  h.dock().onPromptChange("Candid studio portrait of this creator");
+  h.dock().onUploadReferenceFile(file());
+  h.failUpload(true);
+  h.dock().onGenerate();
+  await flush();
+  assert.equal(h.submitted.length, 0);
+  assert.match(JSON.stringify(h.render()), /Upload failed/);
+  h.failUpload(false);
+  h.dock().onGenerate();
+  await flush();
+  assert.equal(h.uploads.length, 2);
+  assert.equal(h.submitted.length, 1);
+  assert.equal(h.submitted[0].referenceImageAssetId, "66666666-6666-4666-8666-666666666666");
+  assert.equal(h.submitted[0].referenceCharacterId, undefined);
 });
-test("signed-out generation never prepares references or submits", async () => {
-  const h = characterHarness(null); h.dock().onGenerate(); await flush();
-  assert.equal(h.prepared.length, 0); assert.equal(h.submitted.length, 0); assert.match(JSON.stringify(h.render()), /Please sign in/);
+test("optional Character sheet handoff routes unsaved portrait via referenceImageAssetId and saved influencer via referenceCharacterId without auto-generating", async () => {
+  const h = characterHarness();
+  const generatedJob = { id: "job-1", isTerminal: true, output: { url: "https://owned.test/portrait.png", mediaAssetId: "77777777-7777-4777-8777-777777777777" } };
+  h.canvas().onCreateCharacterSheet(generatedJob);
+  assert.equal(h.dock().mode, "character_sheet");
+  assert.equal(h.submitted.length, 0, "Opening Character sheet never auto-spends credits");
+  assert.equal(h.dock().generateDisabled, false, "Optional styling note can stay blank");
+  h.dock().onGenerate();
+  await flush();
+  assert.equal(h.submitted.length, 1);
+  assert.equal(h.submitted[0].imageCount, 1);
+  assert.equal(h.submitted[0].referenceImageAssetId, "77777777-7777-4777-8777-777777777777");
+  assert.equal(h.submitted[0].referenceCharacterId, undefined);
+  assert.match(h.submitted[0].prompt, /2x2 vertical 9:16/);
+  // Saved influencer routes via referenceCharacterId and angle_pack requests 3 portraits.
+  const savedChar = { id: "88888888-8888-4888-8888-888888888888", name: "Maya", url: "https://owned.test/maya.png" };
+  h.builder.characters.data.characters = [savedChar];
+  h.dock().onSelectSavedCharacter(savedChar);
+  h.dock().onSheetStyleChange("angle_pack");
+  h.dock().onGenerate();
+  await flush();
+  assert.equal(h.submitted.length, 2);
+  assert.equal(h.submitted[1].imageCount, 3);
+  assert.equal(h.submitted[1].referenceCharacterId, savedChar.id);
+  assert.equal(h.submitted[1].referenceImageAssetId, undefined);
 });
-test("batch choice reaches admission while affordability controls the existing button", async () => {
-  const h = characterHarness(); h.dock().onBatchSizeChange(3); h.dock().onGenerate(); await flush();
+test("signed-out generation never uploads references or submits", async () => {
+  const h = characterHarness(null);
+  h.dock().onPromptChange("Creator in bedroom");
+  h.dock().onGenerate();
+  await flush();
+  assert.equal(h.uploads.length, 0);
+  assert.equal(h.submitted.length, 0);
+  assert.match(JSON.stringify(h.render()), /Please sign in/);
+});
+test("batch choice reaches admission while affordability clamps to remaining credits and disables at zero", async () => {
+  const h = characterHarness();
+  h.dock().onPromptChange("Creator in sunlit studio");
+  h.dock().onBatchSizeChange(3);
+  h.dock().onGenerate();
+  await flush();
   assert.equal(h.submitted[0].imageCount, 3);
   h.builder.access.data.access.affordableImageCount = 1;
+  assert.equal(h.dock().batchSize, 1);
+  assert.equal(h.dock().generateDisabled, false);
+  h.builder.access.data.access.affordableImageCount = 0;
   assert.equal(h.dock().generateDisabled, true);
+  assert.match(h.dock().availabilityMessage ?? "", /credits/i);
 });
-test("the studio retries the saved batch after reload even with changed traits and no available credits", async () => {
+test("the studio retries the saved batch after reload even with changed prompt and no available credits", async () => {
   const h = characterHarness();
   const previous = {
-    mode: "custom", model: "gemini_3_pro", prompt: "Previous full-body batch", imageCount: 3,
-    selection: { ...registry.DEFAULT_INFLUENCER_SELECTION, framing: "full" },
-    referenceImageAssetIds: ["earlier-face", "earlier-outfit"],
+    mode: "custom", model: "gemini_3_pro", prompt: "Previous character batch", imageCount: 3,
+    skillIds: ["realistic-skin"],
     idempotencyKey: "previous-character-batch",
   };
   h.builder.session.pendingRequest = previous;
   h.builder.access.data.access.affordableImageCount = 0;
-  h.dock().onSelectionChange({ framing: "half" });
-  h.fail(true);
+  h.dock().onPromptChange("Different draft text");
+  h.failUpload(true);
 
   const dock = h.dock();
-  assert.equal(dock.selection.framing, "half");
+  assert.equal(dock.prompt, "Different draft text");
   assert.equal(dock.generateDisabled, false);
   assert.equal(dock.generateLabel, "Retry previous request");
   dock.onGenerate();
   await flush();
   assert.deepEqual(h.submitted, [previous]);
-  assert.deepEqual(h.prepared, []);
+  assert.deepEqual(h.uploads, []);
 });
-test("pending, restoring and uncertain generation keep trait controls disabled", () => {
+test("pending, restoring and uncertain generation keep creator controls disabled", () => {
   const h = characterHarness();
   for (const flag of ["inProgress", "restoring"]) { h.builder[flag] = true; assert.equal(h.dock().disabled, true); h.builder[flag] = false; }
   h.builder.generate.isPending = true; assert.equal(h.dock().disabled, true);

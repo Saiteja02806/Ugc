@@ -6,7 +6,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -183,7 +183,7 @@ export function WallTextLibraryTab({
           title="Refresh"
           className="inline-flex size-10 shrink-0 items-center justify-center rounded-control border border-border text-muted transition-colors hover:bg-card-muted hover:text-foreground-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
         >
-          {loading ? <BlocksSpinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
+          {loading ? <Spinner className="size-4" /> : <RefreshCw className="size-4" aria-hidden="true" />}
         </button>
       </header>
 
@@ -194,7 +194,7 @@ export function WallTextLibraryTab({
             !embedded && "border-t border-border",
           )}
         >
-          <BlocksSpinner
+          <Spinner
             className="mr-2 size-4"
             aria-hidden="true"
           />
@@ -269,7 +269,7 @@ export function WallTextLibraryTab({
                       "Ready to schedule"
                     ) : (
                       <>
-                        <BlocksSpinner
+                        <Spinner
                           className="size-3.5"
                           aria-hidden="true"
                         />
@@ -299,7 +299,7 @@ export function WallTextLibraryTab({
                     className="inline-flex min-h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60"
                   >
                     {preparing ? (
-                      <BlocksSpinner
+                      <Spinner
                         className="size-4"
                         aria-hidden="true"
                       />

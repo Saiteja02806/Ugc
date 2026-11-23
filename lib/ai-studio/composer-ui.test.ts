@@ -389,8 +389,7 @@ test("the active reference control accepts a pasted image into the composer", ()
 
 test("generation progress has a visible in-place loading state", () => {
   assert.match(resultSurface, /status\?\.tone === "progress"/);
-  assert.match(resultSurface, /<EmptyMedia variant="icon"/);
-  assert.match(resultSurface, /BlocksSpinner/);
+  assert.match(resultSurface, /<EmptyMedia variant="icon"[^>]*>[\s\S]*?<Spinner\b[\s\S]*?<\/EmptyMedia>/);
 });
 
 test("image previews remain compact and video results use the dedicated history layout", () => {

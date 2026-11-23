@@ -7,7 +7,7 @@ import {
   Check,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -672,7 +672,7 @@ export function HookVideoScheduleDrawer({
               role="status"
               className="mt-4 flex items-start gap-2 rounded-[10px] border border-white/30 px-3 py-2.5 text-xs font-semibold leading-5 text-primary"
             >
-              <BlocksSpinner
+              <Spinner
                 className="mt-0.5 size-3.5 shrink-0"
                 aria-hidden="true"
               />
@@ -724,7 +724,7 @@ export function HookVideoScheduleDrawer({
             className="h-10 w-full rounded-[10px]"
           >
             {submitting ? (
-              <BlocksSpinner className="size-4" aria-hidden="true" />
+              <Spinner className="size-4" aria-hidden="true" />
             ) : stage === "review" ? (
               <CalendarClock data-icon="inline-start" aria-hidden="true" />
             ) : (

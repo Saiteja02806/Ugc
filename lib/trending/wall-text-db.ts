@@ -957,19 +957,36 @@ export async function reserveWallTextGenerationBatch(params: {
 export async function listUsedWallTextBackgroundAssetIds(params: {
   userId: string;
 }) {
-  const { data, error } = await getClient()
-    .from("wall_text_creatives")
-    .select("overlay_media_asset_id")
-    .eq("user_id", params.userId)
-    .eq("status", "preview_ready");
+  const PAGE_SIZE = 1000;
+  const used = new Set<string>();
+  let offset = 0;
 
-  if (error) {
-    throw new Error(
-      `Could not load used Wall-of-text backgrounds: ${error.message}`,
-    );
+  while (true) {
+    let query = getClient()
+      .from("wall_text_creatives")
+      .select("overlay_media_asset_id")
+      .eq("user_id", params.userId)
+      .eq("status", "preview_ready")
+      .order("id", { ascending: true });
+    if (offset > 0 && typeof query.range === "function") {
+      query = query.range(offset, offset + PAGE_SIZE - 1);
+    }
+    const { data, error } = await query;
+
+    if (error) {
+      throw new Error(
+        `Could not load used Wall-of-text backgrounds: ${error.message}`,
+      );
+    }
+
+    for (const creative of data) {
+      used.add(creative.overlay_media_asset_id);
+    }
+    if (data.length < PAGE_SIZE || typeof query.range !== "function") break;
+    offset += data.length;
   }
 
-  return new Set(data.map((creative) => creative.overlay_media_asset_id));
+  return used;
 }
 
 /**
@@ -1679,36 +1696,51 @@ export async function listTrendingWallTextCreatives(params: {
     return [];
   }
 
-  let query = getClient()
-    .from("wall_text_creatives")
-    .select("*")
-    .eq("user_id", params.userId)
-    .eq("business_profile_id", params.businessProfileId)
-    .eq("business_profile_version", params.businessProfileVersion)
-    .eq("status", "preview_ready");
+  const PAGE_SIZE = 1000;
+  const rows: WallTextCreativeRow[] = [];
+  let offset = 0;
 
-  if (params.creativeIds) {
-    query = query.in("id", [...params.creativeIds]);
+  while (true) {
+    let query = getClient()
+      .from("wall_text_creatives")
+      .select("*")
+      .eq("user_id", params.userId)
+      .eq("business_profile_id", params.businessProfileId)
+      .eq("business_profile_version", params.businessProfileVersion)
+      .eq("status", "preview_ready");
+
+    if (params.creativeIds) {
+      query = query.in("id", [...params.creativeIds]);
+    }
+
+    if (params.backgroundAssetIds) {
+      query = query.in(
+        "overlay_media_asset_id",
+        params.backgroundAssetIds,
+      );
+    }
+
+    let ordered = query.order("candidate_index", {
+      ascending: true,
+    });
+    if (offset > 0 && typeof ordered.range === "function") {
+      ordered = ordered.range(offset, offset + PAGE_SIZE - 1);
+    }
+
+    const { data, error } = await ordered;
+
+    if (error) {
+      throw new Error(
+        `Could not load Trending Wall-of-text ideas: ${error.message}`,
+      );
+    }
+
+    rows.push(...data);
+    if (data.length < PAGE_SIZE || typeof ordered.range !== "function") break;
+    offset += data.length;
   }
 
-  if (params.backgroundAssetIds) {
-    query = query.in(
-      "overlay_media_asset_id",
-      params.backgroundAssetIds,
-    );
-  }
-
-  const { data, error } = await query.order("candidate_index", {
-    ascending: true,
-  });
-
-  if (error) {
-    throw new Error(
-      `Could not load Trending Wall-of-text ideas: ${error.message}`,
-    );
-  }
-
-  return data;
+  return rows;
 }
 
 export async function ensureTrendingWallTextAssignments(params: {
@@ -1806,14 +1838,29 @@ export async function listUnassignedWallTextCreatives(params: {
   if (creatives.length === 0) return [];
   // Include every decision state. A rejected or saved card must never be
   // mistaken for an orphan simply because it no longer appears in the deck.
-  const { data: assignments, error } = await getClient()
-    .from("user_wall_text_assignments")
-    .select("wall_text_creative_id")
-    .eq("user_id", params.userId)
-    .eq("business_profile_id", params.businessProfileId)
-    .eq("business_profile_version", params.businessProfileVersion);
-  if (error) throw new Error(`Could not reconcile Wall-of-text assignments: ${error.message}`);
-  const assignedIds = new Set(assignments.map((entry) => entry.wall_text_creative_id));
+  const PAGE_SIZE = 1000;
+  const assignedIds = new Set<string>();
+  let offset = 0;
+
+  while (true) {
+    let query = getClient()
+      .from("user_wall_text_assignments")
+      .select("wall_text_creative_id")
+      .eq("user_id", params.userId)
+      .eq("business_profile_id", params.businessProfileId)
+      .eq("business_profile_version", params.businessProfileVersion);
+    if (offset > 0 && typeof query.order === "function" && typeof query.range === "function") {
+      query = query.order("id", { ascending: true }).range(offset, offset + PAGE_SIZE - 1);
+    }
+    const { data: assignments, error } = await query;
+    if (error) throw new Error(`Could not reconcile Wall-of-text assignments: ${error.message}`);
+    for (const entry of assignments) {
+      assignedIds.add(entry.wall_text_creative_id);
+    }
+    if (assignments.length < PAGE_SIZE || typeof query.range !== "function") break;
+    offset += assignments.length;
+  }
+
   return creatives.filter((creative) => !assignedIds.has(creative.id));
 }
 

@@ -88,7 +88,11 @@ test("the approved latest Hook batch retains its badge within each platform, ret
     assert.deepEqual(new Set(hooks.filter(item => item.isNew && (item.sourcePlatform ?? null) === platform).map(item => item.id)), new Set(expectedIds));
   }
   assert.deepEqual(new Set(hooks.filter(item => item.isNew).map(item => item.id)), new Set(latest.items.map(item => item.id)));
-  assert.equal(hooks.some(item => item.sourceUrl === "https://www.tiktok.com/@taliameals/video/7680426189508431118"), false);
+  assert.equal(
+    hooks.some(item => item.sourceUrl === "https://www.tiktok.com/@taliameals/video/7680426189508431118" && !item.id.startsWith("explore-hook-vocal-")),
+    false,
+    "legacy paired Talia hook stays retired; moved vocal reaction hook owns the URL",
+  );
   assert.equal(hooks.find(item => item.id === release.items[0].id).isNew, undefined);
   assert.equal(hooks.find(item => item.id === "explore-paired-hook-17133540b2315e0a3a05bfbd").isNew, undefined);
   assert.equal(refs.filter(item => item.format === "slideshow" && item.isNew).length, 4);

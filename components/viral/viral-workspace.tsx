@@ -20,7 +20,7 @@ import {
 
 import { useBillingSubscription } from "@/components/billing/use-billing-subscription";
 import { AiStudioSettingSelect } from "@/components/generation/ai-studio-composer";
-import { AI_STUDIO_VIDEO_MODELS, getDefaultAIStudioVideoModel, getAIStudioVideoModelLabel, isAIStudioVideoModelAvailable, type AIStudioVideoModel } from "@/lib/ai-studio/generation-settings";
+import { AI_STUDIO_VIDEO_MODELS, getDefaultAIStudioVideoModel, getAIStudioVideoModelLabel, isAIStudioVideoModelAvailable, isHookOnlyVideoModel, type AIStudioVideoModel } from "@/lib/ai-studio/generation-settings";
 import { getExploreVideoGenerationLink } from "@/lib/explore/video-generation-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -163,7 +163,7 @@ export function ViralWorkspace() {
                 <AiStudioSettingSelect
                   ariaLabel="Explore video model"
                   value={videoModel}
-                                    options={AI_STUDIO_VIDEO_MODELS.filter((model) => isAIStudioVideoModelAvailable(model) || model === videoModel).map((model) => ({
+                                    options={AI_STUDIO_VIDEO_MODELS.filter((model) => !isHookOnlyVideoModel(model) && (isAIStudioVideoModelAvailable(model) || model === videoModel)).map((model) => ({
                     value: model,
                     label: getAIStudioVideoModelLabel(model),
                     disabled: !isAIStudioVideoModelAvailable(model),

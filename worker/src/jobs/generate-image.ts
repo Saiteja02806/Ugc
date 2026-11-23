@@ -1,10 +1,19 @@
-import { generateGeminiImageBuffer, generateGemini3ProImageBuffer, GEMINI_3_PRO_IMAGE_MODEL } from "../lib/gemini-image.js";
-import { generateOpenAiImageBuffer, SLIDESHOW_IMAGE_MODEL, SLIDESHOW_FLARE_IMAGE_MODEL } from "../lib/openai-image.js";
+import { generateGeminiImageBuffer, generateGemini3ProImageBuffer, generateNanoBananaStartingFrameStage, GEMINI_3_PRO_IMAGE_MODEL, HOOK_NANO_BANANA_2_1_IMAGE_MODEL } from "../lib/gemini-image.js";
+import {
+  generateOpenAiImageBuffer,
+  GPT_IMAGE_2_6_FLARE_MODEL,
+  GPT_IMAGE_2_6_SUNBURST_MODEL,
+  SLIDESHOW_FLARE_IMAGE_MODEL,
+  SLIDESHOW_IMAGE_MODEL,
+} from "../lib/openai-image.js";
 import { readSlideshowGenerationSlot, slideshowSlotPrompt, type SlideshowGenerationSlot } from "../lib/slideshow-generation-batch.js";
 import { parseSlideshowBusinessContext, slideshowBusinessContextPrompt, type SlideshowBusinessContext } from "../lib/slideshow-business-context.js";
 import { generateSeedreamImageBuffer, SEEDREAM_5_PRO_IMAGE_MODEL } from "../lib/seedream-image.js";
-import { generateOpenRouterSeedreamImage } from "../lib/openrouter-seedream-image.js";
-import { generateOpenRouterGeminiHookKeyframe, generateOpenRouterGeminiImage, performOpenRouterFaceSwap } from "../lib/openrouter-gemini-image.js";
+import {
+  generateOpenRouterSeedreamImage,
+  OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL,
+} from "../lib/openrouter-seedream-image.js";
+import { generateHookKeyframeImage, generateOpenRouterGeminiHookKeyframe, generateOpenRouterGeminiImage, OPENROUTER_GEMINI_FLASH_IMAGE_MODEL, OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL, performOpenRouterFaceSwap } from "../lib/openrouter-gemini-image.js";
 import { harmonizeStartingFrameImage, STARTING_FRAME_HARMONIZER_GRAIN } from "../lib/image-harmonizer.js";
 import { createDurableImageStageRunner } from "../lib/durable-image-stages.js";
 import { generateCharacterIdentityImage, parseCharacterIdentityPipeline, type CharacterIdentityPipeline } from "../lib/character-image-pipeline.js";
@@ -48,7 +57,7 @@ const MAX_CHARACTER_PROMPT_LENGTH = 32_000;
 type GenerateImageInput = {
   aspectRatio: AIStudioImageRatio;
   generationId: string;
-  model: "gpt_image" | "gpt_image_2_5" | "gpt_image_2_5_flare" | "gemini_3_pro" | "nano_banana_2" | "nano_banana_2_1" | "seedream_5_pro";
+  model: "gpt_image" | "gpt_image_2_5" | "gpt_image_2_5_flare" | "gpt_image_2_6" | "gpt_image_2_6_flare" | "gemini_3_pro" | "nano_banana_2" | "nano_banana_2_1" | "seedream_5_pro" | "seedream_5_5";
   mode?: "face_swap";
   provider?: "runway" | "openrouter";
   slideshowGeneration?: SlideshowGenerationSlot;
@@ -65,12 +74,15 @@ type GenerateImageInput = {
   startingFrameTextCleanup?: true;
   startingFrameOutfitPrompt?: string;
   startingFramePipelineVersion?: 2;
+  /** New jobs send influencer photos whole; absent preserves historical face crops. */
+  startingFrameIdentityPhotos?: "full";
+  startingFrameIdentityHairColor?: true;
   /** New Seedream, Nano Banana, and GPT Image starting frames. Gemini 3 Pro harmonizes inside its own stages. */
   startingFrameHarmonizer?: true;
   characterIdentityPipeline?: CharacterIdentityPipeline;
 };
 
-const STARTING_FRAME_POST_HARMONIZER_MODELS = ["nano_banana_2", "nano_banana_2_1", "gpt_image", "gpt_image_2_5", "seedream_5_pro"] as const;
+const STARTING_FRAME_POST_HARMONIZER_MODELS = ["nano_banana_2", "nano_banana_2_1", "gpt_image", "gpt_image_2_5", "gpt_image_2_6", "seedream_5_pro", "seedream_5_5"] as const;
 
 function getInput(job: BackgroundJobRow): GenerateImageInput {
   if (!job.input_json || typeof job.input_json !== "object" || Array.isArray(job.input_json)) {
@@ -98,22 +110,28 @@ function getInput(job: BackgroundJobRow): GenerateImageInput {
   const model = getImageModel(job.input_json.model);
   const provider = job.input_json.provider;
   const mode = job.input_json.mode === "face_swap" ? "face_swap" as const : undefined;
+  const startingFramePipelineVersion = job.input_json.startingFramePipelineVersion;
+  const hookKeyframe = job.input_json.hookKeyframe === undefined ? undefined : parseHookKeyframeGenerationReceipt(job.input_json.hookKeyframe);
   const isSupportedProvider =
     provider === undefined ||
     (model === "seedream_5_pro" && (provider === "runway" || provider === "openrouter")) ||
-    (model === "gemini_3_pro" && provider === "openrouter");
+    (model === "seedream_5_5" && provider === "openrouter") ||
+    (model === "gemini_3_pro" && provider === "openrouter") ||
+    (model === "nano_banana_2_1" && provider === "openrouter" && startingFramePipelineVersion === 2) ||
+    (model === "nano_banana_2" && provider === "openrouter" && (!hookKeyframe || hookKeyframe.version === 5));
   if (!isSupportedProvider) {
     throw new ProviderRequestNotSubmittedError("This image job has an unsupported provider route.");
   }
   const characterReferenceContext = promptDrivenCharacter && job.input_json.exploreFormat === undefined;
   const referenceImageUrl = getOptionalHttpsUrl(job.input_json.referenceImageUrl);
   const referenceImageUrls = job.input_json.referenceImageUrls === undefined ? undefined : parseImageReferenceContext(job.input_json.referenceImageUrls);
-  const hookKeyframe = job.input_json.hookKeyframe === undefined ? undefined : parseHookKeyframeGenerationReceipt(job.input_json.hookKeyframe);
-  const startingFramePipelineVersion = job.input_json.startingFramePipelineVersion;
-  if (startingFramePipelineVersion !== undefined && (startingFramePipelineVersion !== 2 || !hookKeyframe || model !== "gemini_3_pro" || provider !== "openrouter")) {
+  const openRouterStartingFrame = Boolean(hookKeyframe) && model === "gemini_3_pro" && provider === "openrouter";
+  const nanoBananaStartingFrame = startingFramePipelineVersion === 2 && hookKeyframe?.version === 5 &&
+    hookKeyframe.promptVersion === 9 && model === "nano_banana_2_1" && (provider === "openrouter" || provider === undefined);
+  if (startingFramePipelineVersion !== undefined && (startingFramePipelineVersion !== 2 || !openRouterStartingFrame && !nanoBananaStartingFrame)) {
     throw new ProviderRequestNotSubmittedError("Invalid starting-frame pipeline version.");
   }
-  if (hookKeyframe && model === "seedream_5_pro" && provider !== "openrouter") throw new ProviderRequestNotSubmittedError("Starting-frame Seedream jobs require the saved OpenRouter route.");
+  if (hookKeyframe && (model === "seedream_5_pro" || model === "seedream_5_5") && provider !== "openrouter") throw new ProviderRequestNotSubmittedError("Starting-frame Seedream jobs require the saved OpenRouter route.");
   if (job.input_json.hookKeyframe !== undefined && (!hookKeyframe || !["hook", "wall_text"].includes(String(job.input_json.exploreFormat)) ||
     job.input_json.slideshowReferenceContract !== undefined || job.input_json.slideshowGeneration !== undefined ||
     job.input_json.slideshowBusinessContext !== undefined || job.input_json.subjectReferenceIndex !== undefined ||
@@ -129,7 +147,7 @@ function getInput(job: BackgroundJobRow): GenerateImageInput {
   // Legacy standalone swaps preserve a finished slide; they do not rewrite its business copy.
   if (job.input_json.slideshowBusinessContext !== undefined && (!slideshowBusinessContext || job.input_json.exploreFormat !== "slideshow") || slideshowGeneration && !slideshowBusinessContext && mode !== "face_swap") throw new ProviderRequestNotSubmittedError("This slideshow job requires its saved business context.");
   if (job.input_json.slideshowGeneration !== undefined && (!slideshowGeneration || job.input_json.exploreFormat !== "slideshow")) throw new ProviderRequestNotSubmittedError("Invalid slideshow output position.");
-  if (slideshowReferenceContract && (job.input_json.exploreFormat !== "slideshow" || !["gpt_image_2_5", "gpt_image_2_5_flare", "nano_banana_2"].includes(model))) throw new ProviderRequestNotSubmittedError("This image job does not support the slideshow reference contract.");
+  if (slideshowReferenceContract && (job.input_json.exploreFormat !== "slideshow" || !["gpt_image_2_5", "gpt_image_2_5_flare", "gpt_image_2_6", "gpt_image_2_6_flare", "nano_banana_2"].includes(model))) throw new ProviderRequestNotSubmittedError("This image job does not support the slideshow reference contract.");
   if (slideshowReferenceContract?.version === 4 && slideshowGeneration && slideshowReferenceContract.plan!.outputSlideIndex !== slideshowGeneration.slideIndex) throw new ProviderRequestNotSubmittedError("The saved slide plan does not match this output position.");
   const slideshowFaceSwap = job.input_json.slideshowFaceSwap === undefined ? undefined : parseSlideshowFaceSwap(job.input_json.slideshowFaceSwap);
   if (slideshowFaceSwap && (mode || hookKeyframe || !slideshowBusinessContext || slideshowGeneration?.versionIndex !== 1 ||
@@ -137,7 +155,7 @@ function getInput(job: BackgroundJobRow): GenerateImageInput {
     throw new ProviderRequestNotSubmittedError("The face-swap target does not match this saved slideshow slide and version.");
   }
   if (referenceImageUrls && characterReferenceContext && referenceImageUrls.length > 10) throw new ProviderRequestNotSubmittedError("Choose up to 10 influencer references.");
-  if (referenceImageUrls && !characterReferenceContext && !hookKeyframe && mode !== "face_swap" && (job.input_json.exploreFormat !== "slideshow" || !["gpt_image_2_5", "gpt_image_2_5_flare", "nano_banana_2"].includes(model))) {
+  if (referenceImageUrls && !characterReferenceContext && !hookKeyframe && mode !== "face_swap" && (job.input_json.exploreFormat !== "slideshow" || !["gpt_image_2_5", "gpt_image_2_5_flare", "gpt_image_2_6", "gpt_image_2_6_flare", "nano_banana_2"].includes(model))) {
     throw new Error("This image job does not support slideshow reference context.");
   }
   if (referenceImageUrls && referenceImageUrl && referenceImageUrls[0] !== referenceImageUrl) {
@@ -156,15 +174,29 @@ function getInput(job: BackgroundJobRow): GenerateImageInput {
     throw new ProviderRequestNotSubmittedError("Choose valid regeneration reference roles.");
   }
   const startingFrameTextCleanup = job.input_json.startingFrameTextCleanup;
-  if (startingFrameTextCleanup !== undefined && (startingFrameTextCleanup !== true || !hookKeyframe || model !== "gemini_3_pro" || provider !== "openrouter")) {
+  if (startingFrameTextCleanup !== undefined && (startingFrameTextCleanup !== true || !openRouterStartingFrame && !nanoBananaStartingFrame)) {
     throw new ProviderRequestNotSubmittedError("Invalid starting-frame text cleanup policy.");
   }
   const startingFrameOutfitPrompt = job.input_json.startingFrameOutfitPrompt;
   if (startingFrameOutfitPrompt !== undefined && (typeof startingFrameOutfitPrompt !== "string" || !startingFrameOutfitPrompt.trim() ||
-    !hookKeyframe || startingFrameOutfitPrompt !== hookKeyframe.customImagePrompt || !startingFrameTextCleanup || model !== "gemini_3_pro" || provider !== "openrouter")) {
+    !hookKeyframe || startingFrameOutfitPrompt !== hookKeyframe.customImagePrompt || !startingFrameTextCleanup || !openRouterStartingFrame && !nanoBananaStartingFrame)) {
     throw new ProviderRequestNotSubmittedError("The starting-frame outfit instructions do not match the saved custom prompt.");
   }
+  const startingFrameIdentityPhotos = job.input_json.startingFrameIdentityPhotos;
+  if (startingFrameIdentityPhotos !== undefined && (startingFrameIdentityPhotos !== "full" ||
+    startingFramePipelineVersion !== 2 || !openRouterStartingFrame && !nanoBananaStartingFrame)) {
+    throw new ProviderRequestNotSubmittedError("The starting-frame identity photo mode does not match the saved request.");
+  }
+  const startingFrameIdentityHairColor = job.input_json.startingFrameIdentityHairColor;
+  if (startingFrameIdentityHairColor !== undefined && (startingFrameIdentityHairColor !== true ||
+    startingFrameIdentityPhotos !== "full" || hookKeyframe?.promptVersion !== 9)) {
+    throw new ProviderRequestNotSubmittedError("The starting-frame hair color mode does not match the saved request.");
+  }
   const startingFrameHarmonizer = job.input_json.startingFrameHarmonizer;
+  if (nanoBananaStartingFrame && (startingFrameTextCleanup !== true || startingFrameIdentityHairColor !== true ||
+    startingFrameOutfitPrompt !== hookKeyframe.customImagePrompt || startingFrameHarmonizer !== undefined)) {
+    throw new ProviderRequestNotSubmittedError("The saved Nano Banana starting-frame policies could not be verified.");
+  }
   if (startingFrameHarmonizer !== undefined && (startingFrameHarmonizer !== true || !hookKeyframe ||
     !(STARTING_FRAME_POST_HARMONIZER_MODELS as readonly string[]).includes(model))) {
     throw new ProviderRequestNotSubmittedError("Starting-frame harmonization applies only to a new Seedream, Nano Banana, or GPT Image starting frame.");
@@ -188,6 +220,8 @@ function getInput(job: BackgroundJobRow): GenerateImageInput {
     ...(startingFrameTextCleanup === true ? { startingFrameTextCleanup: true as const } : {}),
     ...(startingFrameOutfitPrompt !== undefined ? { startingFrameOutfitPrompt: startingFrameOutfitPrompt as string } : {}),
     ...(startingFramePipelineVersion === 2 ? { startingFramePipelineVersion: 2 as const } : {}),
+    ...(startingFrameIdentityPhotos === "full" ? { startingFrameIdentityPhotos: "full" as const } : {}),
+    ...(startingFrameIdentityHairColor === true ? { startingFrameIdentityHairColor: true as const } : {}),
     ...(startingFrameHarmonizer === true ? { startingFrameHarmonizer: true as const } : {}),
     ...(subjectReferenceIndex === undefined ? {} : { subjectReferenceIndex: subjectReferenceIndex as number }),
     ...(additionalReferenceStartIndex === undefined ? {} : { additionalReferenceStartIndex }),
@@ -206,6 +240,7 @@ export async function runGenerateImageJob(
   const input = getInput(job);
   const characterImage = job.input_json !== null && typeof job.input_json === "object" && !Array.isArray(job.input_json) &&
     job.input_json.characterSource === "ugc-pilot-characters";
+  const landscapeCharacterSheet = characterImage && input.aspectRatio === "16:9";
   const preserveReference = input.slideshowReferenceContract?.version === 3 || input.slideshowReferenceContract?.version === 4;
   const contextualPrompt = input.slideshowBusinessContext ? slideshowBusinessContextPrompt(input.prompt, input.slideshowBusinessContext, preserveReference) : input.prompt;
   const slidePrompt = input.slideshowGeneration ? slideshowSlotPrompt(contextualPrompt, input.slideshowGeneration, preserveReference) : contextualPrompt;
@@ -224,7 +259,7 @@ export async function runGenerateImageJob(
   const outputKey = `images/generated/${userId}/${projectId}/${input.generationId}.png`;
   // Jobs admitted before the OpenRouter switch have no route field. Keep their
   // Runway operation key and fingerprint so recovery cannot spend twice.
-  const provider = input.model === "seedream_5_pro" ? input.provider ?? "runway" : input.model === "gemini_3_pro" && input.provider === "openrouter" ? "openrouter" : input.model === "nano_banana_2" || input.model === "nano_banana_2_1" || input.model === "gemini_3_pro" ? "gemini" : "openai";
+  const provider = input.provider ?? (input.model === "seedream_5_5" ? "openrouter" : input.model === "seedream_5_pro" ? "runway" : input.model === "nano_banana_2" || input.model === "nano_banana_2_1" || input.model === "gemini_3_pro" ? "gemini" : "openai");
   const stagingKey = `generation-staging/${job.id}/${provider}-image-source.png`;
   const existingOutput = await getStoredObject(outputKey);
   const dimensions = getAIStudioImageDimensions(input.aspectRatio);
@@ -260,10 +295,14 @@ export async function runGenerateImageJob(
     ...(input.startingFrameTextCleanup ? { startingFrameTextCleanup: true } : {}),
     ...(input.startingFrameOutfitPrompt !== undefined ? { startingFrameOutfitPrompt: input.startingFrameOutfitPrompt } : {}),
     ...(input.startingFramePipelineVersion === 2 ? { startingFramePipelineVersion: 2 } : {}),
+    ...(input.startingFrameIdentityPhotos === "full" ? { startingFrameIdentityPhotos: "full" } : {}),
+    ...(input.startingFrameIdentityHairColor === true ? { startingFrameIdentityHairColor: true } : {}),
     ...(input.startingFrameHarmonizer ? { startingFrameHarmonizer: true } : {}),
     ...(input.characterIdentityPipeline ? { characterIdentityPipeline: input.characterIdentityPipeline } : {}),
   });
-  const stagedPipeline = input.model === "gemini_3_pro" && provider === "openrouter" && Boolean(input.hookKeyframe || input.mode === "face_swap" || input.characterIdentityPipeline);
+  const nanoBananaStartingFrame = input.model === "nano_banana_2_1" && input.startingFramePipelineVersion === 2;
+  const legacyDirectNanoBanana = nanoBananaStartingFrame && provider === "gemini";
+  const stagedPipeline = nanoBananaStartingFrame || input.model === "gemini_3_pro" && provider === "openrouter" && Boolean(input.hookKeyframe || input.mode === "face_swap" || input.characterIdentityPipeline);
   const reservation = await context.store.reserveGenerationProviderOperation({
     jobId: job.id,
     operationKey,
@@ -290,17 +329,24 @@ export async function runGenerateImageJob(
     if (!hook && !input.characterIdentityPipeline && (downloaded.length < 2 || downloaded.length > 5)) throw new ProviderRequestNotSubmittedError("Face swap requires a base image and one to four photos of the same person.");
     const refImages = downloaded.map(image => ({ data: image.buffer.toString("base64"), mimeType: image.contentType }));
     const runStage = createDurableImageStageRunner({ jobId: job.id, store: context.store,
+      ...(legacyDirectNanoBanana ? { geminiModel: HOOK_NANO_BANANA_2_1_IMAGE_MODEL } : {}),
       checkpoint: stage => context.checkpoint({ stage, status: "processing" }) });
+    const generateHookImage = legacyDirectNanoBanana
+      ? (params: Parameters<typeof generateHookKeyframeImage>[0]) => generateHookKeyframeImage(params, generateNanoBananaStartingFrameStage)
+      : generateOpenRouterGeminiHookKeyframe;
     const generated = input.characterIdentityPipeline ? await generateCharacterIdentityImage({
       prompt: providerPrompt, aspectRatio: input.aspectRatio, referenceImages: refImages, pipeline: input.characterIdentityPipeline, runStage,
       ...(input.characterIdentityPipeline.version === 2 ? { legacyIdentityFingerprint:
         (await context.store.getGenerationProviderOperation({ jobId: job.id, operationKey: "openrouter-image-identity-v1" }))?.request_fingerprint } : {}),
-    }) : hook ? await generateOpenRouterGeminiHookKeyframe({
+    }) : hook ? await generateHookImage({
       prompt: providerPrompt, aspectRatio: input.aspectRatio, referenceImages: refImages,
+      ...(nanoBananaStartingFrame && provider === "openrouter" ? { model: OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL } : {}),
       identityReferenceStartIndex: hook.version === 4 ? 2 : 1, instructions: hook.instructions, runStage,
       startingFrameTextCleanup: input.startingFrameTextCleanup,
       startingFrameOutfitPrompt: input.startingFrameOutfitPrompt,
       referenceOptions: hook.referenceOptions,
+      ...(input.startingFrameIdentityPhotos === "full" ? { identityPhotoMode: "full" as const } : {}),
+      ...(input.startingFrameIdentityHairColor === true ? { identityHairColor: true as const } : {}),
       ...(input.startingFramePipelineVersion === 2 ? { imageSize: "2K" as const } : {}),
       ...(hook.promptVersion === 9 ? { stage2Version: 2 as const, referenceId: hook.referenceId, sourceSha256: hook.sourceSha256 } : {}),
     }) : await performOpenRouterFaceSwap({ baseImage: refImages[0], influencerImage: refImages[1], supportingIdentityImages: refImages.slice(2),
@@ -340,23 +386,38 @@ export async function runGenerateImageJob(
       }
       const hookLabels = hook && !["gemini_3_pro", "nano_banana_2", "nano_banana_2_1"].includes(input.model) ? hookKeyframeProviderImageLabels(hook.personImageAssetIds.length, hook.promptVersion === 1 ? 2 : hook.promptVersion, hook.referenceOptions) : undefined;
       const labelledPrompt = hookLabels ? `${providerPrompt}\n\nIMAGE INPUT ORDER:\n${hookLabels.join("\n")}` : providerPrompt;
-      if (input.model === "seedream_5_pro" && labelledPrompt.length > 4_000) throw new ProviderRequestNotSubmittedError("Shorten the Seedream image instructions to fit its 4,000-character limit including image roles.");
+      if ((input.model === "seedream_5_pro" || input.model === "seedream_5_5") && labelledPrompt.length > 4_000) throw new ProviderRequestNotSubmittedError("Shorten the Seedream image instructions to fit its 4,000-character limit including image roles.");
       const referenceLabels = hookLabels ?? (plan ? input.referenceImageUrls!.map((_, index) => plan.images.filter(image => image.imageIndex === index + 1).map(image => `${image.label} (${image.role})`).join("; ")) : undefined);
       generated =
-        input.model === "seedream_5_pro"
+        input.model === "seedream_5_pro" || input.model === "seedream_5_5"
           ? await generateOpenRouterSeedreamImage({
               prompt: labelledPrompt, aspectRatio: input.aspectRatio,
+              ...(input.model === "seedream_5_5" ? { model: OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL, ...(characterImage ? { resolution: "2K" as const } : {}) } : {}),
               referenceImageUrl,
               ...(input.referenceImageUrls ? { referenceImageUrls: referenceImages as string[] } : {}),
             })
-          : input.model === "gemini_3_pro" && provider === "openrouter"
+          : provider === "openrouter" && (input.model === "gemini_3_pro" || input.model === "nano_banana_2")
           ? await (async () => {
               const refs = Array.isArray(referenceImages) ? referenceImages as string[] : referenceImageUrl ? [referenceImageUrl] : [];
-              const downloaded = await downloadReferenceImageContext(refs);
+              const downloaded = refs.length ? await downloadReferenceImageContext(refs) : [];
               const refImages = downloaded.map((image) => ({
                 data: image.buffer.toString("base64"),
                 mimeType: image.contentType,
               }));
+              if (input.model === "nano_banana_2") {
+                if (hook && (downloaded.length !== hookKeyframeReferenceImageCount(hook) || !hookKeyframeSceneBytesMatch(hook, downloaded[0]))) {
+                  throw new ProviderRequestNotSubmittedError("The starting-frame inputs do not match their verified source roles.");
+                }
+                const roleLabels = hook
+                  ? hookKeyframeProviderImageLabels(hook.personImageAssetIds.length, hook.promptVersion === 1 ? 2 : hook.promptVersion, hook.referenceOptions)
+                  : referenceLabels;
+                return generateOpenRouterGeminiImage({
+                  model: hook ? OPENROUTER_GEMINI_FLASH_IMAGE_MODEL : OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL,
+                  imageSize: "1K", aspectRatio: input.aspectRatio,
+                  prompt: roleLabels ? `${providerPrompt}\n\nIMAGE INPUT ORDER:\n${roleLabels.join("\n")}` : providerPrompt,
+                  referenceImages: refImages,
+                });
+              }
               if (hook) {
                 return generateOpenRouterGeminiHookKeyframe({
                   prompt: providerPrompt,
@@ -366,6 +427,8 @@ export async function runGenerateImageJob(
                   startingFrameTextCleanup: input.startingFrameTextCleanup,
                   startingFrameOutfitPrompt: input.startingFrameOutfitPrompt,
                   referenceOptions: hook.referenceOptions,
+                  ...(input.startingFrameIdentityPhotos === "full" ? { identityPhotoMode: "full" as const } : {}),
+                  ...(input.startingFrameIdentityHairColor === true ? { identityHairColor: true as const } : {}),
                   ...(hook.promptVersion === 9 ? { stage2Version: 2 as const, referenceId: hook.referenceId, sourceSha256: hook.sourceSha256 } : {}),
                 });
               }
@@ -396,8 +459,16 @@ export async function runGenerateImageJob(
               labelledPrompt,
               input.aspectRatio,
               referenceImages,
-              input.model === "gpt_image_2_5" ? SLIDESHOW_IMAGE_MODEL : input.model === "gpt_image_2_5_flare" ? SLIDESHOW_FLARE_IMAGE_MODEL : undefined,
-              Boolean(input.slideshowReferenceContract || input.hookKeyframe),
+              input.model === "gpt_image_2_6"
+                ? GPT_IMAGE_2_6_SUNBURST_MODEL
+                : input.model === "gpt_image_2_6_flare"
+                  ? GPT_IMAGE_2_6_FLARE_MODEL
+                  : input.model === "gpt_image_2_5"
+                    ? SLIDESHOW_IMAGE_MODEL
+                    : input.model === "gpt_image_2_5_flare"
+                      ? SLIDESHOW_FLARE_IMAGE_MODEL
+                      : undefined,
+              Boolean(input.slideshowReferenceContract || input.hookKeyframe || landscapeCharacterSheet),
               ...(referenceLabels ? [referenceLabels] as const : []),
             );
     } catch (error) {
@@ -483,7 +554,7 @@ export async function runGenerateImageJob(
   const imageBuffer = await prepareAIStudioImageOutput(
     generatedImageBuffer,
     input.aspectRatio,
-    { preserveComposition: Boolean(input.slideshowReferenceContract || input.hookKeyframe),
+    { preserveComposition: Boolean(input.slideshowReferenceContract || input.hookKeyframe || landscapeCharacterSheet),
       ...(input.startingFramePipelineVersion === 2 ? { requireMatchingAspectRatio: true } : {}),
       ...(input.hookKeyframe && input.hookKeyframe.version !== 1 && input.hookKeyframe.promptVersion >= 2 ? { cropNearRatioPadding: true } : {}) },
   );
@@ -514,7 +585,7 @@ export async function runGenerateImageJob(
     outputUrl: uploaded.url,
   });
 
-  return buildOutput(input, uploaded, provider, providerPrompt, dimensions);
+  return buildOutput(input, uploaded, provider, providerPrompt, dimensions, imageBuffer.byteLength);
 }
 
 async function generateDurableImageForJob(
@@ -607,10 +678,11 @@ function buildOutput(
   provider: "gemini" | "openai" | "runway" | "openrouter",
   effectivePrompt: string,
   dimensions: { width: number; height: number },
+  fileSizeBytes?: number,
 ) {
 
   return {
-    fileSizeBytes: undefined,
+    fileSizeBytes,
     generationId: input.generationId,
     ...(input.hookKeyframe ? { hookKeyframe: input.hookKeyframe } : {}),
     ...(input.slideshowGeneration ? { slideshowGeneration: input.slideshowGeneration } : {}),
@@ -630,7 +702,18 @@ function buildOutput(
 }
 
 function getImageModel(value: Json | undefined) {
-  if (value === "gemini_3_pro" || value === "nano_banana_2" || value === "nano_banana_2_1" || value === "gpt_image" || value === "gpt_image_2_5" || value === "gpt_image_2_5_flare" || value === "seedream_5_pro") return value;
+  if (
+    value === "gemini_3_pro" ||
+    value === "nano_banana_2" ||
+    value === "nano_banana_2_1" ||
+    value === "gpt_image" ||
+    value === "gpt_image_2_5" ||
+    value === "gpt_image_2_5_flare" ||
+    value === "gpt_image_2_6" ||
+    value === "gpt_image_2_6_flare" ||
+    value === "seedream_5_pro" ||
+    value === "seedream_5_5"
+  ) return value;
   if (value === undefined || value === null) return "gpt_image";
   throw new ProviderRequestNotSubmittedError("generate_image received an unsupported image model.");
 }

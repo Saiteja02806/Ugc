@@ -19,7 +19,10 @@ export function useWorkflowSourceVideo({ enabled, ownerId, initialMode = "genera
   const revision = useRef(0), active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; revision.current += 1; metadataRequest.current?.abort(); }; }, []);
 
-  async function chooseUpload(file: File) {
+  async function chooseUpload(file: File, onReject?: (reason: string | null) => void) {
+    // Synchronous rejection hook: callers that restore previous state in their own
+    // failure branch (clearing error states) capture the reason here, before it is cleared.
+    const reject = (reason: string | null) => { if (onReject) onReject(reason); };
     const request = ++revision.current;
     metadataRequest.current?.abort();
     const controller = new AbortController();
@@ -27,13 +30,14 @@ export function useWorkflowSourceVideo({ enabled, ownerId, initialMode = "genera
     setError(null);
     const maxMB = library === "content" ? 100 : 250;
     if (!["video/mp4", "video/quicktime", "video/webm"].includes(file.type) || file.size <= 0 || file.size > maxMB * 1024 * 1024) {
-      setError(`Choose an MP4, MOV or WebM video up to ${maxMB} MB.`); setBusy(false); return false;
+      const message = `Choose an MP4, MOV or WebM video up to ${maxMB} MB.`;
+      setError(message); setBusy(false); reject(message); return false;
     }
-    if (enabled && !ownerId) { setError("Sign in to upload your video."); setBusy(false); return false; }
+    if (enabled && !ownerId) { setError("Sign in to upload your video."); setBusy(false); reject("Sign in to upload your video."); return false; }
     setBusy(true);
     try {
       let preview: LocalWorkflowMedia | null = null;
-      if (!await local.choose(file, { minDuration, maxDuration: library === "content" ? 60 : 120, signal: controller.signal, onRead: value => { preview = value; } })) return false;
+      if (!await local.choose(file, { minDuration, maxDuration: library === "content" ? 60 : 120, signal: controller.signal, onRead: value => { preview = value; } })) { reject(null); return false; }
       if (!active.current || request !== revision.current) return false;
       if (preview) onUploadPreview?.(preview);
       // Layout review stays browser-only. Live uploads use the existing owned-media API.
@@ -51,7 +55,10 @@ export function useWorkflowSourceVideo({ enabled, ownerId, initialMode = "genera
       }
       return true;
     } catch (e) {
-      if (active.current && request === revision.current) setError(e instanceof Error ? e.message : "Could not upload your video. Try again.");
+      if (active.current && request === revision.current) {
+        const message = e instanceof Error ? e.message : "Could not upload your video. Try again.";
+        setError(message); reject(message);
+      }
       return false;
     } finally { if (active.current && request === revision.current) setBusy(false); }
   }

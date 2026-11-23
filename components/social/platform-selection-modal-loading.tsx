@@ -1,4 +1,4 @@
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 export function PlatformSelectionModalLoading() {
   return (
@@ -8,7 +8,7 @@ export function PlatformSelectionModalLoading() {
       role="status"
     >
       <div className="flex w-full max-w-sm items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-card px-5 py-4 text-sm font-semibold text-foreground shadow-card">
-        <BlocksSpinner className="size-5 text-foreground" />
+        <Spinner className="size-5 text-foreground" />
         Opening scheduling…
       </div>
     </div>

@@ -7,7 +7,7 @@ import {
   Sparkles,
   Video,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import {
   useEffect,
   useRef,
@@ -216,7 +216,7 @@ export function HookVideoDeck({
           title="Skip video"
         >
           {surpriseLoading ? (
-            <BlocksSpinner className="size-4.5" aria-hidden="true" />
+            <Spinner className="size-4.5" aria-hidden="true" />
           ) : (
             <ArrowLeft className="size-4.5" aria-hidden="true" />
           )}

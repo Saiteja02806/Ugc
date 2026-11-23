@@ -6,7 +6,7 @@ import {
   RefreshCw,
   Send,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -172,7 +172,7 @@ function VerifyEmailContent() {
               })}
             >
               {isRefreshing ? (
-                <BlocksSpinner
+                <Spinner
                   className="size-4"
                   aria-hidden="true"
                 />
@@ -192,7 +192,7 @@ function VerifyEmailContent() {
               })}
             >
               {isResending ? (
-                <BlocksSpinner className="size-4" />
+                <Spinner className="size-4" />
               ) : (
                 <Send className="size-4" aria-hidden="true" />
               )}

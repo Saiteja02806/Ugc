@@ -90,7 +90,7 @@ test("AI character cover and caption remain inside a single live link without a 
     "@/components/layout/workspace-navigation-feedback": link,
     "next/image": { default: "image", __esModule: true },
     "@/components/explore/use-cover-playback": { useCoverPlayback: () => ({ current: null }) },
-    "@/components/explore/explore-link-indicator": indicatorImport,
+    "@/components/explore/explore-link-indicator": indicatorImport, "@/components/explore/use-explore-workflow-preload": { useExploreWorkflowPreload: () => () => {} },
   });
   for (const localPreview of [false, true]) {
     const anchors = nodes(AICharacterCard({ localPreview })).filter(node => node.type === "link");

@@ -29,8 +29,8 @@ export function useBackgroundScheduleAvailability(owner: string | null, enabled:
 }
 
 /** Confirmation saves a durable render/schedule snapshot. Polling never POSTs. */
-export function PendingExploreSchedulePanel({ owner, scope, composition, draft, onChange, timezone, active, onBackToEdit, onScheduled, actionsTarget }: {
-  owner: string; scope: string; composition: ExploreScheduleComposition; draft: WorkflowScheduleDraft; onChange: (update: WorkflowScheduleDraftUpdate) => void;
+export function PendingExploreSchedulePanel({ owner, scope, composition, draft, draftReady = true, onChange, timezone, active, onBackToEdit, onScheduled, actionsTarget }: {
+  owner: string; scope: string; composition: ExploreScheduleComposition; draft: WorkflowScheduleDraft; draftReady?: boolean; onChange: (update: WorkflowScheduleDraftUpdate) => void;
   timezone: string; active: boolean; onBackToEdit?: () => void;
   onScheduled?: () => void;
   actionsTarget?: HTMLElement | null;
@@ -124,23 +124,6 @@ export function PendingExploreSchedulePanel({ owner, scope, composition, draft, 
   const failedBeforePublishing = boundResult?.preparation.state === "failed" && boundResult.schedule?.targets.length === 0;
   const confirmed = saved?.signature === composition.signature && saved.confirmed && matchesDestinations(saved) && !failedBeforePublishing;
   const unresolved = !!saved && !saved.confirmed && !saved.timeRejected;
-  async function startAnother() {
-    if (!active || !restored || !saved?.confirmed || working.current) return;
-    working.current = true; setBusy(true); setError(null); setAck(null);
-    try {
-      if (!navigator.locks) throw new Error("Use a browser with Web Locks to schedule safely across tabs.");
-      await navigator.locks.request(storageKey, { ifAvailable: true }, async lock => {
-        if (!lock) throw new Error("Another tab is scheduling this post. Please wait.");
-        const prior = readSavedExploreSchedule(localStorage.getItem(storageKey), owner);
-        if (currentIdentity.current.storageKey !== storageKey || !alive.current) return;
-        if (!prior) { setSaved(null); setResult(null); return; }
-        if (!prior.confirmed || prior.input.requestKey !== saved.input.requestKey) { setSaved(prior); setResult(null); throw new Error("Scheduling changed in another tab. Try again."); }
-        archiveConfirmedSchedule(localStorage, storageKey, prior.input.requestKey, prior);
-        setSaved(null); setResult(null);
-      });
-    } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : "Could not start another schedule."); }
-    finally { working.current = false; if (alive.current) setBusy(false); }
-  }
   async function send(entry: SavedExploreSchedule) {
     setProgress("Saving your scheduled post…");
     try {
@@ -177,7 +160,7 @@ export function PendingExploreSchedulePanel({ owner, scope, composition, draft, 
     }
   }
   async function schedule() {
-    if (!active || !restored || working.current || confirmed || composition.error || !composition.draft) return;
+    if (!active || !restored || working.current || composition.error || !composition.draft) return;
     working.current = true; setBusy(true); setError(null); setProgress("Checking your publishing settings…"); setAck(null);
     try {
       if (!navigator.locks) throw new Error("Use a browser with Web Locks to schedule safely across tabs.");
@@ -205,17 +188,24 @@ export function PendingExploreSchedulePanel({ owner, scope, composition, draft, 
             throw verifyError;
           }
         }
-        if (prior?.confirmed && prior.signature === composition.signature && matchesDestinations(prior)) {
-          const confirmedPrior = prior;
-          try {
-            const checked = verifyExploreScheduleReply(await authorized(owner, `/api/explore/schedules?requestKey=${encodeURIComponent(confirmedPrior.input.requestKey)}`), confirmedPrior);
-            if (checked.preparation.state !== "failed" || checked.schedule?.targets.length !== 0) { accept(confirmedPrior, checked); return; }
-          } catch (verifyError) {
-            if (isScheduleAckMismatch(verifyError)) { if (releaseScheduleAck(confirmedPrior, verifyError)) return; throw verifyError; }
-            throw verifyError;
+        let archivedPrior = false;
+        if (prior?.confirmed) {
+          if (!saved?.confirmed || saved.input.requestKey !== prior.input.requestKey) {
+            if (prior.signature === composition.signature && matchesDestinations(prior)) {
+              const confirmedPrior = prior;
+              try {
+                const checked = verifyExploreScheduleReply(await authorized(owner, `/api/explore/schedules?requestKey=${encodeURIComponent(confirmedPrior.input.requestKey)}`), confirmedPrior);
+                if (checked.preparation.state !== "failed" || checked.schedule?.targets.length !== 0) { accept(confirmedPrior, checked); return; }
+              } catch (verifyError) {
+                if (isScheduleAckMismatch(verifyError)) { if (releaseScheduleAck(confirmedPrior, verifyError)) return; throw verifyError; }
+                throw verifyError;
+              }
+            }
+          } else {
+            archiveConfirmedSchedule(localStorage, storageKey, prior.input.requestKey, prior);
+            archivedPrior = true;
+            setSaved(null); setResult(null);
           }
-          // A verified preparation failure with no publishing targets can be
-          // replaced only by this new explicit confirmation, never by polling.
         }
         const submission = await prepareSimpleWorkflowSchedule({ draft, timezone, source: { kind: "media_asset", id: composition.sourceId }, title: composition.title, load: url => authorized(owner, url) });
         setProgress("Preparing your video and background audio…");
@@ -229,7 +219,7 @@ export function PendingExploreSchedulePanel({ owner, scope, composition, draft, 
         if (finishDraft.sourceAssetId !== composition.sourceId) throw new Error("The prepared video changed. Review the updated video before scheduling.");
         const entry: SavedExploreSchedule = { version: 1, owner, signature: composition.signature, confirmed: false, input: parseExplorePendingSchedule({ version: 1, requestKey: crypto.randomUUID(), draft: finishDraft,
           schedule: { caption: submission.caption, title: composition.title.slice(0,160), targets: submission.targets, scheduledFor: submission.scheduledFor, scheduledDate: submission.scheduledDate, scheduledTime: submission.scheduledTime, timezone: submission.timezone, ...(submission.useDefaultScheduleTime ? { useDefaultScheduleTime: true } : {}) } }) };
-        if (prior?.confirmed) archiveConfirmedSchedule(localStorage, storageKey, prior.input.requestKey, prior);
+        if (prior?.confirmed && !archivedPrior) archiveConfirmedSchedule(localStorage, storageKey, prior.input.requestKey, prior);
         localStorage.setItem(storageKey, JSON.stringify(entry)); setSaved(entry);
         await send(entry);
       });
@@ -251,7 +241,7 @@ export function PendingExploreSchedulePanel({ owner, scope, composition, draft, 
     {ack && !error ? <p role="status" className="text-xs leading-5 text-muted">{ack} <Link href="/scheduling" className={styles.schedulingLink}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link></p> : null}
     <div className={styles.actionRow}>{onBackToEdit ? <Button type="button" variant="outline" className={styles.backButton} disabled={busy} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />Back to Edit</Button> : <span />}
       <div className={styles.reviewAction}><div className={`${styles.actionHelp} ${styles.confirmation}`}><p role="status">{busy ? progress : actionHelp}</p>{confirmed ? <Link href="/scheduling" className={`${styles.schedulingLink} ${styles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link> : null}</div>
-      <Button type="button" size="lg" className={styles.reviewButton} disabled={!restored || busy || !!composition.error || !composition.draft || !confirmed && !unresolved && !targets.length} onClick={() => { if (confirmed) void startAnother(); else void schedule(); }}>{busy ? "Scheduling…" : !confirmed && unresolved ? "Try again" : (draft.publishMode === "now" || !draft.publishMode && !draft.date && !draft.time) ? "Post now" : "Schedule post"}<ArrowRight size={16} aria-hidden="true" /></Button></div></div>
+      <Button type="button" size="lg" className={styles.reviewButton} disabled={!restored || busy || !!composition.error || !composition.draft || !unresolved && !targets.length} onClick={() => void schedule()}>{busy ? "Scheduling…" : !confirmed && unresolved ? "Try again" : (draft.publishMode === "now" || !draft.publishMode && !draft.date && !draft.time) ? "Post now" : "Schedule post"}<ArrowRight size={16} aria-hidden="true" /></Button></div></div>
   </div>;
-  return <div hidden={!active} className={styles.panel}><WorkflowSchedulingPanel ownerId={owner} captionEnabled={active && restored && !saved} captionScope={scope} draft={draft} onChange={onChange} timezone={timezone} presentation="review" footer={actions} footerTarget={active ? actionsTarget : null} accountsControl={<WorkflowConnectedAccounts enabled active={active} ownerId={owner} platforms={platforms} selectedIds={workflowSelectedAccountIds(draft)} onSelect={(platform,id) => onChange(current => selectWorkflowAccount(current, platform, id))} />} /></div>;
+  return <div hidden={!active} className={styles.panel}><WorkflowSchedulingPanel ownerId={owner} captionEnabled={active && restored && draftReady} captionDefaultEnabled={active && restored && draftReady && !saved} captionScope={scope} draft={draft} onChange={onChange} timezone={timezone} presentation="review" footer={actions} footerTarget={active ? actionsTarget : null} accountsControl={<WorkflowConnectedAccounts enabled active={active} ownerId={owner} platforms={platforms} selectedIds={workflowSelectedAccountIds(draft)} onSelect={(platform,id) => onChange(current => selectWorkflowAccount(current, platform, id))} />} /></div>;
 }

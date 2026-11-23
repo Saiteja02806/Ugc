@@ -23,7 +23,6 @@ import slideshowLayout from "@/components/explore/workflow-slideshow-layout.modu
 import { WorkflowSectionNavigation } from "@/components/explore/workflow-section-navigation";
 import scrollbars from "@/components/ui/quiet-scrollbar.module.css";
 import type { FormatOpeningPreview, FormatPreparationStatus, WorkflowClipEditState } from "@/components/explore/format-video-editor";
-import { FormatDemoSection } from "@/components/explore/format-demo-section";
 import type { SlideshowEditorController } from "@/components/explore/format-slideshow-editor";
 import { SlideshowReferencePicker } from "@/components/explore/slideshow-reference-picker";
 import { FormatSchedulePanel } from "@/components/explore/format-schedule-panel";
@@ -38,6 +37,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { getAIStudioAccessMessage } from "@/lib/ai-studio/access-policy";
+import { isHookVocalReactionId } from "@/lib/explore/hook-vocal-reaction-references";
 import { type AIStudioImageResult, type AIStudioVideoResult } from "@/lib/ai-studio/media-results";
 import { formatVideoFromAsset, type FormatVideoSource } from "@/lib/explore/format-video-source";
 import { resolveRemixSource } from "@/lib/explore/remix-source";
@@ -66,6 +66,7 @@ const VideoPanel = dynamic(() => import("@/components/video/video-generation-wor
 const FormatVideoEditor = dynamic(() => import("@/components/explore/format-video-editor").then(module => module.FormatVideoEditor));
 const FormatSlideshowEditor = dynamic(() => import("@/components/explore/format-slideshow-editor").then(module => module.FormatSlideshowEditor));
 const WallSchedulePreview = dynamic(() => import("@/components/explore/wall-schedule-preview").then(module => module.WallSchedulePreview));
+const FormatDemoSection = dynamic(() => import("@/components/explore/format-demo-section").then(module => module.FormatDemoSection));
 const EMPTY: RecreateReference[] = [];
 const TITLES = { hook: "Hook video", wall_text: "Text on screen", slideshow: "Slideshows" };
 type SavedOutput = { id: string; kind: "media_asset" | "library_item"; url: string; title: string; slides?: string[] };
@@ -270,8 +271,8 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const scheduleOutput = format !== "slideshow" && (demoSelected || finalPassRequired) && savedOutput?.id === openingOutput?.id ? null : savedOutput;
   const referencesQuery = useQuery({
     enabled: !localPreview && !authLoading && Boolean(user),
-    queryKey: ["recreate-references", 4, user?.uid ?? "signed-out"],
-    queryFn: ({ signal }) => fetchRecreateReferences(signal, user?.uid), staleTime: 30 * 60_000, retry: 1,
+    queryKey: ["recreate-references", 4, user?.uid ?? "signed-out", format],
+    queryFn: ({ signal }) => fetchRecreateReferences(signal, user?.uid, format), staleTime: 30 * 60_000, retry: 1,
   });
   const referenceData = previewReferences ?? referencesQuery.data ?? EMPTY;
   const creatorAccounts = useCreatorAccounts(user, (format === "hook" || format === "slideshow") && !localPreview,
@@ -400,9 +401,9 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
   }
   const videoSelection = { ...source, source: importedSource ?? null, preview: importedPreview, ready: importedReady, setMode: setVideoMode,
-    chooseUpload: async (file: File) => {
+    chooseUpload: async (file: File, onReject?: (reason: string | null) => void) => {
       if (generating) return false;
-      const accepted = await source.chooseUpload(file);
+      const accepted = await source.chooseUpload(file, onReject);
       if (accepted) setView("results");
       return accepted;
     },
@@ -423,10 +424,12 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     const previousMode = source.mode;
     setInlineOpeningError(null);
     source.setMode("upload");
-    const accepted = await videoSelection.chooseUpload(file);
+    let rejectedReason: string | null = null;
+    const accepted = await videoSelection.chooseUpload(file, reason => { rejectedReason = reason; });
     if (!accepted) {
       source.setMode(previousMode);
-      setInlineOpeningError("This video could not be added. Try another MP4, MOV or WebM clip.");
+      // Name the actual rejection reason (for example the size limit) instead of a generic failure.
+      setInlineOpeningError(rejectedReason ?? "This video could not be added. Try another MP4, MOV or WebM clip.");
     }
     return accepted;
   }
@@ -434,7 +437,13 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
 
   function selectReference(next: RecreateReference, fromUpload = false) {
     if (generating || source.busy || slideshowSaving || slideshowUploadBusy && !fromUpload) return;
-    if (!(startingFrameEnabled)) setStartingFrame(null);
+    const hookMotionControlDefault = format === "hook" && !next.id.startsWith("creator-account-");
+    const wallTextAutoDefault = format === "wall_text" && !next.id.startsWith("creator-account-");
+    const openPreparationOnSelect = startingFrameEnabled && !hookMotionControlDefault && !wallTextAutoDefault;
+    if (!openPreparationOnSelect) {
+      setStartingFrame(null);
+      setHookPreparation(null);
+    }
     setSlideshowRegenerationImage(null); slideshowEditor.current?.startNewSlide();
     setReference(next); setSlideIndex(0); setSlideSelection(null);
     if (format === "slideshow" && reference?.id !== next.id) {
@@ -452,13 +461,15 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     if (!localPreview && format === "slideshow" && next.id.startsWith("uploaded:")) {
       try { localStorage.setItem(uploadedReferenceKey, JSON.stringify(next)); } catch { /* This session remains usable. */ }
     }
-    revealOnMobile(startingFrameEnabled ? "preview" : "controls");
+    revealOnMobile(openPreparationOnSelect ? "preview" : "controls");
     const params = new URLSearchParams(window.location.search);
-    if (startingFrameEnabled) {
+    if (openPreparationOnSelect) {
       const previousId = params.get("hookFrameDraft");
       const draftId = params.get("refId") === next.id && isExploreUuid(previousId) ? previousId! : crypto.randomUUID();
       setHookPreparation({ referenceId: next.id, draftId });
       params.set("hookFrameDraft", draftId); params.set("hookRecreation", "starting_image");
+    } else if (hookMotionControlDefault || wallTextAutoDefault) {
+      params.delete("hookFrameDraft"); params.delete("hookRecreation");
     }
     for (const key of ["refType", "refId", "sourceUrl", "exploreRecreate", "slide"]) params.delete(key);
     params.set("refId", next.id);
@@ -553,7 +564,9 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   }
   const slideshowFaceSwap = format === "slideshow" && !slideshowRegenerationImage ? { open: faceSwapOpen, onOpenChange: setFaceSwapOpen, slideIds: faceSwapSlideIds, onSlideIdsChange: (ids: string[]) => { setFaceSwapSlideIds(ids); if (ids.length) setFaceSwapStale(false); }, influencer: faceSwapInfluencer, onInfluencerChange: (face: import("./slideshow-face-choice").SlideshowFaceChoiceValue | null) => { setFaceSwapInfluencer(face); if (!face) setFaceSwapStale(false); }, eligibleCount: selectedSlideIds.length, stale: faceSwapStale, slides: reference?.slides.map((slide, index) => ({ id: slide.id, url: slide.url, number: index + 1, eligible: selectedSlideIds.includes(slide.id) })) ?? [] } : undefined;
   const contextBanner = format !== "slideshow" ? undefined : <SlideshowReferencePicker reference={reference} slideIndex={activeSlideIndex} selectedSlideIds={selectedSlideIds} disabled={generating || slideshowSaving} localPreview={localPreview} onPreview={() => { setPreviewSlide(activeSlideIndex); setPreviewReference(reference); }} onRemove={clearStyleReference} onSelectionChange={selectSlideContext} onBusy={setSlideshowUploadBusy} onUpload={next => { selectReference(next, true); setStep("create"); }} />;
-  const startingImageReference = startingFrameEnabled && Boolean(reference);
+  const isPublicHookMotionControl = format === "hook" && Boolean(reference?.videoUrl) && !reference?.id.startsWith("creator-account-");
+  const isPublicWallTextAutoScene = format === "wall_text" && Boolean(reference?.videoUrl) && !reference?.id.startsWith("creator-account-");
+  const startingImageReference = startingFrameEnabled && Boolean(reference) && !isPublicHookMotionControl && !isPublicWallTextAutoScene;
   const recreateView = {
     contextBanner: slideshowRegenerationImage ? <p className="text-sm text-muted">Describe the change for slide {regenerationSlideNumber}. Your current image and editable text stay in place until you choose a replacement.</p> : localPreview && previewContextBanner && reference?.pairedAudio ? <div data-music-layout-review>{previewContextBanner}</div> : contextBanner,
     referenceImageUrl: format === "slideshow" && !slideshowRegenerationImage && !slideshowUploadBusy ? sourceImage : undefined,
@@ -562,10 +575,11 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     slideshowSlideCount: format === "slideshow" && !slideshowRegenerationImage && sourceImages.length ? sourceImages.length : undefined,
     slideshowFaceSwap,
     referenceImageAssetId: format === "slideshow" ? slideshowRegenerationImage?.mediaAssetId ?? slideshowRegenerationImage?.id : undefined,
-    styleVideo: !startingImageReference && !startingFrame && format !== "slideshow" && reference?.videoUrl ? { id: reference.id, selectionRevision: referenceSelectionRevision, url: reference.videoUrl, name: reference.title, duration: reference.durationSeconds ?? null, generationPrompt: reference.generationPrompt } : undefined,
+    styleVideo: !startingImageReference && !startingFrame && format !== "slideshow" && reference?.videoUrl ? { id: reference.id, selectionRevision: referenceSelectionRevision, url: reference.videoUrl, name: reference.title, duration: reference.durationSeconds ?? null, generationPrompt: reference.generationPrompt, ...(isPublicHookMotionControl ? { motionControlDefault: true } : {}), ...(isPublicWallTextAutoScene ? { wallTextAutoDefault: true, ...(reference.sourceSha256 ? { sourceSha256: reference.sourceSha256 } : {}) } : {}), ...(reference.defaultSoundOn ? { defaultSoundOn: true } : {}) } : undefined,
     startingFramePreparation: startingImageReference && !startingFrame && reference ? {
       referenceId: reference.id, instructions: reference.generationPrompt, onOpen: openHookPreparation, onUseInstructionsAlone: clearStyleReference,
     } : undefined,
+    onOpenCustomStartingFrame: ((isPublicHookMotionControl && !isHookVocalReactionId(reference?.id)) || isPublicWallTextAutoScene) && startingFrameEnabled && !startingFrame ? openHookPreparation : undefined,
     startingFrame: startingFrameEnabled ? startingFrame ?? undefined : undefined,
     previewStartingFrames: localPreview && startingFrame?.jobId ? [startingFrame] : undefined,
     onClearStartingFrame: clearStyleReference,
@@ -683,7 +697,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
           <section hidden={view !== "references"} aria-label="References" className={styles.referenceArea}>
             {creatorAccounts.catalogueError ? <p role="alert" className="mb-3 text-sm text-muted">{creatorAccounts.catalogueError} <Button type="button" size="sm" variant="outline" onClick={creatorAccounts.retryCatalogue}>Retry creator accounts</Button></p> : null}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted">{creatorAccounts.selectedId ? `${creatorAccounts.accounts.find(account => account.id === creatorAccounts.selectedId)?.label ?? "Creator account"} · Choose a reference to recreate.` : "Watch an example, then choose Recreate."}</p><div className="ml-auto flex flex-wrap items-center justify-end gap-2"><CreatorAccountMenu accounts={creatorAccounts.accounts} selectedId={creatorAccounts.selectedId} onSelect={id => { setPreviewReference(null); setCategories([]); creatorAccounts.select(id); }} />{!creatorAccounts.selectedId ? <FilterMenu activeCategories={categories} categories={options} count={filtered.length} disabled={loading} views={format === "hook" ? { sort: viewSort, filter: viewFilter, onSort: setViewSort, onFilter: setViewFilter } : undefined} onClear={() => { setCategories([]); setViewSort("highest"); setViewFilter("all"); }} onToggle={(category, checked) => setCategories(current => checked ? [...current, category] : current.filter(value => value !== category))} /> : null}</div></div>
-            {loading ? <ReferenceGridSkeleton /> : creatorAccounts.error ? <div role="alert" className="p-4"><p>{creatorAccounts.error}</p><Button type="button" variant="outline" onClick={creatorAccounts.retry}>Retry creator videos</Button></div> : referencesQuery.isError && !localPreview && !creatorAccounts.selectedId ? <LoadError onRetry={() => void referencesQuery.refetch()} /> : visible.length ? <div ref={observeReferenceGrid} onPointerEnter={() => { if (startingFrameEnabled) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} onFocusCapture={() => { if (startingFrameEnabled) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} className={cn(styles.referenceGrid, presentation.exampleGrid)}>{visible.map(item => <ReferenceCard key={item.id} reference={item} canOpenSource={accessState === "pro"} compact showActionLabel overlayActions={format === "hook"} hideCaption={format === "wall_text"} isSelected={reference?.id === item.id} onPreview={() => { setPreviewSlide(0); setPreviewReference(item); }} onRecreate={() => selectReference(item)} />)}</div> : <EmptyReferences format={format} hasFilters={categories.length > 0 || format === "hook" && viewFilter !== "all"} onClear={() => { setCategories([]); setViewFilter("all"); setViewSort("highest"); }} />}
+            {loading ? <ReferenceGridSkeleton /> : creatorAccounts.error ? <div role="alert" className="p-4"><p>{creatorAccounts.error}</p><Button type="button" variant="outline" onClick={creatorAccounts.retry}>Retry creator videos</Button></div> : referencesQuery.isError && !localPreview && !creatorAccounts.selectedId ? <LoadError onRetry={() => void referencesQuery.refetch()} /> : visible.length ? <div ref={observeReferenceGrid} onPointerEnter={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} onFocusCapture={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} className={cn(styles.referenceGrid, presentation.exampleGrid)}>{visible.map(item => <ReferenceCard key={item.id} reference={item} canOpenSource={accessState === "pro"} compact showActionLabel overlayActions={format === "hook"} hideCaption={format === "wall_text"} preloadStartingFrame={format !== "hook" || Boolean(creatorAccounts.selectedId)} isSelected={reference?.id === item.id} onPreview={() => { setPreviewSlide(0); setPreviewReference(item); }} onRecreate={() => selectReference(item)} />)}</div> : <EmptyReferences format={format} hasFilters={categories.length > 0 || format === "hook" && viewFilter !== "all"} onClear={() => { setCategories([]); setViewFilter("all"); setViewSort("highest"); }} />}
             {hasLockedReferences && !loading ? <ReferenceFeedUpgrade loading={checkingFeedAccess} failed={subscription.isError} retry={() => { void subscription.refetch(); }} /> : null}
             {canBrowseAllReferences && filtered.length > 0 ? <div ref={observeReferenceEnd} data-reference-scroll-end className="mt-6 border-t border-border pt-4"><p className="text-xs text-muted" role="status">{visible.length} of {filtered.length} references</p></div> : null}
           </section>

@@ -692,12 +692,19 @@ async function completeReservedWallTextGeneration(params: {
           candidates,
           historicalSignatures: runtimeSignatures,
           onChunkAccepted: async (ideas) => {
-            const saves = await Promise.allSettled(
-              ideas.map(async (idea) => {
-                const reserved = reservedByLocalIndex.get(idea.candidateIndex);
-                if (!reserved) {
-                  throw new Error("Reserved Wall-of-text candidate is missing.");
-                }
+            // Save accepted candidates sequentially so 10 concurrent RPCs do not
+            // self-contend on the same `wall_text_generation_chunks` FOR UPDATE
+            // row lock, while still persisting every healthy sibling before
+            // surfacing any individual save/publication error.
+            const savedCreatives: WallTextCreativeRow[] = [];
+            let firstError: unknown = null;
+            for (const idea of ideas) {
+              const reserved = reservedByLocalIndex.get(idea.candidateIndex);
+              if (!reserved) {
+                firstError ??= new Error("Reserved Wall-of-text candidate is missing.");
+                continue;
+              }
+              try {
                 const creative = await saveWallTextGenerationCandidate({
                   assignmentId: reserved.id,
                   claimToken,
@@ -710,18 +717,24 @@ async function completeReservedWallTextGeneration(params: {
                   text: idea.content,
                   userId: params.profile.userId,
                 });
+                savedCreatives.push(creative);
+              } catch (error) {
+                firstError ??= error;
+              }
+            }
+            if (savedCreatives.length > 0) {
+              try {
                 await publishTrendingWallTextAssignments({
                   businessProfileId: params.profile.id,
                   businessProfileVersion: params.profile.profileVersion,
-                  creatives: [creative],
+                  creatives: savedCreatives,
                   userId: params.profile.userId,
                 });
-              }),
-            );
-            // Wait for every accepted save/publication before releasing the
-            // chunk claim. One timeout must not cancel its successful siblings.
-            const rejected = saves.find((save) => save.status === "rejected");
-            if (rejected?.status === "rejected") throw rejected.reason;
+              } catch (error) {
+                firstError ??= error;
+              }
+            }
+            if (firstError !== null) throw firstError;
             runtimeSignatures.push(
               ...ideas.map((idea) => idea.duplicateSignature),
             );
@@ -789,12 +802,20 @@ async function publishReservedWallTextGeneration(params: {
   const creatives = allCreatives.filter((creative) =>
     completedIds.has(creative.id) && isTrendingWallTextCreativeCurrent(creative),
   );
-  await publishTrendingWallTextAssignments({
+  const unassigned = await listUnassignedWallTextCreatives({
     businessProfileId: params.profile.id,
     businessProfileVersion: params.profile.profileVersion,
     creatives,
     userId: params.profile.userId,
   });
+  if (unassigned.length > 0) {
+    await publishTrendingWallTextAssignments({
+      businessProfileId: params.profile.id,
+      businessProfileVersion: params.profile.profileVersion,
+      creatives: unassigned,
+      userId: params.profile.userId,
+    });
+  }
   // Count this reservation's published cards, including cards already decided
   // by the user. Historical active cards cannot satisfy or inflate this count.
   return { ideaCount: creatives.length };

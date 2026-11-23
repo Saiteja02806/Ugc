@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import {
+  TRENDING_ACTION_BUTTON_CLASS,
+  TRENDING_BUTTON_SURFACE_CLASS,
+} from "@/components/trending/trending-button-styles";
+import { Spinner } from "@/components/ui/spinner";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fetchReactionTextEdit } from "@/lib/trending/reaction-edit-client";
 import { ReactionTextEditRequestSchema, type ReactionTextEditRecord } from "@/lib/trending/reaction-edit-contract";
@@ -69,7 +73,7 @@ export function ReactionTextEditor({ item, onClose, onUpdated }: {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className={`sm:max-w-xl ${TRENDING_BUTTON_SURFACE_CLASS}`}>
         <DialogHeader>
           <DialogTitle>Edit Reaction Reel text</DialogTitle>
           <DialogDescription>Update the on-screen text. Your reaction clip, background, and text style stay the same.</DialogDescription>
@@ -78,7 +82,7 @@ export function ReactionTextEditor({ item, onClose, onUpdated }: {
           <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
             <div className="relative aspect-[9/16] overflow-hidden rounded-xl bg-black">
               <video key={edit.previewUrl} src={edit.previewUrl} className="size-full object-cover" autoPlay muted loop playsInline controls aria-label="Reaction Reel preview" />
-              {preparing ? <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 text-sm text-white"><BlocksSpinner className="size-5" />Preparing video</div> : null}
+              {preparing ? <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 text-sm text-white"><Spinner className="size-5" />Preparing video</div> : null}
             </div>
             <div className="space-y-2">
               <label htmlFor="reaction-reel-text" className="text-sm font-medium">On-screen text</label>
@@ -90,8 +94,8 @@ export function ReactionTextEditor({ item, onClose, onUpdated }: {
         ) : <p role="status" className="py-8 text-center text-sm">Loading text…</p>}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={saving}>Close</Button>
-          <Button onClick={() => void save()} disabled={!edit || saving || preparing || (edit.state === "ready" && text.trim() === edit.text.trim())}>
+          <Button variant="outline" className={TRENDING_ACTION_BUTTON_CLASS} onClick={onClose} disabled={saving}>Close</Button>
+          <Button className={TRENDING_ACTION_BUTTON_CLASS} onClick={() => void save()} disabled={!edit || saving || preparing || (edit.state === "ready" && text.trim() === edit.text.trim())}>
             {saving ? "Saving…" : preparing ? "Preparing video…" : "Save text"}
           </Button>
         </DialogFooter>

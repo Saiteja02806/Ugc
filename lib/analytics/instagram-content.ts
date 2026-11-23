@@ -12,7 +12,7 @@ import {
 } from "@/lib/analytics/instagram-content-insights";
 import type { InstagramInsightsRangeDays } from "@/lib/analytics/instagram";
 import {
-  getInstagramIncrementalFeedStart,
+  getInstagramFeedScanStart,
   isInstagramContentMetricsStale,
   isInstagramThumbnailStale,
   shouldScanInstagramFeed,
@@ -224,9 +224,10 @@ async function loadInstagramContentAccount(params: {
           accountName: credential.connection.platformAccountName,
           accountUsername: credential.connection.platformAccountUsername,
           connectionId: credential.connection.id,
-          since: getInstagramIncrementalFeedStart({
+          since: getInstagramFeedScanStart({
             days: params.days,
             feedSyncedAt,
+            force: params.force,
           }),
         });
 

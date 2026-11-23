@@ -1,0 +1,303 @@
+{
+  "method": "Eight new real OpenAI generation-only requests, all using the same final v13 policy and source-derived candidate builder, Vidmake saved profile v4, max4000completiontokens each and no automatic retries. Exact original outputs retained. Optional reviewer disabled as configured. Direct provider test, not hosted UI generation or app database receipts.",
+  "summary": {
+    "promptVersion": 13,
+    "businessName": "Vidmake",
+    "businessProfileVersion": 4,
+    "model": "gpt-5.6-luna",
+    "reasoningEffort": "medium",
+    "completedCalls": 8,
+    "structuralPasses": 8,
+    "addedSaasFounderB2BLabels": 0,
+    "editorialPasses": 7,
+    "editorialPartial": 1,
+    "totalTokens": 11851
+  },
+  "inputDigest": "e37778c3d5ff26289e289b102d58fe5e5e20db47478208dfb5c825ff87038d78",
+  "contextHash": "822dc56e80107751446f8bd0cd1151226e7942a746cfa922fc97d0a0aee410bf",
+  "startedAt": "2026-11-14T20:03:54.608Z",
+  "completedAt": "2026-11-14T20:04:19.264Z",
+  "results": [
+    {
+      "case": 1,
+      "original": "Is this even legal?...",
+      "generated": {
+        "blocks": [
+          "Is this even legal?..."
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PASS",
+      "emotion": "Rhetorical disbelief retained exactly.",
+      "truth": "No new factual claim.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGaWl6Q0AVqwOrBEm3mfMcQSsyl",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1220,
+        "completion_tokens": 92,
+        "total_tokens": 1312,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1217,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 61,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "6cb42cf9c472652e6745e534d4458a5125e8f5affff88ebdc0f7f7fcbbce3dbb"
+    },
+    {
+      "case": 2,
+      "original": "pov: you’re dating an IT guy",
+      "generated": {
+        "blocks": [
+          "pov: you’re dating an IT guy"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PASS",
+      "emotion": "Fictional relationship joke and IT-guy role retained exactly.",
+      "truth": "Read as a fictional POV, not a verified personal relationship.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGckkdHXfxfEcvEwFeRy11bJ2EZ",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1224,
+        "completion_tokens": 183,
+        "total_tokens": 1407,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1221,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 148,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "969a716bad3a49b7e259eb74872284fe7b339d0e6a43b8d2f500f38140c1fc61"
+    },
+    {
+      "case": 3,
+      "original": "9 years using Canva and I JUST found this?... 💀💀💀",
+      "generated": {
+        "blocks": [
+          "I JUST found this viral format?... 💀💀💀"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PASS",
+      "emotion": "Late-discovery surprise and dramatic emojis retained; removes the unsupported effort/history setup.",
+      "truth": "Nine years and product-usage history removed. Informal discovery copy is not verified customer testimony.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGfCHAFdq5lJ0Qaja6HN0UFfqOT",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1364,
+        "completion_tokens": 245,
+        "total_tokens": 1609,
+        "prompt_tokens_details": {
+          "cached_tokens": 1361,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 206,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "104245123f7aeabd1783ffe3db40b63099738103c2aad813f77ae9b71f496f53"
+    },
+    {
+      "case": 4,
+      "original": "How I study Math in 2026📚",
+      "generated": {
+        "blocks": [
+          "How I find posts in 2026🔎"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PASS",
+      "emotion": "First-person how-to frame retained, with search replacing study.",
+      "truth": "Finding content references is supported. No invented duration, outcome or personal achievement. Final demo should actually show finding posts.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGiJuD4oVANdwyfbKFe0kI2iIin",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1225,
+        "completion_tokens": 414,
+        "total_tokens": 1639,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1222,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 378,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "4069748e0195cb1b2f8721bad58c1ce863e5447a91886456093c9b637deb8b15"
+    },
+    {
+      "case": 5,
+      "original": "POV: you finally understand\nhow to use Claude\nfor marketing",
+      "generated": {
+        "blocks": [
+          "POV: you finally understand\nhow to use Vidmake\nfor marketing"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PASS",
+      "emotion": "The realization setup and exact sentence/line structure retained.",
+      "truth": "Claude replaced with Vidmake for the supported marketing context.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGnhXFQfeIpjNX41NiJN5spUYGQ",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1360,
+        "completion_tokens": 132,
+        "total_tokens": 1492,
+        "prompt_tokens_details": {
+          "cached_tokens": 1357,
+          "cache_write_tokens": 0,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 91,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "02b50afa1dd21a4e91282642c290255ca362bac892d1a54da77aff6a5d6b6457"
+    },
+    {
+      "case": 6,
+      "original": "UGC creators, are we cooked?",
+      "generated": {
+        "blocks": [
+          "UGC creators, are we cooked?"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PASS",
+      "emotion": "Creator concern/joke retained exactly.",
+      "truth": "Does not narrow creators into founders.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGpe1luU24O74JCaumtqWLclEEf",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1222,
+        "completion_tokens": 108,
+        "total_tokens": 1330,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1219,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 75,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "bbc87350193ec6edda25e8a70b0b8f16d9b044e8654ef1bd55387679bd17c375"
+    },
+    {
+      "case": 7,
+      "original": "POV: you're about to quit game dev until you found THIS",
+      "generated": {
+        "blocks": [
+          "POV: about to quit making content till you found THIS"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PASS",
+      "emotion": "Frustration-to-discovery turn retained.",
+      "truth": "Hypothetical POV about content creation, no claimed result.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGruv9vVkgjOvKvSs1dwvAF4CgQ",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1228,
+        "completion_tokens": 420,
+        "total_tokens": 1648,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1225,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 382,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "fdb013cf5752e56065e42e4f3a807434d7c33d456d97fb914d9f143855a39980"
+    },
+    {
+      "case": 8,
+      "original": "They made a YOUTUBE for Your textbook?😳",
+      "generated": {
+        "blocks": [
+          "They made a library for your app?😳"
+        ],
+        "heading": "",
+        "body": ""
+      },
+      "verdict": "PARTIAL",
+      "emotion": "Astonished discovery question retained.",
+      "truth": "No YouTube hosting/network capability claimed. 'Library for your app' is ambiguous and may be read as a programming library; needs clearer content-reference wording.",
+      "addedNicheLabels": false,
+      "validationError": null,
+      "providerResponseId": "chatcmpl-EkEGvcxgDA8brd2N8PnM8KdsxTheo",
+      "providerModel": "gpt-5.6-luna",
+      "usage": {
+        "prompt_tokens": 1226,
+        "completion_tokens": 188,
+        "total_tokens": 1414,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 1223,
+          "audio_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 152,
+          "audio_tokens": 0,
+          "accepted_prediction_tokens": 0,
+          "rejected_prediction_tokens": 0
+        }
+      },
+      "sourceSha256": "0cc431ebe08dcec926a04507767aec0bbd6b81ddb71ff3444bc426f8a390fb5c"
+    }
+  ],
+  "remainingChecks": "One output has ambiguous library wording. Repeated sampling, broader-library generalization, optional reviewer and hosted UI consumption remain unverified. No measured reach or retention test."
+}

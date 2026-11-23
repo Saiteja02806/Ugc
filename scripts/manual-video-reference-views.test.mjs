@@ -66,9 +66,22 @@ test("previous verified snapshots remain untouched and no-count/no-link referenc
     assert.equal(current.viewCount, item.viewCount);
     assert.equal(current.retrievedAt, legacy.updatedAt);
   }
-  assert.equal(filterReferenceViews(hooks, "available").length, 111);
-  assert.equal(filterReferenceViews(talking, "available").length, 19);
+  assert.equal(filterReferenceViews(hooks, "available").length, 117);
+  assert.equal(filterReferenceViews(talking, "available").length, 13);
   assert.equal(filterReferenceViews([...hooks, ...talking], "unavailable").length, 23);
+  for (const [hookId, expectedViews] of [
+    ["explore-hook-vocal-carla-no-way", 8300000],
+    ["explore-hook-vocal-talia-no-way", 5800000],
+    ["explore-hook-vocal-kamile-car-what", 938000],
+    ["explore-hook-vocal-lowlight-what", 121000],
+    ["explore-hook-vocal-kamile-mirror-no-way", 400],
+    ["explore-hook-vocal-kamile-lowlight-what", 64],
+  ]) {
+    const moved = hooks.find(item => item.id === hookId);
+    assert.ok(moved, hookId);
+    assert.equal(moved.viewCount, expectedViews, hookId);
+    assert.equal(moved.defaultSoundOn, true, hookId);
+  }
   for (const id of ["explore-paired-hook-aa0caa002b6a92ad9226b26c", "talking-car-story-full", "talking-mug-story", "talking-websites-explainer", "explore-paired-hook-4aa27111a23b04a6dd27717b"]) {
     assert.equal([...hooks, ...talking].find(item => item.id === id)?.viewCount, undefined);
   }
@@ -86,7 +99,7 @@ test("updated numeric counts drive descending/ascending, unavailable filter and 
     assert.equal(filterReferenceViews(preview, "unavailable").length, 0);
   }
   assert.equal(sortReferenceViews(talking)[0].id, "talking-discovery-hook-v2");
-  assert.equal(sortReferenceViews(talking, "lowest")[0].id, "talking-kamile-lowlight-what");
+  assert.equal(sortReferenceViews(talking, "lowest")[0].id, "talking-kamile-kitchen-discovery");
 });
 
 test("guest response contains the same exact top ten counts and manual provenance without workbook/private details", async () => {

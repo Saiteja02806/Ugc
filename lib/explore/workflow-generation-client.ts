@@ -7,18 +7,37 @@ import { startingFrameFaceReferenceError, startingFrameForwardsPhotos } from "./
 import { ReadDeadlineError, withReadDeadline } from "../http/read-deadline";
 import { talkingHeadScriptInputError } from "./talking-head-script-input";
 import { buildTalkingHeadAnimationPrompt } from "./talking-head-animation-prompt";
+import {
+  buildTalkingHeadAutoPrompt,
+  getTalkingHeadAutoDurations,
+  getTalkingHeadAutoScriptError,
+  isTalkingHeadAutoModel,
+  normalizeTalkingHeadDeliveryStyle,
+  supportsTalkingHeadVoiceReference,
+  TALKING_HEAD_AUTO_AUDIO_MIME_TYPES,
+  TALKING_HEAD_AUTO_MAX_PHOTOS,
+} from "./talking-head-auto-scene";
 
 export const WORKFLOW_GENERATION_REQUEST_TIMEOUT_MS = 30_000;
 
 export type WorkflowKind = "hook" | "phone";
 export type WorkflowImageSource = { name: string; url: string; file?: File; assetId?: string };
 export type WorkflowTimedSource = { url: string; name?: string; duration?: number | null; file?: File };
+export type TalkingHeadAutoReferenceSelection = {
+  referenceId: string;
+  sourceSha256?: string;
+  aspectRatio: "9:16" | "16:9";
+  generateAudio: boolean;
+  posterUrl?: string;
+  deliveryStyle?: string;
+};
 export type WorkflowGenerationDraft = {
   kind: WorkflowKind;
   workflow?: "talking_head" | "hook" | "phone" | "wall_text";
   instructions: string;
   talkingHeadScript?: string;
   talkingHeadScriptReviewed?: boolean;
+  talkingHeadAutoReference?: TalkingHeadAutoReferenceSelection | null;
   /** Editable reference directions shown beside the user's own instructions. */
   referenceInstructions?: string;
   settings: WorkflowGenerationSettings;
@@ -42,7 +61,8 @@ export type WorkflowGenerationBatch = {
 const JOB_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
-export function workflowGenerationPrompt(draft: Pick<WorkflowGenerationDraft, "instructions" | "referenceInstructions" | "talkingHeadScript" | "workflow" | "startingFrame">) {
+export function workflowGenerationPrompt(draft: Pick<WorkflowGenerationDraft, "instructions" | "referenceInstructions" | "talkingHeadScript" | "talkingHeadAutoReference" | "workflow" | "startingFrame">) {
+  if (draft.talkingHeadAutoReference) return normalizeAIStudioPrompt(draft.talkingHeadScript ?? draft.instructions);
   if (draft.talkingHeadScript !== undefined) return normalizeAIStudioPrompt(draft.referenceInstructions ?? "") || "Perform the approved talking-head script naturally in the approved scene. Keep the camera stable with subtle gestures.";
   const own = normalizeAIStudioPrompt(draft.instructions);
   const reference = normalizeAIStudioPrompt(draft.referenceInstructions ?? "");
@@ -60,6 +80,71 @@ export function getWorkflowGenerationDraftError(draft: WorkflowGenerationDraft) 
   // A failed replacement may retain the prior preview. Do not submit that
   // stale reference until the user replaces or removes the rejected input.
   if (draft.referencesError) return draft.referencesError;
+  if (draft.talkingHeadAutoReference) {
+    const autoRef = draft.talkingHeadAutoReference;
+    if (draft.kind !== "hook" || draft.workflow !== "talking_head") return "Automatic Talking Head is available in the Talking Head workflow.";
+    if (draft.startingFrame || draft.videoReference || draft.appScreen) return "Remove other video or starting-frame references before generating.";
+    const validSettings = normalizeWorkflowGenerationSettings(draft.settings);
+    if ((Object.keys(validSettings) as (keyof WorkflowGenerationSettings)[]).some((key) => validSettings[key] !== draft.settings[key])) {
+      return "These generation settings are unavailable. Choose a supported model, duration and quality.";
+    }
+    if (!isTalkingHeadAutoModel(draft.settings.model)) {
+      return "Choose Seedance 2.5, WAN 3.0, or Kling 4.0 for Talking Head.";
+    }
+    const autoDurations = getTalkingHeadAutoDurations(draft.settings.model);
+    if (!autoDurations.includes(draft.settings.duration)) {
+      return `Choose a duration from ${autoDurations[0]} to ${autoDurations.at(-1)} seconds for this model.`;
+    }
+    if (draft.settings.aspectRatio !== autoRef.aspectRatio) {
+      return "Talking Head keeps the selected reference's shape. Choose its matching aspect ratio.";
+    }
+    const images = selectedWorkflowImages(draft);
+    if (images.length < 1) return "Choose an influencer photo before generating.";
+    if (images.length > TALKING_HEAD_AUTO_MAX_PHOTOS) {
+      return `Use up to ${TALKING_HEAD_AUTO_MAX_PHOTOS} influencer photos. Remove an extra photo.`;
+    }
+    const policy = getVideoReferencePolicy(draft.settings.model, { hasTimedReferences: Boolean(draft.audioReference) });
+    for (const image of images) {
+      if (image.file && (!["image/png", "image/jpeg", "image/webp"].includes(image.file.type) || !Number.isFinite(image.file.size) || image.file.size <= 0 || image.file.size > policy.maxImageBytes)) {
+        return `Use a PNG, JPEG or WebP influencer photo up to ${policy.maxImageBytes / 1024 ** 2} MB.`;
+      }
+    }
+    const scriptText = draft.talkingHeadScript ?? draft.instructions;
+    const scriptError = getTalkingHeadAutoScriptError(scriptText, draft.settings.duration, autoRef.generateAudio);
+    if (scriptError) return scriptError;
+    if (draft.audioReference) {
+      if (!supportsTalkingHeadVoiceReference(draft.settings.model)) {
+        return "Choose Seedance 2.5 or WAN 3.0 to use a voice reference, or remove the audio reference.";
+      }
+      if (!autoRef.generateAudio) return "Turn Sound on to use your voice reference.";
+      const audio = draft.audioReference;
+      if (!audio.file || !audio.file.type.startsWith("audio/")) return "Choose or upload the voice reference again.";
+      if (!TALKING_HEAD_AUTO_AUDIO_MIME_TYPES.includes(audio.file.type as (typeof TALKING_HEAD_AUTO_AUDIO_MIME_TYPES)[number])) {
+        return "Choose an MP3 or WAV voice reference file.";
+      }
+      const audioError = getVideoTimedReferenceError(draft.settings.model, "audio", audio.duration, audio.file.size);
+      if (audioError) return audioError;
+    }
+    let normalizedDeliveryStyle: string | undefined;
+    try {
+      normalizedDeliveryStyle = normalizeTalkingHeadDeliveryStyle(autoRef.deliveryStyle);
+    } catch (error) {
+      return error instanceof Error ? error.message : "Choose a valid delivery style.";
+    }
+    const composed = buildTalkingHeadAutoPrompt({
+      referenceId: autoRef.referenceId,
+      script: scriptText,
+      durationSeconds: draft.settings.duration,
+      generateAudio: autoRef.generateAudio,
+      voiceReference: Boolean(draft.audioReference),
+      identityPhotoCount: images.length,
+      deliveryStyle: normalizedDeliveryStyle,
+    });
+    const limit = getAIStudioVideoPromptMaxLength({ model: draft.settings.model, provider: "reapi" });
+    const composedError = getAIStudioPromptLengthError(composed, limit);
+    if (composedError) return composedError;
+    return null;
+  }
   const hasFrameDirections = draft.workflow === "talking_head" && draft.startingFrame && normalizeAIStudioPrompt(draft.referenceInstructions ?? "");
   if (!normalizeAIStudioPrompt(draft.instructions) && (!hasFrameDirections || draft.talkingHeadScript !== undefined)) return "Write your instructions before generating a video.";
   if (draft.talkingHeadScript !== undefined) {
@@ -218,7 +303,12 @@ export function createWorkflowGenerationClient(dependencies: {
       const audio = draft.audioReference ? { ...draft.audioReference } : null;
       const startingFrameMode = draft.startingFrameMode;
       const startingFrame = draft.startingFrame ? { ...draft.startingFrame } : null;
-      const fingerprint = JSON.stringify({ kind: draft.kind, ...(startingFrameMode ? { startingFrameMode } : {}), prompt, ...(talkingHeadScript !== undefined ? { talkingHeadScript } : {}), settings, images: images.map((image) => image.url), video: video?.url, audio: audio?.url, startingFrame: startingFrame ? { assetId: startingFrame.assetId, jobId: startingFrame.jobId, referenceId: startingFrame.referenceId, generateAudio: startingFrame.generateAudio } : null });
+      const autoReference = draft.talkingHeadAutoReference ? { ...draft.talkingHeadAutoReference } : null;
+      const autoDeliveryStyleForFingerprint = autoReference
+        ? normalizeTalkingHeadDeliveryStyle(autoReference.deliveryStyle)
+        : undefined;
+      const autoScript = autoReference ? (draft.talkingHeadScript ?? draft.instructions) : talkingHeadScript;
+      const fingerprint = JSON.stringify({ kind: draft.kind, ...(startingFrameMode ? { startingFrameMode } : {}), prompt, ...(autoScript !== undefined ? { talkingHeadScript: autoScript } : {}), ...(autoReference ? { talkingHeadAutoReference: { referenceId: autoReference.referenceId, sourceSha256: autoReference.sourceSha256, aspectRatio: autoReference.aspectRatio, generateAudio: autoReference.generateAudio, ...(autoDeliveryStyleForFingerprint ? { deliveryStyle: autoDeliveryStyleForFingerprint } : {}) } } : {}), settings, images: images.map((image) => image.url), video: video?.url, audio: audio?.url, startingFrame: startingFrame ? { assetId: startingFrame.assetId, jobId: startingFrame.jobId, referenceId: startingFrame.referenceId, generateAudio: startingFrame.generateAudio } : null });
       if (pending?.attempted && pending.fingerprint !== fingerprint) {
         throw new Error("The previous request has not been confirmed. Restore its original instructions, references and settings, then retry to recover its saved status before starting a different request.");
       }
@@ -248,7 +338,29 @@ export function createWorkflowGenerationClient(dependencies: {
             return result;
           }
           const videoReference = await prepareMedia(video, "video"), audioReference = await prepareMedia(audio, "audio");
-          submission.body = JSON.stringify({
+          const autoDeliveryStyle = autoReference
+            ? normalizeTalkingHeadDeliveryStyle(autoReference.deliveryStyle)
+            : undefined;
+          submission.body = JSON.stringify(autoReference ? {
+            autoTalkingHeadScene: true,
+            referenceId: autoReference.referenceId,
+            exploreFormat: "hook",
+            workflow: "talking_head",
+            talkingHeadScript: autoScript,
+            talkingHeadScriptReviewed: true,
+            ...(autoDeliveryStyle ? { talkingHeadDeliveryStyle: autoDeliveryStyle } : {}),
+            generateAudio: autoReference.generateAudio,
+            model: settings.model,
+            durationSeconds: settings.duration,
+            quantity: settings.quantity,
+            resolution: settings.resolution,
+            aspectRatio: settings.aspectRatio,
+            referenceImageUrls,
+            imageReferencePurpose: "person",
+            ...(audioReference ? { referenceAudioUrls: [audioReference.url], referenceAudioAssetIds: [audioReference.assetId] } : {}),
+            idempotencyKey: submission.key,
+            ...(dependencies.recovery ? { workflowKind: draft.kind } : {}),
+          } : {
             prompt,
             ...(talkingHeadScript !== undefined ? { talkingHeadScript, talkingHeadScriptReviewed } : {}),
             model: settings.model,

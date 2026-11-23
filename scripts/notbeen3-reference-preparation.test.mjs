@@ -65,7 +65,7 @@ test('new prepared Talking Head openings match decoded source0 and load cold wit
 
 test('activated notbeen3 references appear only in the correct galleries with their own latest New batches',()=>{
  const hooks=getRecreateReferences().filter(r=>r.format==='hook');
- assert.equal(hooks.length,129);
+ assert.equal(hooks.length,135);
  assert.deepEqual(new Set(hooks.filter(r=>r.isNew).map(r=>r.id)),new Set(release.items.map(r=>r.id)));
  for(const row of release.items)assert.equal(hooks.filter(r=>r.id===row.id).length,1);
  const talking=getTalkingHeadReferences();

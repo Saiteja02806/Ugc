@@ -2,13 +2,14 @@ import { getAIStudioVideoDurations, type AIStudioVideoModel } from "../ai-studio
 import { getWorkflowVideoModels } from "./workflow-generation-settings";
 import { getVideoReferencePolicy } from "../ai-studio/video-reference-policy";
 import type { RecreateReference } from "./recreate-types";
+import { MOVED_TALKING_HEAD_TO_HOOK_IDS } from "./hook-vocal-reaction-references";
 
 export type TalkingHeadReference = RecreateReference & { durationSeconds: number; generationPrompt: string; sourceSha256?: string };
 
 /** Discovery only: keep the packaged sources and saved-reference recovery intact. */
 export function visibleTalkingHeadReferences<T extends { id: string }>(items: T[]): T[] {
   const replaced = new Set(["talking-discovery-full", "talking-bittenbyaturtle", "talking-carla-eatsss", "talking-taliameals", "talking-studywithsab"]);
-  return items.filter(item => !replaced.has(item.id) && item.id !== "talking-outdoor-discovery" && item.id !== "talking-outdoor-reaction" && item.id !== "talking-car-story" && item.id !== "talking-room-explainer" && item.id !== "talking-discovery" && item.id !== "talking-surprised-story");
+  return items.filter(item => !replaced.has(item.id) && !MOVED_TALKING_HEAD_TO_HOOK_IDS.has(item.id) && item.id !== "talking-outdoor-discovery" && item.id !== "talking-outdoor-reaction" && item.id !== "talking-car-story" && item.id !== "talking-room-explainer" && item.id !== "talking-discovery" && item.id !== "talking-surprised-story");
 }
 
 export function talkingHeadReferenceSettings(model: AIStudioVideoModel, duration: number, availableModels = getWorkflowVideoModels().map(item => item.value)) {

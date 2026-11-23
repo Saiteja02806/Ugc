@@ -2,6 +2,9 @@ import { startingFrameReferenceInstructions as legacyInstructions, withStartingF
 /** Optional on new jobs only; absent retains historical source-scene behavior. */
 export type StartingFrameReferenceOptions = { background: "source" | "photo"; outfit: "source" | "photo"; hairstyle?: "source" | "photo" };
 
+export const STARTING_FRAME_IDENTITY_HAIR_COLOR =
+  "HAIR COLOR — Use the visible hair color of the main influencer in Image 2, including its natural roots and highlights, relit in Image 1's scene light. Recolor only the existing visible hair. Keep Image 1's hairstyle, length, parting, texture, volume, hair accessories and occlusions. Do not add visible hair if Image 1 has none. If Image 2 does not show a reliable hair color, keep Image 1's color. Supporting photos do not choose the color.";
+
 export function isStartingFrameReferenceOptions(value: unknown): value is StartingFrameReferenceOptions {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;

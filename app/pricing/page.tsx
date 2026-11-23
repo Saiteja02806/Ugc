@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { JsonLd } from "@/components/marketing/json-ld";
 import { PricingPage } from "@/components/pricing/pricing-page";
 import { publicOrigin } from "@/lib/marketing/public-origin";
-import { displayedPricingPlans, getPlanPricing, parseBillingInterval } from "@/lib/pricing/plans";
+import { displayedPricingPlans, getPlanPricing } from "@/lib/pricing/plans";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/pricing" },
@@ -60,19 +60,11 @@ function pricingJsonLd() {
   };
 }
 
-type PricingRouteProps = {
-  searchParams: Promise<{
-    billing?: string | string[];
-  }>;
-};
-
-export default async function Page({ searchParams }: PricingRouteProps) {
-  const { billing } = await searchParams;
-
+export default function Page() {
   return (
     <>
       <JsonLd data={pricingJsonLd()} />
-      <PricingPage initialBillingInterval={parseBillingInterval(billing)} />
+      <PricingPage initialBillingInterval="monthly" />
     </>
   );
 }

@@ -28,8 +28,8 @@ const exploreCoverPaths = [
   "/explore/covers/wall-of-text-promo-opening-fe608c4b40a0.webp",
   "/explore/covers/slideshow-promo-19a41bb41632.mp4",
   "/explore/covers/slideshow-promo-opening-5fdb2507fcf3.webp",
-  "/explore/covers/ai-character-promo-c59ea3f200cf.mp4",
-  "/explore/covers/ai-character-promo-opening-a2c2586bb623.webp",
+  "/explore/covers/ai-character-promo-1c46252a38ae.mp4",
+  "/explore/covers/ai-character-promo-opening-6e6ea8dd4ac2.webp",
 ];
 const immutablePreviewPaths = [...new Set([...landingPreviewPaths, ...exploreCoverPaths])];
 

@@ -314,6 +314,13 @@ export async function readUnifiedTrendingDailyFeed(params: {
       missingByFormat: unresolvedByFormat,
       preparationResults: new Map(),
     }),
+    // Automatic generation is still held for accounts outside the enabled set
+    // (`lib/carousel/generation-hold.ts`). The screen states its own condition
+    // instead of polling a pack that cannot progress.
+    generationPaused: isAutomaticCarouselGenerationPaused(
+      undefined,
+      params.profile.userId,
+    ),
     requiresPreparation:
       !isAutomaticCarouselGenerationPaused(undefined, params.profile.userId) &&
       !trialAccessBlocked &&
@@ -418,6 +425,10 @@ function buildPreparingDailyFeed(params: {
       missingByFormat: params.allocation,
       preparationResults: new Map(),
     }),
+    generationPaused: isAutomaticCarouselGenerationPaused(
+      undefined,
+      params.userId,
+    ),
     requiresPreparation: !isAutomaticCarouselGenerationPaused(undefined, params.userId),
   };
 }

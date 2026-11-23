@@ -19,13 +19,14 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { BlocksSpinner } from "@/components/ui/blocks-spinner";
+import { Spinner } from "@/components/ui/spinner";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PlatformSelectionModalLoading } from "@/components/social/platform-selection-modal-loading";
 import { Button } from "@/components/ui/button";
+import { TRENDING_BUTTON_SURFACE_CLASS } from "@/components/trending/trending-button-styles";
 import {
   Dialog,
   DialogContent,
@@ -582,7 +583,7 @@ export function HookVideoComposer({
   }, [flowState.stage]);
 
   return (
-    <div className="relative min-h-[520px] bg-background">
+    <div className={`relative min-h-[520px] bg-background ${TRENDING_BUTTON_SURFACE_CLASS}`}>
       <header className="border-b border-border">
         <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 items-center gap-3">
@@ -590,7 +591,7 @@ export function HookVideoComposer({
               type="button"
               onClick={flowState.stage === "select_demo" ? onClose : goBack}
               disabled={mutationPending}
-              className="inline-flex size-9 shrink-0 items-center justify-center rounded-[9px] border border-border bg-transparent text-muted transition-colors hover:bg-card-muted hover:text-foreground-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-transparent text-muted transition-colors hover:bg-card-muted hover:text-foreground-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
               aria-label={
                 flowState.stage === "select_demo" ? "Close composer" : "Go back"
               }
@@ -716,7 +717,7 @@ export function HookVideoComposer({
               className={secondaryButtonClass}
             >
               {saving ? (
-                <BlocksSpinner
+                <Spinner
                   className="size-4"
                   aria-hidden="true"
                 />
@@ -742,7 +743,7 @@ export function HookVideoComposer({
                 className={primaryButtonClass}
               >
                 {scheduling ? (
-                  <BlocksSpinner
+                  <Spinner
                     className="size-4"
                     aria-hidden="true"
                   />
@@ -1033,7 +1034,7 @@ function SuggestionDrawer({
               {businessProfileRequired ? (
                 <Link
                   href="/onboarding"
-                  className="mt-3 inline-flex h-9 items-center gap-2 rounded-control border border-border bg-card px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  className="mt-3 inline-flex h-9 items-center gap-2 rounded-[14px] border border-border bg-card px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   Complete business profile
                   <ChevronRight className="size-3.5" aria-hidden="true" />
@@ -1042,7 +1043,7 @@ function SuggestionDrawer({
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="mt-3 inline-flex h-9 items-center gap-2 rounded-control border border-border bg-card px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  className="mt-3 inline-flex h-9 items-center gap-2 rounded-[14px] border border-border bg-card px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 >
                   <RefreshCw className="size-3.5" aria-hidden="true" />
                   Try again
@@ -1131,7 +1132,7 @@ function DemoSelection({
         >
           <span className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-card-muted text-primary">
             {uploading ? (
-              <BlocksSpinner className="size-4" aria-hidden="true" />
+              <Spinner className="size-4" aria-hidden="true" />
             ) : (
               <Upload data-icon="inline-start" aria-hidden="true" />
             )}
@@ -1191,7 +1192,7 @@ function DemoPickerDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         overlayClassName="bg-overlay [backdrop-filter:none] supports-backdrop-filter:[backdrop-filter:none]"
-        className="max-h-[calc(100dvh-1rem)] gap-0 overflow-hidden rounded-[18px] border border-border bg-background p-0 ring-0 sm:max-w-[760px]"
+        className={`max-h-[calc(100dvh-1rem)] gap-0 overflow-hidden rounded-[18px] border border-border bg-background p-0 ring-0 sm:max-w-[760px] ${TRENDING_BUTTON_SURFACE_CLASS}`}
       >
         <DialogHeader className="border-b border-border px-5 py-4 pr-12">
           <DialogTitle>Choose from Demo</DialogTitle>
@@ -1343,13 +1344,13 @@ function ReviewComposition({
   return (
     <div className="mx-auto grid max-w-[980px] items-start gap-7 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10">
       <div>
-        <div className="mx-auto flex w-fit rounded-control border border-border bg-card-muted p-1">
+        <div className="mx-auto flex w-fit rounded-[14px] border border-border bg-card-muted p-1">
           <button
             type="button"
             aria-pressed={previewMode === "opening"}
             onClick={() => onPreviewModeChange("opening")}
             className={cn(
-              "inline-flex h-8 items-center gap-2 rounded-[5px] px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
+              "inline-flex h-8 items-center gap-2 rounded-[10px] px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
               previewMode === "opening"
                 ? "bg-card text-foreground-strong shadow-[0_1px_2px_rgb(23_23_27_/_0.08)]"
                 : "text-muted",
@@ -1363,7 +1364,7 @@ function ReviewComposition({
             aria-pressed={previewMode === "demo"}
             onClick={() => onPreviewModeChange("demo")}
             className={cn(
-              "inline-flex h-8 items-center gap-2 rounded-[5px] px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
+              "inline-flex h-8 items-center gap-2 rounded-[10px] px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
               previewMode === "demo"
                 ? "bg-card text-foreground-strong shadow-[0_1px_2px_rgb(23_23_27_/_0.08)]"
                 : "text-muted",
@@ -1437,7 +1438,7 @@ function ReviewComposition({
             aria-expanded={trimOpen}
             disabled={duration === null}
             onClick={() => setTrimOpen((current) => !current)}
-            className="inline-flex h-9 items-center gap-2 rounded-control border border-border bg-card px-3 text-xs font-semibold text-foreground-strong transition-colors hover:border-border-strong hover:bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-[14px] border border-border bg-card px-3 text-xs font-semibold text-foreground-strong transition-colors hover:border-border-strong hover:bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Scissors className="size-3.5 text-primary" aria-hidden="true" />
             Trim opening
@@ -1848,10 +1849,10 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 const primaryButtonClass =
-  "inline-flex h-10 items-center justify-center gap-2 rounded-control bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-10 items-center justify-center gap-2 rounded-[14px] bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50";
 
 const scheduledButtonClass =
-  "inline-flex h-10 items-center justify-center gap-2 rounded-control bg-success px-4 text-sm font-semibold text-success-foreground transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
+  "inline-flex h-10 items-center justify-center gap-2 rounded-[14px] bg-success px-4 text-sm font-semibold text-success-foreground transition-colors hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus";
 
 const secondaryButtonClass =
-  "inline-flex h-10 items-center justify-center gap-2 rounded-control border border-border bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-10 items-center justify-center gap-2 rounded-[14px] border border-border bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50";

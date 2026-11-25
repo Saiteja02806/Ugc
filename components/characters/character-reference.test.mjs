@@ -68,7 +68,7 @@ function characterHarness(owner = "owner") {
       },
     },
     "@/lib/characters/character-sheet-prompt": sheetPrompt,
-    "@/lib/characters/image-models": { CHARACTER_STUDIO_IMAGE_MODEL: "gemini_3_pro", getCharacterPromptLimit: () => 32000 },
+    "@/lib/characters/image-models": { CHARACTER_STUDIO_IMAGE_MODEL: "seedream_5_5", getCharacterPromptLimit: () => 4000 },
     "@/lib/characters/prompt-skills": promptSkills,
     "@/lib/characters/studio-references": references,
     "@/lib/generation/reference-image": { getReferenceImageFileError },
@@ -93,7 +93,7 @@ test("default character mode creates a portrait from prompt and realism skills w
   await flush();
   assert.equal(h.submitted.length, 1);
   assert.equal(h.uploads.length, 0);
-  assert.equal(h.submitted[0].model, "gemini_3_pro");
+  assert.equal(h.submitted[0].model, "seedream_5_5");
   assert.equal(h.submitted[0].imageCount, 1);
   assert.equal(h.submitted[0].selection, undefined);
   assert.deepEqual(Array.from(h.submitted[0].skillIds), ["realistic-skin", "natural-face"]);
@@ -129,7 +129,8 @@ test("optional Character sheet handoff routes unsaved portrait via referenceImag
   assert.equal(h.submitted[0].imageCount, 1);
   assert.equal(h.submitted[0].referenceImageAssetId, "77777777-7777-4777-8777-777777777777");
   assert.equal(h.submitted[0].referenceCharacterId, undefined);
-  assert.match(h.submitted[0].prompt, /2x2 vertical 9:16/);
+  assert.equal(h.submitted[0].aspectRatio, "16:9");
+  assert.match(h.submitted[0].prompt, /16:9 widescreen editorial studio character reference sheet/);
   // Saved influencer routes via referenceCharacterId and angle_pack requests 3 portraits.
   const savedChar = { id: "88888888-8888-4888-8888-888888888888", name: "Maya", url: "https://owned.test/maya.png" };
   h.builder.characters.data.characters = [savedChar];

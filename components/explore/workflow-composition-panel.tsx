@@ -25,7 +25,7 @@ import { WorkflowCaptionEditor, type WorkflowCaptions } from "./workflow-caption
 const SUBTITLE_STYLES = SUBTITLE_STYLE_REGISTRY;
 
 /** Editing is separate from creation and scheduling; attachment ownership stays above. */
-export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSourceActions, demoAudioPlayback, onDemoAudioPlaybackChange, connected = false, options, onOptionsChange, ownerId, demoFramingEnabled = false, demoFraming = null, onDemoFramingChange, outputAspect = 9 / 16, editingBusy = false, demoFramingError = null, onDemoControlsOpen, captions, demoInPreview = false, backgroundMusic, demoSourceTiles = false, onChooseSavedDemo, demoSoundDetails = false, backgroundAudioSources }: {
+export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSourceActions, demoAudioPlayback, onDemoAudioPlaybackChange, connected = false, options, onOptionsChange, ownerId, demoFramingEnabled = false, demoFraming = null, onDemoFramingChange, outputAspect = 9 / 16, editingBusy = false, demoFramingError = null, onDemoControlsOpen, captions, demoInPreview = false, backgroundMusic, demoSourceTiles = false, onChooseSavedDemo, demoSoundDetails = false, backgroundAudioSources, imageOverlaysSection, singleClipMode = false, alreadyHasBurnedCaptions = false }: {
   videoLabel: "Hook" | "Phone video" | "Talking head";
   demo: WorkflowAttachment;
   demoAudio: WorkflowAttachment;
@@ -51,6 +51,12 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
   demoSoundDetails?: boolean;
   /** Catalogues offered by the background music library; unset keeps the combined Hook + Wall list. */
   backgroundAudioSources?: readonly ("hook" | "wall")[];
+  /** Optional screenshot pop-ups / cutaway section rendered inside Edit. */
+  imageOverlaysSection?: ReactNode;
+  /** True for single stitched videos (Cutout explainer, Talking Head + Demo) where demo clips were already stitched in Create. */
+  singleClipMode?: boolean;
+  /** True when the generated video already has burned-in captions from Create. */
+  alreadyHasBurnedCaptions?: boolean;
 }) {
   const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>("clean");
   const [subtitlePlacement, setSubtitlePlacement] = useState<"bottom" | "middle" | "top">("bottom");
@@ -78,11 +84,13 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
     {!demo.asset ? <p id={`${kind}-demo-audio-help`} className="text-xs leading-5 text-muted">Add a demo to choose its {demoAudioWord}.</p> : null}
   </>;
 
+  const hideDemoUpload = singleClipMode && !demo.asset;
+  const showDemoAudioCard = !demoSoundDetails || Boolean(demoAudio.asset);
   return <section aria-label="Video finishing settings" className={creation.composition}>
-    <h2 className="sr-only">Edit &amp; add demo</h2>
-    <p className="sr-only">Keep your video on its own, or add a demo after it.</p>
-    <div className={creation.editMediaGrid}>
-      <section hidden={demoInPreview} aria-label="Demo upload" className={creation.uploadCard} data-selected={!!demo.asset} aria-busy={demo.loading} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+    <h2 className="sr-only">{hideDemoUpload ? "Edit video" : "Edit & add demo"}</h2>
+    <p className="sr-only">{hideDemoUpload ? "Add optional music, subtitles, or media pop-ups to your video." : "Keep your video on its own, or add a demo after it."}</p>
+    {!hideDemoUpload || demoInPreview || showDemoAudioCard ? <div className={creation.editMediaGrid}>
+      {!hideDemoUpload ? <section hidden={demoInPreview} aria-label="Demo upload" className={creation.uploadCard} data-selected={!!demo.asset} aria-busy={demo.loading} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
         event.preventDefault();
         const file = event.dataTransfer.files[0];
         if (file) void demo.choose(file);
@@ -126,9 +134,9 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
         </div> : <p className="sr-only">Add or drop a walkthrough to play after your {videoLabel.toLowerCase()}.</p>) : null}
         {!demoSourceTiles && demoFramingEnabled && demo.asset && onDemoFramingChange && demoFramingError ? <p role="alert" className="text-xs text-destructive">{demoFramingError} <button type="button" className="underline" disabled={editingBusy} onClick={() => onDemoFramingChange(null)}>Reset framing</button></p> : null}
         {demo.error ? <p role="alert" className="text-sm text-destructive">{demo.error}</p> : null}
-      </section>
+      </section> : null}
       {demoInPreview ? <><div><h2 className={creation.sectionTitle}>Final video settings</h2><p className={creation.sectionHelp}>Edit your clips in the preview. Choose audio and subtitles here.</p></div>{demoFramingEnabled && demo.asset && onDemoFramingChange ? <WorkflowDemoControls key={`${demo.asset.url}:${outputAspect}`} asset={demo.asset} value={demoFraming} onChange={onDemoFramingChange} outputAspect={outputAspect} disabled={editingBusy} onOpen={onDemoControlsOpen} /> : null}{demoFramingError ? <p role="alert" className="text-xs text-destructive">{demoFramingError}</p> : null}</> : null}
-      {!demoSoundDetails || demoAudio.asset ? <section aria-label={`${demoAudioName} attachment`} className={creation.uploadCard} data-selected={!!demoAudio.asset} aria-busy={demoAudio.loading} onDragOver={demoSoundDetails ? undefined : event => event.preventDefault()} onDrop={demoSoundDetails ? undefined : event => { event.preventDefault(); if (demo.asset && event.dataTransfer.files[0]) void demoAudio.choose(event.dataTransfer.files[0]); }}>
+      {showDemoAudioCard ? <section aria-label={`${demoAudioName} attachment`} className={creation.uploadCard} data-selected={!!demoAudio.asset} aria-busy={demoAudio.loading} onDragOver={demoSoundDetails ? undefined : event => event.preventDefault()} onDrop={demoSoundDetails ? undefined : event => { event.preventDefault(); if (demo.asset && event.dataTransfer.files[0]) void demoAudio.choose(event.dataTransfer.files[0]); }}>
         {demoSoundDetails ? <details className={creation.demoSoundDetails} open aria-label="Demo voiceover">
           <summary>Saved demo voiceover</summary>
           <div className="mt-3 space-y-3">
@@ -143,7 +151,7 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
           {demoSoundBody}
         </>}
       </section> : null}
-    </div>
+    </div> : null}
     {!demoSoundDetails || demoAudio.asset ? <section aria-label={`${demoAudioName} details`} className={demo.asset ? creation.demoAudioDetails : "sr-only"}>
       <h3 className="sr-only">{demoAudioName}</h3>
       {demoAudio.asset ? <WorkflowMediaPlayer asset={demoAudio.asset} kind="audio" label={`${demoAudioName} preview`} /> : null}
@@ -222,6 +230,20 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
       <details open className={creation.demoSoundDetails}>
         <summary onClick={event => { if (event.target instanceof Element && event.target.closest("button")) { event.preventDefault(); return; } event.preventDefault(); const details = event.currentTarget.parentElement; if (details && "open" in details) details.open = true; }}>Subtitles <FinishingSwitch label="Auto subtitles" checked={Boolean(connected && options?.subtitles)} disabled={!connected || !options || !onOptionsChange || editingBusy} describedBy={unavailableId} onToggle={connected && options && onOptionsChange ? () => onOptionsChange({ ...options, subtitles: !options.subtitles }) : undefined} /></summary>
         <div className="mt-3 space-y-3">
+      {alreadyHasBurnedCaptions ? (
+        <p
+          role={options?.subtitles ? "alert" : "note"}
+          data-burned-captions-warning
+          className={cn(
+            "rounded-lg border px-2.5 py-1.5 text-xs leading-5",
+            options?.subtitles
+              ? "border-amber-500/50 bg-amber-500/10 text-foreground"
+              : "border-border/60 bg-card-muted/50 text-muted",
+          )}
+        >
+          This video already has captions burned in from Create — turning Subtitles on will add a second caption layer.
+        </p>
+      ) : null}
       {options?.subtitles ? <details ref={subtitleAppearance} className={cn(sections.optionalGroup, sections.subtitleAppearance)}>
         <summary>Subtitle appearance <span className={sections.groupSummary}>{SUBTITLE_STYLES.find(style => style.id === selectedStyle)?.label}</span></summary>
         <div className="flex flex-col gap-3">
@@ -256,6 +278,7 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
         </div>
       </details>
     </section>
+    {imageOverlaysSection}
     <p id={unavailableId} className="sr-only">{connected ? backgroundMusic ? "Background music plays underneath the selected scope and keeps the original speech. Choose whole video or demo only, set its volume, then choose a library track or upload music. With no custom selection, On uses the approved default track. Off retains your selection. Remove music clears it." : "Off keeps original sound. On adds the approved default track underneath the hook and demo sound when you Apply edits. If the default is unavailable, Apply edits will explain this." : "Music and subtitle rendering are not connected in this local preview."}</p>
   </section>;
 }

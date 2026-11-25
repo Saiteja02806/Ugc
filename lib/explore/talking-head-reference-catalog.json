@@ -22,7 +22,6 @@
     },
     {
       "id": "talking-warm-story",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-warm-story.mp4",
       "title": "Warm indoor story",
       "videoUrl": "/explore/talking-head-references/v1/talking-warm-story.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-warm-story.jpg",
@@ -59,7 +58,6 @@
     },
     {
       "id": "talking-room-explainer-full",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-room-explainer-full.mp4",
       "title": "Room explainer",
       "videoUrl": "/explore/talking-head-references/v1/talking-room-explainer-full.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-room-explainer-full.jpg",
@@ -69,7 +67,6 @@
     },
     {
       "id": "talking-car-explainer",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-car-explainer.mp4",
       "title": "Car explainer",
       "videoUrl": "/explore/talking-head-references/v1/talking-car-explainer.mp4",
       "previewVideoUrl": "/explore/talking-head-references/v1/previews/talking-car-explainer.mp4",
@@ -109,8 +106,9 @@
       "id": "talking-mug-story",
       "title": "Story with a mug",
       "videoUrl": "/explore/talking-head-references/v1/talking-mug-story.mp4",
+      "previewVideoUrl": "/explore/talking-head-references/v1/previews/talking-mug-story-full.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-mug-story.jpg",
-      "durationSeconds": 27.867,
+      "durationSeconds": 49.767,
       "generationPrompt": "Keep the tabletop view fixed. Start with the checked mug high near the lower face. The screen-left hand keeps its grip on the handle and lowers the mug toward chest level. Look upward briefly, then return near the lens. The screen-right hand rises for a small beat and joins the cup, fingers curving around the outside. Release that hand for the middle explanation and bring it back to steady the cup low. As the last phrase lands, tip the head a little and lean slightly forward, both hands still on the cup. Settle with brows lightly raised, direct open eyes and lips just parted. Speak this line out loud: \"I didn't procrastinate for exams because I was dumb, I procrastinated because I was overwhelmed and afraid of failure, but this is how I went from being a complete mess to having my life together academically. During my freshman year, I could not force myself to study, like I knew that I had to, I just didn't know where to start, what to focus on, or if I was even studying the right stuff so I would just avoid it altogether. But one night when I was up at 3am cramming, my roommate showed me this way of studying that actually made me feel calm instead of panicked and ever since then, I've gotten straight A's and 8 hours of sleep.\". Follow the user's own spoken message when they replace this line. If appearance images are attached, use them for the person's appearance. Keep this clip talking-head only: do not add the source's phone demonstration, app screens, captions, logos or watermarks.",
       "sourceUrl": "https://www.tiktok.com/@studyingwithliz/video/7605588749921029390"
     },
@@ -126,7 +124,6 @@
     },
     {
       "id": "talking-emmgr4c3",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-emmgr4c3.mp4",
       "title": "Seated travel explainer",
       "videoUrl": "/explore/talking-head-references/v1/talking-emmgr4c3.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-emmgr4c3.jpg",
@@ -136,7 +133,6 @@
     },
     {
       "id": "talking-tessam-bible",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-tessam-bible.mp4",
       "title": "Story with a tumbler",
       "videoUrl": "/explore/talking-head-references/v1/talking-tessam-bible.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-tessam-bible.jpg",
@@ -156,7 +152,6 @@
     },
     {
       "id": "talking-katiemeidt8",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-katiemeidt8.mp4",
       "title": "Desk study explainer",
       "videoUrl": "/explore/talking-head-references/v1/talking-katiemeidt8.mp4",
       "previewVideoUrl": "/explore/talking-head-references/v1/previews/talking-katiemeidt8.mp4",
@@ -167,7 +162,6 @@
     },
     {
       "id": "talking-studyfetchlauren",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-studyfetchlauren.mp4",
       "title": "Warm desk story",
       "videoUrl": "/explore/talking-head-references/v1/talking-studyfetchlauren.mp4",
       "previewVideoUrl": "/explore/talking-head-references/v1/previews/talking-studyfetchlauren.mp4",
@@ -206,7 +200,6 @@
     },
     {
       "id": "talking-studywithsawyer",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-studywithsawyer.mp4",
       "title": "Casual study story",
       "videoUrl": "/explore/talking-head-references/v1/talking-studywithsawyer.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-studywithsawyer.jpg",
@@ -289,7 +282,6 @@
     },
     {
       "id": "talking-kamile-kitchen-discovery",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-kamile-kitchen-discovery.mp4",
       "title": "Kitchen discovery reaction",
       "videoUrl": "/explore/talking-head-references/v1/talking-kamile-kitchen-discovery.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-kamile-kitchen-discovery.jpg",

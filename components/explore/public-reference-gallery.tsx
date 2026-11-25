@@ -10,6 +10,7 @@ import { WorkflowNavigationButton } from "@/components/layout/workflow-navigatio
 import { filterReferences, referenceCategories, type RecreateReference } from "@/lib/explore/recreate-types";
 import { filterReferenceViews, sortReferenceViews, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
 import { PUBLIC_GUEST_REFERENCE_LIMIT, PUBLIC_REFERENCE_LIMIT, type PublicReferenceWorkflow } from "@/lib/explore/public-reference-preview";
+import { getTalkingHeadReferenceFormatBadge } from "@/lib/explore/workflow-recipes";
 import { withReadDeadline } from "@/lib/http/read-deadline";
 import { cn } from "@/lib/utils";
 import creation from "./workflow-creation.module.css";
@@ -63,7 +64,7 @@ export function PublicReferenceGallery({ workflow }: { workflow: PublicReference
       <FilterMenu activeCategories={categories} categories={referenceCategories(items, format)} count={visible.length} disabled={references.isPending || references.isError} onToggle={(category, checked) => setCategories(current => checked ? [...current, category] : current.filter(value => value !== category))} onClear={clear} views={format === "hook" ? { sort, filter, onSort: setSort, onFilter: setFilter } : undefined} />
     </div>
     {references.isPending ? <ReferenceGridSkeleton /> : references.isError ? <LoadError onRetry={() => { void references.refetch(); }} /> : visible.length ? <div ref={setGridNode} className={styles.grid}>{visible.map(item => <div key={item.id} className={styles.card}>
-      <ReferenceCard reference={item} compact hideCaption overlayActions hideRecreate guestSignInHref="/sign-in" isSelected={false} onPreview={() => setPreview(item)} onRecreate={() => undefined} />
+      <ReferenceCard reference={item} compact hideCaption overlayActions formatBadge={workflow === "talking_head" ? getTalkingHeadReferenceFormatBadge(item.workflowRecipe, item.silentDemo) : undefined} hideRecreate guestSignInHref="/sign-in" isSelected={false} onPreview={() => setPreview(item)} onRecreate={() => undefined} />
       <Link href="/sign-in" className={studio.referenceRecreateButton} data-reference-recreate data-reference-recreate-overlay aria-label={`Sign in to recreate ${item.title}`}><RotateCcw aria-hidden="true" /><span>Recreate</span></Link>
     </div>)}</div> : <div role="status"><p>No references match these filters.</p><button type="button" className="mt-2 underline" onClick={clear}>Clear filters</button></div>}
     {!references.isPending && !references.isError && items.length > perLine ? <section data-reference-feed-sign-in className={styles.guestGate} aria-label="More references">

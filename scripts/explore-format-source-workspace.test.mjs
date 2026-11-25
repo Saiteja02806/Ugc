@@ -79,6 +79,7 @@ function harness(format, query = "", { local = true, selected = video, catalogue
   "@/lib/firebase/auth": { getCurrentUserIdToken: async owner => { tokens.push(owner); return "owner-token"; } },
   "@/worker/src/lib/explore-finishing-contract": { isExploreUuid: value => typeof value === "string" && /^[\da-f-]{36}$/i.test(value) },
   "@/lib/explore/video-reference-feed": videoFeed, "@/lib/billing/policy": { isPaidBillingPlan }, "./reference-feed-upgrade": { ReferenceFeedUpgrade: "ReferenceFeedUpgrade" },
+  "@/lib/explore/hook-vocal-reaction-references": { isHookVocalReactionId: () => false },
     "@/lib/explore/recreate-types": referenceTypes,
   "@/lib/explore/reference-pagination": pagination,
   "@/lib/explore/local-hook-starting-frame-preview": { LOCAL_HOOK_PREVIEW_OWNER_ID: "local-preview-owner", createLocalHookStartingFramePreviewRuntime: () => ({ generationDisabledReason: "Local source preview only" }) },
@@ -96,63 +97,75 @@ function harness(format, query = "", { local = true, selected = video, catalogue
 
 const catalogue = Array.from({ length: 90 }, (_, index) => ({ id: `wall-${index}`, format: "wall_text", title: `Productivity ${index + 1}`, category: index < 45 ? "productivity" : "other", slides: [], posterUrl: "/poster.jpg", videoUrl: "/reference.mp4" }));
 
-test("Hook free preview stays at ten through view controls and resize while paid, Wall and Slideshow browse all", () => {
+test("Free preview stays at six across Hook, Text on screen, and Slideshow through view controls and resize while paid browses all", () => {
   const subscription = { isActive: false, planKey: "free", freeVideoPass: { available: true } };
   const billingQuery = { isFetching: false, isFetchedAfterMount: false };
   const hooks = catalogue.slice(0, 30).map((value, index) => ({ ...value, id: `hook-${index}`, format: "hook", sourceUrl: `https://www.tiktok.com/@creator/video/${10000 + index}`, viewCount: index * 100 }));
   const h = harness("hook", "refId=hook-0&hookFrameDraft=00000000-0000-4000-8000-000000000002&hookRecreation=starting_image", { local: false, selected: null, catalogue: hooks, subscription, billingQuery, keyframeEnabled: true });
   const cards = () => nodes(h.render()).filter(node => node.type === "ReferenceCard");
   const filter = () => nodes(h.render()).find(node => node.type === "FilterMenu");
-  assert.equal(cards().length, 10);
-  assert.deepEqual(cards().map(node => node.props.reference.id), hooks.slice(-10).reverse().map(value => value.id));
+  assert.equal(cards().length, 6);
+  assert.deepEqual(cards().map(node => node.props.reference.id), hooks.slice(-6).reverse().map(value => value.id));
   const originalSet = new Set(cards().map(node => node.props.reference.id));
   filter().props.views.onSort("lowest");
   assert.deepEqual(new Set(cards().map(node => node.props.reference.id)), originalSet);
-  h.resize(6); assert.equal(cards().length, 10);
+  h.resize(6); assert.equal(cards().length, 6);
   assert.equal(nodes(h.render()).some(node => node.props?.["data-reference-scroll-end"] !== undefined), false);
   assert.ok(nodes(h.render()).some(node => node.type === "ReferenceFeedUpgrade"));
   filter().props.views.onFilter("unavailable"); assert.equal(cards().length, 0);
-  filter().props.onClear(); assert.equal(cards().length, 10);
+  filter().props.onClear(); assert.equal(cards().length, 6);
   assert.equal(nodes(h.render()).find(node => node.type === "HookStartingFrameWorkspace").props.reference.id, "hook-0", "saved reference outside discovery remains recoverable");
   subscription.isActive = true; subscription.planKey = "growth";
-  assert.ok(cards().length > 10);
+  assert.ok(cards().length > 6);
   billingQuery.isFetching = true;
-  assert.equal(cards().length, 10, "cached paid plan is bounded while revalidating");
+  assert.equal(cards().length, 6, "cached paid plan is bounded while revalidating");
   assert.equal(nodes(h.render()).find(node => node.type === "ReferenceFeedUpgrade").props.loading, true);
   subscription.isActive = false; subscription.planKey = "free";
   billingQuery.isFetching = false;
-  assert.equal(cards().length, 10, "downgrade cannot reveal more on completion");
+  assert.equal(cards().length, 6, "downgrade cannot reveal more on completion");
   subscription.isActive = true; subscription.planKey = "growth";
-  assert.ok(cards().length > 10, "confirmed paid access restores the full feed");
+  assert.ok(cards().length > 6, "confirmed paid access restores the full feed");
   billingQuery.isFetchedAfterMount = true; billingQuery.isFetching = true;
-  assert.ok(cards().length > 10, "child source refetch does not collapse/remount the verified paid feed");
+  assert.ok(cards().length > 6, "child source refetch does not collapse/remount the verified paid feed");
   subscription.isActive = false; subscription.planKey = "free";
   billingQuery.isFetching = false;
-  assert.equal(cards().length, 10, "later authoritative downgrade still caps discovery");
+  assert.equal(cards().length, 6, "later authoritative downgrade still caps discovery");
   for (const format of ["wall_text", "slideshow"]) {
     const sibling = harness(format, "", { selected: null, catalogue: hooks.map(value => ({ ...value, format })), subscription: { isActive: false, planKey: "free" } });
-    assert.ok(nodes(sibling.render()).filter(node => node.type === "ReferenceCard").length > 10);
-    assert.equal(nodes(sibling.render()).some(node => node.type === "ReferenceFeedUpgrade"), false);
+    assert.equal(nodes(sibling.render()).filter(node => node.type === "ReferenceCard").length, 6);
+    assert.equal(nodes(sibling.render()).some(node => node.type === "ReferenceFeedUpgrade"), true);
+    const paidSibling = harness(format, "", { selected: null, catalogue: hooks.map(value => ({ ...value, format })), subscription: { isActive: true, planKey: "starter" } });
+    assert.ok(nodes(paidSibling.render()).filter(node => node.type === "ReferenceCard").length > 6);
+    assert.equal(nodes(paidSibling.render()).some(node => node.type === "ReferenceFeedUpgrade"), false);
   }
 });
 
-test("creator account switching replaces only the gallery and preserves Recreate's exact reference", () => {
-  const shared = { id: "normal-hook", format: "hook", title: "Hook", slides: [], posterUrl: "/normal.png", videoUrl: "/normal.mp4" };
-  const accounts = [1, 2].map(number => ({ id: `creator-account-${number}`, label: `Creator Account ${number}`,
-    items: Array.from({ length: 6 }, (_, index) => ({ ...shared, id: `creator-account-${number}-0${index + 1}`, creatorAccountId: `creator-account-${number}`, videoUrl: `blob:creator-${number}-${index}` })) }));
-  const h = harness("hook", "", { local: false, selected: null, catalogue: [shared], keyframeEnabled: true, creatorCatalogue: accounts });
-  const cards = () => nodes(h.render()).filter(node => node.type === "ReferenceCard");
-  const menu = () => nodes(h.render()).find(node => node.type === "CreatorAccountMenu");
-  assert.deepEqual(cards().map(node => node.props.reference.id), [shared.id]);
-  menu().props.onSelect(accounts[0].id);
-  assert.deepEqual(cards().map(node => node.props.reference.id), accounts[0].items.map(item => item.id));
-  cards()[2].props.onRecreate();
-  assert.equal(nodes(h.render()).find(node => node.type === "HookStartingFrameWorkspace").props.reference.id, accounts[0].items[2].id);
-  menu().props.onSelect(accounts[1].id);
-  assert.deepEqual(cards().map(node => node.props.reference.id), accounts[1].items.map(item => item.id));
-  assert.equal(nodes(h.render()).find(node => node.type === "HookStartingFrameWorkspace").props.reference.id, accounts[0].items[2].id);
-  menu().props.onSelect(null);
-  assert.deepEqual(cards().map(node => node.props.reference.id), [shared.id]);
+test("Hook Video hides Recreate the account menu while preserving restored creator drafts and Slideshow creator accounts", () => {
+  const sharedHook = { id: "normal-hook", format: "hook", title: "Hook", slides: [], posterUrl: "/normal.png", videoUrl: "/normal.mp4" };
+  const hookAccounts = [1, 2].map(number => ({ id: `creator-account-${number}`, label: `Creator Account ${number}`,
+    items: Array.from({ length: 6 }, (_, index) => ({ ...sharedHook, id: `creator-account-${number}-0${index + 1}`, creatorAccountId: `creator-account-${number}`, videoUrl: `blob:creator-${number}-${index}` })) }));
+  const hookHarness = harness("hook", "", { local: false, selected: null, catalogue: [sharedHook], keyframeEnabled: true, creatorCatalogue: hookAccounts });
+  assert.equal(nodes(hookHarness.render()).find(node => node.type === "CreatorAccountMenu"), undefined);
+  assert.deepEqual(nodes(hookHarness.render()).filter(node => node.type === "ReferenceCard").map(node => node.props.reference.id), [sharedHook.id]);
+
+  // Restoring a historical creator-account Hook reference still resolves cleanly even while the menu is hidden.
+  const restoredHook = harness("hook", "refId=creator-account-1-03&hookFrameDraft=00000000-0000-4000-8000-000000000002&hookRecreation=starting_image", { local: false, selected: null, catalogue: [sharedHook], keyframeEnabled: true, creatorCatalogue: hookAccounts });
+  assert.equal(nodes(restoredHook.render()).find(node => node.type === "CreatorAccountMenu"), undefined);
+  assert.equal(nodes(restoredHook.render()).find(node => node.type === "HookStartingFrameWorkspace").props.reference.id, "creator-account-1-03");
+
+  // Slideshow retains its CreatorAccountMenu switching cleanly.
+  const sharedSlide = { id: "normal-slide", format: "slideshow", title: "Slide", slides: [{ id: "s1", url: "/s1.png" }], posterUrl: "/s1.png", videoUrl: "" };
+  const slideAccounts = [1, 2].map(number => ({ id: `creator-slideshow-${number}`, label: `Slideshow Account ${number}`,
+    items: Array.from({ length: 3 }, (_, index) => ({ ...sharedSlide, id: `creator-slideshow-${number}-0${index + 1}`, creatorAccountId: `creator-slideshow-${number}` })) }));
+  const slideHarness = harness("slideshow", "", { local: false, selected: null, catalogue: [sharedSlide], creatorCatalogue: slideAccounts });
+  const slideCards = () => nodes(slideHarness.render()).filter(node => node.type === "ReferenceCard");
+  const slideMenu = () => nodes(slideHarness.render()).find(node => node.type === "CreatorAccountMenu");
+  assert.ok(slideMenu(), "Slideshow keeps CreatorAccountMenu");
+  assert.deepEqual(slideCards().map(node => node.props.reference.id), [sharedSlide.id]);
+  slideMenu().props.onSelect(slideAccounts[0].id);
+  assert.deepEqual(slideCards().map(node => node.props.reference.id), slideAccounts[0].items.map(item => item.id));
+  slideMenu().props.onSelect(null);
+  assert.deepEqual(slideCards().map(node => node.props.reference.id), [sharedSlide.id]);
 });
 
 test("Wall frontend rejects retired cards from stale responses and direct reference URLs", () => {

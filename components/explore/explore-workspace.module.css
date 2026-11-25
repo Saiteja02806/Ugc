@@ -100,6 +100,18 @@
 .quickStarts {
   min-width: 0;
   width: 100%;
+  margin-top: 28px;
+  padding: 20px 6px 6px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.quickStartHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 14px;
 }
 
 .characterMotion {
@@ -125,9 +137,7 @@
 .toolGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  aspect-ratio: 16 / 9;
-  gap: 8px;
+  gap: 10px;
 }
 
 .toolCard {
@@ -135,14 +145,14 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
+  min-height: 78px;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   border: 0;
   border-radius: 10px;
   background: color-mix(in srgb, var(--card) 94%, white);
-  padding: 14px;
+  padding: 14px 16px;
   text-align: left;
   transition: background-color 160ms ease;
 }
@@ -186,6 +196,9 @@
 @container explore (min-width: 840px) {
   .workflowGrid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .toolGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

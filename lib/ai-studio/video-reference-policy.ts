@@ -7,13 +7,14 @@ export function getVideoReferencePolicy(model: AIStudioVideoModel, options: Vide
   const timed = model === "seedance_2_5" || model === "wan_3_0";
   const omniVideo = model === "google_omni" && options.allowOmniVideo === true;
   const motionControl = model === "kling_motion_control";
+  const avatarSix = model === "heygen_avatar_6";
   // FLUX 3 image_urls are ordered keyframes, not identity references. The app's
   // separate approved starting frame is the only image sent to FLUX 3.
   const keyframeOnly = model === "flux_3";
   // Image capacity is independent of the one video / one audio supported by
   // this application. A source clip must not consume a face-photo slot.
   // ReAPI Omni Flash accepts no image, one image, or three images.
-  const maxImages = keyframeOnly ? 0 : motionControl ? 5 : model === "seedance_2_5" ? 30 : (model === "kling_3_0" || model === "kling_4_0") ? 2 : model === "google_omni" ? 3 : 10;
+  const maxImages = keyframeOnly ? 0 : (motionControl || avatarSix) ? 5 : model === "seedance_2_5" ? 30 : (model === "kling_3_0" || model === "kling_4_0") ? 2 : model === "google_omni" ? 3 : 10;
   return {
     allowedKinds: (keyframeOnly ? [] : ["image", ...(timed || omniVideo || motionControl ? ["video"] : []), ...(timed ? ["audio"] : [])]) as ("image" | "video" | "audio")[],
     maxImages,

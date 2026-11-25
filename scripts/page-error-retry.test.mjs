@@ -28,5 +28,5 @@ test("the page error Try again action calls the retry prop supplied by installed
   assert.ok(action);
   action.props.onClick();
   assert.equal(retries, 1);
-  assert.equal(nodes(tree).find(node => node.type === "Link").props.href, "/dashboard");
+  assert.equal(nodes(tree).find(node => node.type === "Link").props.href, "/explore");
 });

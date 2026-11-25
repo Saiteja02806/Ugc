@@ -18,6 +18,28 @@
 .textControlSection :global(textarea[aria-label="Overlay text"]),
 .textControlSection :global(textarea[aria-label="Wall of text"]) { min-height: 96px; max-height: 180px; resize: vertical; }
 .textTiming { display: grid; width: fit-content; max-width: 100%; grid-template-columns: repeat(2, minmax(0, 104px)); gap: 10px; }
+.overlayTimingBox { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card-muted); }
+.overlayTimingTrackWrap { position: relative; padding: 4px 6px 0; }
+.overlayTimingTrack { position: relative; height: 38px; border-radius: 8px; border: 1px solid var(--border); background: repeating-linear-gradient(90deg, var(--card) 0 18px, color-mix(in srgb, var(--border) 60%, transparent) 18px 19px); touch-action: none; user-select: none; cursor: pointer; }
+.overlayTimingGhost { position: absolute; top: 5px; bottom: 5px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--foreground) 25%, transparent); background: color-mix(in srgb, var(--foreground) 12%, transparent); padding: 0 6px; display: flex; align-items: center; overflow: hidden; font-size: 10px; color: var(--muted); cursor: pointer; }
+.overlayTimingGhost:hover { background: color-mix(in srgb, var(--foreground) 20%, transparent); color: var(--foreground); }
+.overlayTimingActive { position: absolute; top: 3px; bottom: 3px; border-radius: 7px; border: 1.5px solid var(--foreground); background: color-mix(in srgb, var(--foreground) 22%, var(--card)); display: flex; align-items: center; justify-content: center; overflow: visible; cursor: grab; z-index: 2; }
+.overlayTimingActive:active { cursor: grabbing; }
+.overlayTimingActiveLabel { padding: 0 14px; font-size: 11px; font-weight: 600; color: var(--foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.overlayTimingHandle { position: absolute; top: -3px; bottom: -3px; width: 14px; border-radius: 5px; border: 1.5px solid var(--foreground); background: var(--card); display: grid; place-items: center; cursor: ew-resize; z-index: 3; }
+.overlayTimingHandle::after { content: ""; width: 2px; height: 14px; border-radius: 2px; background: var(--foreground); }
+.overlayTimingHandleStart { left: -7px; }
+.overlayTimingHandleEnd { right: -7px; }
+.overlayTimingHandle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.overlayTimingPlayhead { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #ef4444; pointer-events: none; z-index: 4; }
+.overlayTimingPlayhead::before { content: ""; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 999px; background: #ef4444; }
+.overlayTimingMeta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.overlayTimingQuickRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.overlayTimingChip { height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); font-size: 11px; font-weight: 500; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+.overlayTimingChip:hover:not(:disabled) { border-color: color-mix(in srgb, var(--foreground) 45%, transparent); background: var(--card-muted); }
+.overlayTimingChip[aria-pressed="true"] { border-color: var(--foreground); background: color-mix(in srgb, var(--foreground) 16%, var(--card)); }
+.overlayTimingChip:disabled { opacity: .45; cursor: not-allowed; }
+.overlayTimingDetails > summary { cursor: pointer; font-size: 11px; color: var(--muted); }
 .utilityControlSection { display: grid; min-width: 0; gap: 14px; }
 .styleDock { min-width: 0; }
 .stylePanel { margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-muted); }

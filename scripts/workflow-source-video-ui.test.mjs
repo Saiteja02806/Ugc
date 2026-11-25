@@ -144,7 +144,15 @@ test("both Create layouts preserve instruction drafts when reusing a video and p
       "./use-talking-head-reference": { useTalkingHeadReference: () => ({ videoReference: localMedia, selectedId: null, instructions: "", query: { data: [], isPending: false, isError: false }, choose: async () => true }) },
       "./talking-head-references": { TalkingHeadReferences: "talking-references" },
       "./talking-head-script-section": { TalkingHeadScriptSection: "talking-head-script" },
-      "@/lib/explore/talking-head-script-remix": { estimateTalkingHeadSpeechSeconds: text => Math.ceil(text.trim().split(/\s+/u).length / 2.8) },
+      "./talking-head-auto-composer": { TalkingHeadAutoComposer: "talking-head-auto-composer" },
+      "./use-recent-influencer-photos": { useRecentInfluencerPhotos: () => ({ pending: false, remember() {} }) },
+      "@/lib/explore/talking-head-auto-scene": { getDefaultTalkingHeadAutoModel: () => "heygen_avatar_6", isTalkingHeadAutoModel: () => true, recommendTalkingHeadAutoDuration: () => 5, TALKING_HEAD_AUTO_MAX_PHOTOS: 5 },
+      "@/lib/explore/workflow-recipes": { DEFAULT_AVATAR_CAPTION_STYLE: "clean", getTalkingHeadAvatarMaxBackgroundItems: (m) => m === "cutout" ? 18 : 6, recipeToTalkingHeadAvatarMode: () => null },
+      "./workflow-block-strip": { WorkflowBlockStrip: "block-strip", compactTimelineBlocksForDraft: (b) => b },
+      "./workflow-image-overlays-panel": { WorkflowImageOverlaysPanel: "image-overlays" },
+      "./use-workflow-extra-assets": { useWorkflowExtraAssets: () => ({ assetsById: {}, registerAsset() {} }) },
+      "@/components/explore/workflow-background-audio-picker": { HOOK_BACKGROUND_AUDIO_SOURCES: [] },
+      "@/lib/explore/talking-head-script-remix": { estimateTalkingHeadSpeechSeconds: text => Math.ceil(text.trim().split(/\s+/u).length / 2.8), hasTalkingHeadRemixDurationLimit: () => false, TALKING_HEAD_REMIX_MAX_SECONDS: 30 },
       "./talking-head-references.module.css": css,
       "@/components/explore/use-local-workflow-images": { useLocalWorkflowImages: () => ({ asset: null, assets: [], loading: false, error: null, remove() {}, clearError() {} }) },
       "@/lib/ai-studio/video-reference-policy": { getVideoReferencePolicy: () => ({ maxImages: 6 }) },
@@ -269,6 +277,45 @@ test("Content Demo picker uses its own inventory and cache, excluding ordinary c
   assert.match(text(empty), /Upload a video on the Demo screen, then choose it here/);
   assert.doesNotMatch(text(empty), /Upload one here/);
   assert.equal(nodes(empty).some(node => node.type === "input" || node.type === "button" && /upload/i.test(text(node))), false);
+  rt.unmount();
+});
+
+test("Saved demos picker combines edited demos, demo uploads, and uploaded videos with duration guard", async () => {
+  const rt = runtime(), calls = [];
+  let query, data;
+  const policy = load("lib/explore/workflow-source-video.ts", {});
+  const edited = { id: "00000000-0000-4000-8000-000000000011", status: "ready", sourceType: "edit_export", collection: "video", mimeType: "video/mp4", url: "https://cdn.test/edited.mp4", title: "Edited App Demo", durationSeconds: 18, ratio: "9:16", updatedAt: "2026-11-24T01:00:00Z" };
+  const uploaded = { id: "00000000-0000-4000-8000-000000000012", status: "ready", sourceType: "upload", collection: "video", mimeType: "video/mp4", url: "https://cdn.test/up.mp4", title: "Uploaded Walkthrough", durationSeconds: 75, ratio: "16:9", updatedAt: "2026-11-23T12:00:00Z" };
+  const rawDemo = { id: "00000000-0000-4000-8000-000000000013", status: "ready", sourceType: "demo_upload", collection: "video", mimeType: "video/mp4", url: "https://cdn.test/demo.mp4", title: "Raw Demo Clip", durationSeconds: 24, ratio: "9:16", updatedAt: "2026-11-23T18:00:00Z" };
+  const generated = { id: "00000000-0000-4000-8000-000000000014", status: "ready", sourceType: "generated_video", collection: "video", mimeType: "video/mp4", url: "https://cdn.test/gen.mp4", title: "Generated Hook", durationSeconds: 8, ratio: "9:16", updatedAt: "2026-11-24T02:00:00Z" };
+  const mod = load("components/explore/workflow-video-asset-picker.tsx", {
+    react: rt.react, "react/jsx-runtime": jsx, "next/image": { default: "image" }, "lucide-react": { Play: "play-icon", Video: "video-icon" },
+    "@tanstack/react-query": { useQuery: input => { query = input; return { data, isPending: !data }; } },
+    "@/lib/http/read-deadline": { withReadDeadline: action => action(new AbortController().signal) },
+    "@/components/ui/button": { Button: "button" }, "@/components/ui/dialog": Object.fromEntries(["Dialog", "DialogContent", "DialogDescription", "DialogHeader", "DialogTitle"].map(n => [n, n])),
+    "@/lib/explore/workflow-source-video": policy, "@/lib/firebase/auth": { getCurrentUserIdToken: async () => "owned-token" },
+  }, {
+    fetch: async (url, init) => {
+      calls.push({ url, ...init });
+      if (url === "/api/demo/sources") return Response.json({ ok: true, assets: [rawDemo, generated] });
+      if (url === "/api/media?collection=video&sourceTypes=edit_export,upload") return Response.json({ ok: true, assets: [edited, uploaded, generated] });
+      throw new Error(`Unexpected url: ${url}`);
+    },
+  });
+  const props = { open: true, library: "saved_demos", maxDurationSeconds: 60, ownerId: "owner", onSelect() { return true; }, onOpenChange() {} };
+  rt.render(() => mod.WorkflowVideoAssetPicker(props));
+  data = await query.queryFn({ signal: new AbortController().signal });
+  assert.deepEqual(Array.from(data.map(a => a.id)), [edited.id, rawDemo.id, uploaded.id]);
+  const tree = rt.render(() => mod.WorkflowVideoAssetPicker(props));
+  assert.match(text(tree), /Choose a saved or edited demo/);
+  assert.match(text(tree), /Edited demo/);
+  assert.match(text(tree), /Demo upload/);
+  assert.match(text(tree), /Choose a video up to 60 seconds long/);
+  const rows = nodes(tree).filter(n => n.type === "button" && "aria-pressed" in n.props);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].props.disabled, false);
+  assert.equal(rows[1].props.disabled, false);
+  assert.equal(rows[2].props.disabled, true);
   rt.unmount();
 });
 

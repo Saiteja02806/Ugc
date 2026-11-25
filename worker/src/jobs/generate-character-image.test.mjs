@@ -11,9 +11,22 @@ const provider = async (model, prompt, ratio, reference) => {
 mock.module(new URL("../../dist/lib/openai-image.js", import.meta.url), { namedExports: {
   SLIDESHOW_IMAGE_MODEL: "gpt-image-2.5-sunburst",
   SLIDESHOW_FLARE_IMAGE_MODEL: "gpt-image-2.5-flare",
+  GPT_IMAGE_2_6_SUNBURST_MODEL: "gpt-image-2.6-sunburst",
+  GPT_IMAGE_2_6_FLARE_MODEL: "gpt-image-2.6-flare",
   generateOpenAiImageBuffer: (prompt, ratio, reference, override) => {
-    if (override !== undefined) assert.equal(override, "gpt-image-2.5-sunburst");
-    return provider(override ? "gpt_image_2_5" : "gpt_image", prompt, ratio, reference);
+    if (override !== undefined) {
+      assert.ok(
+        override === "gpt-image-2.5-sunburst" || override === "gpt-image-2.6-sunburst",
+        `Unexpected override ${override}`,
+      );
+    }
+    const model =
+      override === "gpt-image-2.6-sunburst"
+        ? "gpt_image_2_6"
+        : override
+          ? "gpt_image_2_5"
+          : "gpt_image";
+    return provider(model, prompt, ratio, reference);
   },
 } });
 mock.module(new URL("../../dist/lib/seedream-image.js", import.meta.url), { namedExports: {

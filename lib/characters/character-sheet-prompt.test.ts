@@ -12,9 +12,9 @@ import {
 } from "./character-sheet-prompt.ts";
 import { CharacterGenerateRequestSchema } from "./schema.ts";
 
-test("default creator model is OpenRouter-backed Gemini 3 Pro and all offered models pass schema", () => {
-  assert.equal(DEFAULT_CHARACTER_CREATOR_MODEL, "gemini_3_pro");
-  assert.deepEqual(CHARACTER_CREATOR_MODELS, ["gemini_3_pro", "seedream_5_5", "gpt_image_2_6", "nano_banana_2", "seedream_5_pro"]);
+test("default creator model is OpenRouter-backed Seedream 5.5 and all offered models pass schema", () => {
+  assert.equal(DEFAULT_CHARACTER_CREATOR_MODEL, "seedream_5_5");
+  assert.deepEqual(CHARACTER_CREATOR_MODELS, ["seedream_5_5", "gemini_3_pro", "gpt_image_2_6", "nano_banana_2", "seedream_5_pro"]);
   for (const model of CHARACTER_CREATOR_MODELS) {
     const parsed = CharacterGenerateRequestSchema.safeParse({
       mode: "custom",

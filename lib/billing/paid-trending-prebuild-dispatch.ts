@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isAutomaticTrendingGenerationPaused } from "@/lib/carousel/generation-hold";
 import { getPaidTrendingPrebuildIdempotencyKey } from "./paid-trending-prebuild";
 import { getBackgroundJobByIdempotencyKey } from "@/lib/jobs/background-jobs";
 import { dispatchQueuedBackgroundJobForRecovery } from "@/lib/jobs/background-job-service";
@@ -14,11 +15,14 @@ export type PaidTrendingPrebuildDispatchParams = {
 /**
  * Dispatch is deliberately best-effort after the billing transaction. The
  * queued job remains durable for the recovery scheduler if Cloud Tasks is
- * temporarily unavailable.
+ * temporarily unavailable. Skipped entirely while Trending generation is paused.
  */
 export async function dispatchPaidTrendingPrebuild(
   params: PaidTrendingPrebuildDispatchParams,
 ) {
+  if (isAutomaticTrendingGenerationPaused(undefined, params.userId)) {
+    return;
+  }
   try {
     const job = await getBackgroundJobByIdempotencyKey(
       getPaidTrendingPrebuildIdempotencyKey(params),

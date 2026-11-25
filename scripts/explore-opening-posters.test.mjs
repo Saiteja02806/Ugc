@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
 
-test('all five Explore waiting posters match their actual video opening pixels', async () => {
+test('all six Explore waiting posters match their actual video opening pixels', async () => {
   let count=0;
   for(const file of ['lib/explore/workflows.ts','components/explore/ai-character-card.tsx']) {
     const text=readFileSync(file,'utf8');
@@ -25,5 +25,5 @@ test('all five Explore waiting posters match their actual video opening pixels',
       count++;
     }
   }
-  assert.equal(count,5);
+  assert.equal(count,6);
 });

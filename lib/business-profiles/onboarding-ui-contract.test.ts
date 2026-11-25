@@ -38,9 +38,10 @@ test("the onboarding screen resumes only from persisted verified progress", () =
   );
 });
 
-test("a completed profile continues to the dashboard", () => {
+test("a completed profile continues to Explore", () => {
   assert.match(onboarding, /if \(loadedProfile\?\.onboardingComplete\) \{/);
-  assert.match(onboarding, /router\.replace\("\/dashboard"\)/);
+  assert.match(onboarding, /router\.replace\("\/explore"\)/);
+  assert.doesNotMatch(onboarding, /router\.replace\("\/dashboard"\)/);
   assert.doesNotMatch(onboarding, /reanalysis/);
 });
 
@@ -126,7 +127,7 @@ test("identity saves before the required primary goal completes onboarding", () 
   assert.match(onboarding, /type=\"checkbox\"/);
   assert.match(onboarding, /primaryGoals\.includes\(option\.value\)/);
   assert.match(onboarding, /disabled=\{isSaving \|\| primaryGoals\.length === 0\}/);
-  assert.match(onboarding, /router\.replace\("\/dashboard"\)/);
+  assert.match(onboarding, /router\.replace\("\/explore"\)/);
 });
 
 test("goal choices autosave to the owner profile before final completion", () => {

@@ -11,7 +11,7 @@ import { getAIStudioAccessMessage } from "@/lib/ai-studio/access-policy";
 import { CREATOR_REFERENCES } from "@/lib/ai-studio/creator-references";
 import { fetchAIStudioMediaAsset } from "@/lib/ai-studio/media-client";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
-import { createWorkflowGenerationClient, getWorkflowGenerationDraftError, persistWorkflowGenerationJobs, readWorkflowGenerationJobs, readWorkflowGenerationRequest, recoverWorkflowGenerationRequest, workflowGenerationRequestStorageKey, workflowGenerationStorageKey, type WorkflowGenerationBatch, type WorkflowGenerationDraft, type WorkflowImageSource, type WorkflowKind } from "@/lib/explore/workflow-generation-client";
+import { createWorkflowGenerationClient, getWorkflowGenerationBilledDuration, getWorkflowGenerationDraftError, persistWorkflowGenerationJobs, readWorkflowGenerationJobs, readWorkflowGenerationRequest, recoverWorkflowGenerationRequest, workflowGenerationRequestStorageKey, workflowGenerationStorageKey, type WorkflowGenerationBatch, type WorkflowGenerationDraft, type WorkflowImageSource, type WorkflowKind } from "@/lib/explore/workflow-generation-client";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { persistJobIdInUrl, useBackgroundJobs, usePersistedJobIdFromUrl } from "@/lib/jobs/background-job-client";
 import type { MediaAsset } from "@/lib/media/types";
@@ -39,6 +39,51 @@ export type WorkflowGenerationView = {
 const STORAGE_CHANGED = "ugc-explore:generation-jobs-changed";
 const JOB_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const terminal = new Set(["completed", "failed", "cancelled"]);
+
+function describeActiveJobStage(stage: string | null | undefined): { label: string; message: string } | null {
+  switch (stage) {
+    case "preparing_talking_head_scene_frame":
+    case "waiting_for_scene_frame_provider":
+      return {
+        label: "Building opening scene",
+        message: "Placing your influencer into the reference scene. You can leave and return anytime.",
+      };
+    case "preparing_cutout_portrait":
+      return {
+        label: "Preparing cutout portrait",
+        message: "Preparing your studio cutout influencer portrait. This is cached for future videos.",
+      };
+    case "generating_talking_head_voice":
+      return {
+        label: "Generating voiceover",
+        message: "Recording one continuous ElevenLabs voiceover for your script…",
+      };
+    case "waiting_for_video_provider":
+      return {
+        label: "Animating influencer",
+        message: "Animating your influencer's lip-sync and facial delivery. This usually takes 1–2 minutes.",
+      };
+    case "compositing_talking_head_video":
+      return {
+        label: "Stitching video & demo",
+        message: "Stitching your hook, demo clips, and master voiceover into one final MP4…",
+      };
+    case "validating_video_output":
+      return {
+        label: "Finalizing video",
+        message: "Checking audio/video sync before saving your finished video…",
+      };
+    case "uploading_video":
+    case "uploading_output":
+      return {
+        label: "Saving final video",
+        message: "Almost done — saving your finished video to your library…",
+      };
+    default:
+      return null;
+  }
+}
+
 const emptyView = (message: string): WorkflowGenerationView => ({
   busy: false, disabled: true, error: null, notice: null, message, results: [], selected: null,
   onGenerate() {}, selectResult() {}, refreshStatus() {},
@@ -159,7 +204,7 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
   const missingOutput = jobs.some((job) => job.status === "completed") && assetIds.length < jobs.filter((job) => job.status === "completed").length;
   const draftError = getWorkflowGenerationDraftError(draft);
   const rate = getVideoModelCreditsPerSecond(draft.settings.model);
-  const requiredCredits = draft.settings.duration * draft.settings.quantity * (rate ?? 0);
+  const requiredCredits = getWorkflowGenerationBilledDuration(draft) * draft.settings.quantity * (rate ?? 0);
   const validBilling = Boolean(billing.data && billing.data.userId === ownerId && Number.isFinite(rate) && rate! > 0 && Number.isFinite(billing.data.creditsRemaining) && billing.data.creditsRemaining >= 0);
   const billingReady = !billing.isError && validBilling && !billing.isPending;
   const insufficientCredits = billingReady && billing.data!.creditsRemaining < requiredCredits;
@@ -200,7 +245,7 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
       if (image.assetId) {
         const asset = await fetchFormatReferenceImage(image.assetId, ownerId);
         if (!active.current) throw new Error("This workflow is no longer active.");
-        return { url: asset.url };
+        return { url: asset.url, assetId: asset.id };
       }
       let file = image.file;
       if (!file) {
@@ -214,11 +259,12 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
       }
       if (!active.current) throw new Error("This workflow is no longer active.");
       const uploaded = await uploadAIStudioReferenceMedia(file, "image", undefined, ownerId);
-      return { url: uploaded.asset.url };
+      return { url: uploaded.asset.url, assetId: uploaded.asset.id };
     },
-    async uploadReference(source, kind) {
+    async uploadReference(source, kind, options) {
       if (!source.file) throw new Error(`Choose the reference ${kind} file again.`);
-      const result = await uploadAIStudioReferenceMedia(source.file, kind, 30, ownerId, { maxAudioDurationSeconds: 30, requireVideoReferenceRatio: false });
+      const maxDur = options?.maxDurationSeconds ?? 30;
+      const result = await uploadAIStudioReferenceMedia(source.file, kind, maxDur, ownerId, { maxAudioDurationSeconds: 30, requireVideoReferenceRatio: false });
       if (!active.current) throw new Error("This workflow is no longer active.");
       const duration = result.asset.durationSeconds;
       if (!duration || !Number.isFinite(duration)) throw new Error("The uploaded reference has no valid duration.");
@@ -291,9 +337,12 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
     }
   }
 
+  const activeJob = jobs.find((job) => !terminal.has(job.status));
+  const stageInfo = activeJob ? describeActiveJobStage(activeJob.stage) : null;
+
   const message = recovering ? "Recovering your saved request without starting another generation…"
     : recoveryPending ? "The previous request must be confirmed before another generation."
-    : busy ? (submitting ? "Preparing your generation request…" : "Your video is generating. You can leave and return to its saved status.")
+    : busy ? (submitting ? "Preparing your generation request…" : stageInfo?.message ?? "Your video is generating. You can leave and return to its saved status.")
     : access !== "pro" ? getAIStudioAccessMessage(access, billing.data?.status) ?? "Sign in to generate."
     : !billingReady ? "Checking generation credits…"
     : insufficientCredits ? `This generation needs ${requiredCredits} AI credits. You have ${billing.data!.creditsRemaining}.`
@@ -309,7 +358,7 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
   const pendingCount = busy ? submitting ? submittedPreview?.quantity ?? draft.settings.quantity : Math.max(1, unfinishedCount) : 0;
   const pendingPreview = {
     ...(submittedPreview ?? { aspectRatio: draft.settings.aspectRatio, referenceImageUrl: draft.startingFrame?.url ?? draft.talkingHeadAutoReference?.posterUrl ?? (draft.referenceImages ? draft.referenceImages[0]?.url ?? null : draft.creator?.url ?? null) }),
-    label: submitting ? "Preparing your video" : recovering ? "Checking your saved video" : jobs.some(job => !terminal.has(job.status)) ? "Creating your video" : "Loading your video",
+    label: submitting ? "Preparing your video" : recovering ? "Checking your saved video" : activeJob ? (stageInfo?.label ?? "Creating your video") : "Loading your video",
   };
   return children({ busy, disabled, message, error: actionError ?? statusError, notice, results, selected, pendingCount, pendingPreview,
     onGenerate: () => { void generate(); },

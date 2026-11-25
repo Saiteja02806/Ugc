@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   buildPublicStorageUrl,
   headStorageObject,
+  isTrustedStorageUrl,
   uploadBufferToStorage,
 } from "../storage/storage.ts";
 import {
@@ -16,9 +17,11 @@ import {
   type HookSourceFrame,
 } from "./hook-source-frame.ts";
 import { TALKING_HEAD_CLEAR_FRAME_OVERRIDES } from "./talking-head-auto-scene.ts";
+import { getUnifiedExploreReferenceById } from "./unified-references-db.ts";
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const TALKING_HEAD_REF_ID = /^talking-[a-z0-9-]{1,80}$/;
+const UNIFIED_LIBRARY_REF_ID = /^[a-z0-9][a-z0-9_-]{1,79}$/;
 
 export function talkingHeadAutoSourceFrameRatio(
   width: number,
@@ -37,14 +40,91 @@ export function talkingHeadAutoSourceFrameRatio(
   return width > height ? "16:9" : "9:16";
 }
 
+async function resolveDbTalkingHeadAutoSourceFrame(
+  referenceId: string,
+): Promise<HookSourceFrame | null> {
+  const dbRef = await getUnifiedExploreReferenceById(referenceId);
+  if (
+    !dbRef ||
+    dbRef.status !== "published" ||
+    dbRef.format !== "talking_head" ||
+    !dbRef.poster_url ||
+    !isTrustedStorageUrl(dbRef.poster_url)
+  ) {
+    return null;
+  }
+  const MAX_POSTER_BYTES = 25 * 1024 * 1024;
+  const response = await fetch(dbRef.poster_url, {
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw new HookSourceFrameError(
+      "Could not load the Talking Head reference poster.",
+      503,
+    );
+  }
+  const declared = response.headers.get("content-length");
+  if (declared && (!/^\d+$/.test(declared) || Number(declared) > MAX_POSTER_BYTES)) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new HookSourceFrameError(
+      "The Talking Head reference poster exceeds the allowed size.",
+      409,
+    );
+  }
+  const rawBuffer = Buffer.from(await response.arrayBuffer());
+  if (!rawBuffer.byteLength || rawBuffer.byteLength > MAX_POSTER_BYTES) {
+    throw new HookSourceFrameError(
+      "The Talking Head reference poster is empty or too large.",
+      409,
+    );
+  }
+  const sharpMod = await import("sharp");
+  const sharp = sharpMod.default;
+  const { data: png, info } = await sharp(rawBuffer)
+    .rotate()
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  if (!info.width || !info.height) {
+    throw new HookSourceFrameError(
+      "The Talking Head reference poster has invalid dimensions.",
+      409,
+    );
+  }
+  const frameSha256 = createHash("sha256").update(png).digest("hex");
+  return {
+    workflow: "talking_head",
+    referenceId,
+    sourceSha256: dbRef.source_sha256 ?? frameSha256,
+    frameSha256,
+    frameIndex: 0,
+    frameTimeSeconds: 0,
+    width: info.width,
+    height: info.height,
+    png,
+  };
+}
+
 export async function resolveTalkingHeadAutoSourceFrame(
   referenceId: string,
 ): Promise<HookSourceFrame> {
-  if (!TALKING_HEAD_REF_ID.test(referenceId)) {
+  if (!UNIFIED_LIBRARY_REF_ID.test(referenceId)) {
     throw new HookSourceFrameError(
       "Choose a Talking Head video from the reference library.",
       400,
     );
+  }
+  const isLegacyStaticId = TALKING_HEAD_REF_ID.test(referenceId);
+  if (!isLegacyStaticId) {
+    const dbFrame = await resolveDbTalkingHeadAutoSourceFrame(referenceId);
+    if (!dbFrame) {
+      throw new HookSourceFrameError(
+        "Choose a Talking Head video from the reference library.",
+        400,
+      );
+    }
+    return dbFrame;
   }
   const override = TALKING_HEAD_CLEAR_FRAME_OVERRIDES[referenceId];
   if (override) {
@@ -101,14 +181,20 @@ export async function resolveTalkingHeadAutoSourceFrame(
     };
   }
 
-  const frame = await getHookSourceFrame(referenceId);
-  if (frame.workflow !== "talking_head") {
-    throw new HookSourceFrameError(
-      "Choose a Talking Head video from the reference library.",
-      400,
-    );
+  try {
+    const frame = await getHookSourceFrame(referenceId);
+    if (frame.workflow !== "talking_head") {
+      throw new HookSourceFrameError(
+        "Choose a Talking Head video from the reference library.",
+        400,
+      );
+    }
+    return frame;
+  } catch (error) {
+    const dbFrame = await resolveDbTalkingHeadAutoSourceFrame(referenceId);
+    if (dbFrame) return dbFrame;
+    throw error;
   }
-  return frame;
 }
 
 export async function ensureTalkingHeadAutoSourceFrameUrl(

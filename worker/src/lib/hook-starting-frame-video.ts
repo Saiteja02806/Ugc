@@ -3,8 +3,8 @@ export function isHookStartingFrameVideoModel(model: unknown): model is "google_
   return model === "google_omni" || model === "seedance_2_5" || model === "wan_3_0" || model === "kling_3_0" || model === "kling_4_0" || model === "flux_3";
 }
 
-export function hookStartingFrameVideoProvider(model: unknown, mode?: unknown) {
-  if (mode === "first_frame_with_identity" && model === "google_omni") return "gemini" as const;
+export function hookStartingFrameVideoProvider(model: unknown, _mode?: unknown) {
+  void _mode;
   return isHookStartingFrameVideoModel(model) ? "reapi" as const : null;
 }
 
@@ -23,14 +23,15 @@ export function hookStartingFrameDefaultDuration(model: unknown): 3 | 4 | 5 {
 }
 
 /** Identity photos the app accepts beside an approved starting frame. */
-export function hookStartingFrameFaceReferenceLimit(model: unknown, mode?: unknown): number {
+export function hookStartingFrameFaceReferenceLimit(model: unknown, _mode?: unknown): number {
+  void _mode;
   if (!isHookStartingFrameVideoModel(model)) return 0;
   // FLUX 3 treats every image_url as an ordered keyframe, not an identity
   // reference. Only the approved starting frame is sent.
   if (model === "flux_3") return 0;
-  // The direct Gemini route needs its explicit identity mode; the ReAPI routes
-  // carry the frame as the first image of a reference job.
-  if (model === "google_omni") return mode === "first_frame_with_identity" ? 5 : 0;
+  // Direct Gemini first_frame_with_identity is retired; ReAPI Omni supports
+  // frame-only animation (no extra portrait references beside a first frame).
+  if (model === "google_omni") return 0;
   return 5;
 }
 

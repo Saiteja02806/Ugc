@@ -9,21 +9,21 @@ export const metadata: Metadata = {
   alternates: { canonical: "/pricing" },
   title: "Pricing",
   description:
-    "Starter $29, Growth $49, and Startup $99. See each plan as 3-second hooks, 6-second videos, or monthly AI credits.",
+    "Starter $29, Growth $49, and Startup $99. Create Hook videos, Talking Head + Demo, Cutout explainers, Slideshows, and AI Characters with shared monthly AI credits.",
   openGraph: {
     type: "website",
     url: "/pricing",
     siteName: "Vidmake",
     title: "Pricing",
     description:
-      "Starter $29, Growth $49, and Startup $99. See each plan as 3-second hooks, 6-second videos, or monthly AI credits.",
+      "Starter $29, Growth $49, and Startup $99. Create Hook videos, Talking Head + Demo, Cutout explainers, Slideshows, and AI Characters with shared monthly AI credits.",
     images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "Vidmake pricing" }],
   },
   twitter: {
     card: "summary_large_image",
     title: "Pricing | Vidmake",
     description:
-      "Starter $29, Growth $49, and Startup $99. See each plan as 3-second hooks, 6-second videos, or monthly AI credits.",
+      "Starter $29, Growth $49, and Startup $99. Create Hook videos, Talking Head + Demo, Cutout explainers, Slideshows, and AI Characters with shared monthly AI credits.",
     images: ["/twitter-image"],
   },
 };

@@ -37,7 +37,10 @@ export type HookSourceFrame = {
 };
 
 type Source = Pick<HookReferenceReleaseItem, "id" | "videoStorageKey" | "videoSha256" | "width" | "height"> & {
-  workflow?: "hook" | "wall_text" | "talking_head"; localFile?: string;
+  workflow?: "hook" | "wall_text" | "talking_head";
+  localFile?: string;
+  unifiedDb?: boolean;
+  directVideoUrl?: string;
 };
 type Frame = Omit<HookSourceFrame, "referenceId">;
 
@@ -45,7 +48,43 @@ export async function resolveStartingFrameSource(referenceId: string): Promise<S
   const hook = getHookReferenceGalleryItems().find(item => item.id === referenceId);
   if (hook) return checkedSource(referenceId, [hook]);
   const { getAdditionalStartingFrameSources } = await import("./starting-frame-reference-source.ts");
-  return checkedSource(referenceId, getAdditionalStartingFrameSources());
+  const additional = getAdditionalStartingFrameSources();
+  if (additional.some(item => item.id === referenceId)) {
+    return checkedSource(referenceId, additional);
+  }
+  if (!/^[a-zA-Z0-9_-]{1,200}$/.test(referenceId)) {
+    throw new HookSourceFrameError("Choose a video from the reference library.", 400);
+  }
+  try {
+    const { getUnifiedExploreReferenceById } = await import("./unified-references-db.ts");
+    const dbRow = await getUnifiedExploreReferenceById(referenceId);
+    if (
+      dbRow &&
+      dbRow.status === "published" &&
+      (dbRow.format === "hook" || dbRow.format === "wall_text" || dbRow.format === "talking_head") &&
+      typeof dbRow.video_url === "string" &&
+      /^https:\/\//i.test(dbRow.video_url) &&
+      typeof dbRow.source_sha256 === "string" &&
+      /^[a-f0-9]{64}$/i.test(dbRow.source_sha256)
+    ) {
+      const parsedUrl = new URL(dbRow.video_url);
+      const storageKeyMatch = parsedUrl.pathname.match(/\/(explore\/.+)$/i);
+      const storageKey = storageKeyMatch?.[1] ?? `explore/unified-library/${dbRow.id}/${dbRow.source_sha256.toLowerCase()}.mp4`;
+      return {
+        id: dbRow.id,
+        workflow: dbRow.format,
+        videoStorageKey: storageKey,
+        videoSha256: dbRow.source_sha256.toLowerCase(),
+        width: 0,
+        height: 0,
+        unifiedDb: true,
+        directVideoUrl: dbRow.video_url,
+      };
+    }
+  } catch {
+    // Fall through to standard 404 when DB is unavailable or unconfigured.
+  }
+  return checkedSource(referenceId, additional);
 }
 
 function checkedSource(referenceId: string, items: Source[]) {
@@ -215,7 +254,7 @@ export function createHookSourceFrameService(options: {
       return { ...checkedFrame(object.bytes, source), referenceId, workflow: "hook", frameIndex: object.frame.index, frameTimeSeconds: object.frame.timeSeconds };
     }
     const source = options.items ? checkedSource(referenceId, options.items()) : await resolveStartingFrameSource(referenceId);
-    if (!options.items && (!options.storedOnly && source.workflow === "talking_head" || isHookVocalReactionId(referenceId))) {
+    if (!options.items && !source.unifiedDb && (!options.storedOnly && source.workflow === "talking_head" || isHookVocalReactionId(referenceId))) {
       const prepared = talkingFrames.items.find(item => (item.id === referenceId || isHookVocalReactionId(referenceId)) && item.sourceSha256 === source.videoSha256);
       if (!prepared || prepared.frameIndex !== 0 || prepared.frameTimeSeconds !== 0 || prepared.path !== `/explore/talking-head-frames/v1/${prepared.id}.png`) throw new HookSourceFrameError("This reference's starting frame needs preparation.", 503);
       const frame = checkedFrame(await readFile(join(process.cwd(), "public/explore/talking-head-frames/v1", `${prepared.id}.png`)), source);
@@ -254,7 +293,7 @@ export function createHookSourceFrameService(options: {
           const stored = await wallStore.read(source.videoSha256);
           if (stored) return remember(key, checkedFrame(stored.png, source));
         }
-        if (options.readStoredFrame || options.storedOnly || !options.items && (!source.workflow || source.workflow === "hook") && process.env.EXPLORE_STORED_SOURCE_FRAMES_ENABLED === "true") {
+        if (options.readStoredFrame || options.storedOnly || !options.items && !source.unifiedDb && (!source.workflow || source.workflow === "hook") && process.env.EXPLORE_STORED_SOURCE_FRAMES_ENABLED === "true") {
           const read = options.readStoredFrame ?? (await import("./hook-source-frame-store.ts")).createStoredHookFrames().read;
           const stored = await read(source.videoSha256);
           if (!stored) throw new HookSourceFrameError("This reference's starting frame is not prepared yet. Try another reference or retry after preparation.", 503);
@@ -271,6 +310,8 @@ export function createHookSourceFrameService(options: {
           const metadata = await stat(path);
           if (!metadata.isFile() || metadata.size < 32 || metadata.size > MAX_VIDEO_BYTES) throw new HookSourceFrameError("The original video is incomplete or too large.");
           bytes = await readFile(path);
+        } else if (source.unifiedDb && source.directVideoUrl) {
+          bytes = await (options.download ?? downloadSource)(source.directVideoUrl);
         } else bytes = await (options.download ?? downloadSource)((options.sourceUrl ?? buildPublicStorageUrl)(source.videoStorageKey));
         if (bytes.length > MAX_VIDEO_BYTES || createHash("sha256").update(bytes).digest("hex") !== source.videoSha256) {
           throw new HookSourceFrameError("The Hook source changed. Refresh the library before continuing.", 409);

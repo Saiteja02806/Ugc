@@ -10,6 +10,7 @@ import { readPublicVideoViews } from "../lib/explore/public-video-views.ts";
 import { getVideoReferenceViews, getAllHookReferenceViews } from "../lib/explore/hook-reference-views.ts";
 import { isPaidBillingPlan } from "../lib/billing/policy.ts";
 import { visibleTalkingHeadReferences } from "../lib/explore/talking-head-reference.ts";
+import * as recipes from "../lib/explore/workflow-recipes.ts";
 
 const item = (id, count) => ({ id, format: "hook", title: id, category: null, categoryLabel: null, slides: [], sourceSha256: "a".repeat(64), posterUrl: "/poster.png", videoUrl: "/video.mp4", sourceUrl: `https://www.tiktok.com/@creator/video/${100000 + id}`, ...(count === undefined ? {} : { viewCount: count }) });
 const ids = items => Array.from(items, value => value.id);
@@ -31,15 +32,20 @@ test("numeric sorting keeps missing, no-source and invalid counts last in both d
   assert.deepEqual(ids(input), [1, 2, 3, 4, 5, 6, 7]);
 });
 
-test("fixed free ten cannot expand by sorting/filtering, resizing, or including archived saved work", () => {
+test("fixed free six cannot expand by sorting/filtering, resizing, or including archived saved work", () => {
   const input = Array.from({ length: 27 }, (_, index) => item(index, index * 100));
   input.push({ ...item(100, 999999), archived: true });
   const preview = feed.videoReferencePreview(input, false);
-  assert.equal(preview.length, 10);
-  assert.deepEqual(ids(preview), [26, 25, 24, 23, 22, 21, 20, 19, 18, 17]);
+  assert.equal(preview.length, 6);
+  assert.deepEqual(ids(preview), [26, 25, 24, 23, 22, 21]);
   assert.deepEqual(new Set(ids(feed.sortReferenceViews(preview, "lowest"))), new Set(ids(preview)));
   assert.equal(feed.videoReferencePreview(input, true).length, 27);
   assert.equal(input.find(value => value.id === 100).archived, true, "saved lookup metadata remains intact");
+  const stripped = feed.buildFreeReferencePreviewPayload(input, { format: "hook", unlimited: false });
+  assert.equal(stripped.items.length, 6);
+  assert.equal(stripped.hasLockedReferences, true);
+  assert.equal(stripped.items.every(value => value.sourceUrl === undefined && value.instagramUrl === undefined && value.sourceLocked === true && value.sourcePlatform === "tiktok"), true);
+  assert.deepEqual(ids(feed.sortReferenceViews(stripped.items, "highest")), [26, 25, 24, 23, 22, 21]);
 });
 
 test("Hook default prioritizes views across platforms and upload batches; sibling orders remain unchanged", () => {
@@ -96,25 +102,27 @@ test("actual Talking Head handlers sort/filter the permitted set and preserve pr
   let cursor = 0, unlimited = false, chosen, states = [];
   const sample = Array.from({ length: 22 }, (_, index) => item(index, index === 21 ? undefined : index * 100));
   const loaded = load("components/explore/talking-head-references.tsx", {
-    react: { useState(value) { const index = cursor++; if (!(index in states)) states[index] = value; return [states[index], value => { states[index] = typeof value === "function" ? value(states[index]) : value; }]; } },
+    react: { useEffect() {}, useState(value) { const index = cursor++; if (!(index in states)) states[index] = value; return [states[index], value => { states[index] = typeof value === "function" ? value(states[index]) : value; }]; } },
     "react/jsx-runtime": { jsx, jsxs: jsx }, "lucide-react": { RotateCcw: "rotate" },
     "@/components/generation/use-ai-studio-access": { useAIStudioAccess: () => "pro" },
     "./reference-feed-upgrade": { useFullVideoReferenceFeed: () => ({ unlimited }), ReferenceFeedUpgrade: "upgrade" },
-    "./recreate-workspace": { FilterMenu: "filter", ReferenceCard: "card", ReferencePreviewDialog: "preview", ReferenceGridSkeleton: "loading", LoadError: "error" },
+    "./recreate-workspace": { FilterMenu: "filter", ProductFitFocusToggle: "fit-toggle", ReferenceCard: "card", ReferencePreviewDialog: "preview", ReferenceGridSkeleton: "loading", LoadError: "error" },
     "@/lib/explore/recreate-types": types, "@/lib/explore/video-reference-feed": feed,
     "@/lib/explore/talking-head-reference": { visibleTalkingHeadReferences },
+    "@/lib/explore/workflow-recipes": recipes,
+    "@/lib/utils": { cn: (...values) => values.filter(Boolean).join(" ") },
     "./talking-head-references.module.css": { default: {} }, "./workflow-studio.module.css": { default: {} },
     "./lazy-hook-starting-frame-workspace": { preloadHookStartingFrameWorkspace: async () => {} }, "./use-starting-frame-preload": { useStartingFramePreload: () => () => {} },
   });
   function render(overrides = {}) { cursor = 0; return nodes(loaded.TalkingHeadReferences({ items: sample, loading: false, failed: false, disabled: false, startingFrameEnabled: true, onChoose: id => { chosen = id; }, ...overrides })); }
   const cards = tree => tree.filter(node => node.type === "card");
   let tree = render();
-  assert.deepEqual(cards(tree).map(node => node.props.reference.id), [20, 19, 18, 17, 16, 15, 14, 13, 12, 11]);
+  assert.deepEqual(cards(tree).map(node => node.props.reference.id), [20, 19, 18, 17, 16, 15]);
   tree.find(node => node.type === "filter").props.views.onSort("lowest"); tree = render();
-  assert.deepEqual(cards(tree).map(node => node.props.reference.id), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  assert.deepEqual(cards(tree).map(node => node.props.reference.id), [15, 16, 17, 18, 19, 20]);
   cards(tree)[0].props.onPreview(); tree = render();
-  assert.equal(tree.find(node => node.type === "preview").props.reference.id, 11);
-  tree.find(node => node.type === "button" && node.props["data-reference-recreate"] !== undefined).props.onClick(); assert.equal(chosen, 11);
+  assert.equal(tree.find(node => node.type === "preview").props.reference.id, 15);
+  tree.find(node => node.type === "button" && node.props["data-reference-recreate"] !== undefined).props.onClick(); assert.equal(chosen, 15);
   tree.find(node => node.type === "filter").props.views.onFilter("unavailable"); assert.equal(cards(render()).length, 0);
   unlimited = true; tree = render(); assert.deepEqual(cards(tree).map(node => node.props.reference.id), [21]);
   tree.find(node => node.type === "filter").props.onClear(); assert.equal(cards(render()).length, 22);

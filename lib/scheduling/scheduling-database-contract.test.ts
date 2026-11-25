@@ -449,7 +449,7 @@ test("the scheduling workspace waits for Firebase auth restoration", () => {
   );
   assert.match(
     workspaceRouteBoundary,
-    /requireBusinessProfile=\{route\.access === "profile"\}/,
+    /route\.access === "profile"[\s\S]*requireBusinessProfile=\{requiresSignedInOnboarding\}/,
   );
 });
 

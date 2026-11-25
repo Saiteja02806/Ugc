@@ -1,5 +1,5 @@
-import { TrendingScreenAccess } from "@/components/trending/trending-screen-access";
+import { redirect } from "next/navigation";
 
 export default function DashboardPage() {
-  return <TrendingScreenAccess />;
+  redirect("/explore");
 }

@@ -55,6 +55,24 @@ import {
   type TalkingHeadBusinessTone,
 } from "@/lib/explore/talking-head-auto-scene";
 import {
+  DEFAULT_AVATAR_CAPTION_STYLE,
+  DEFAULT_ELEVENLABS_AVATAR_MODEL_ID,
+  estimateTalkingHeadAvatarDurations,
+  getTalkingHeadAvatarMaxBackgroundItems,
+  getTalkingHeadAvatarValidationError,
+  isAvatarCaptionStyle,
+  isCutoutAvatarLayout,
+  isTalkingHeadAvatarMode,
+  isTalkingHeadSceneSetting,
+  TALKING_HEAD_CUTOUT_MAX_TOTAL_SECONDS,
+  talkingHeadAvatarModeRequiresBackgroundMedia,
+  talkingHeadAvatarModeRequiresSceneReference,
+  type AvatarCaptionStyle,
+  type CutoutAvatarLayout,
+  type TalkingHeadAvatarMode,
+  type TalkingHeadSceneSetting,
+} from "@/lib/explore/workflow-recipes";
+import {
   buildWallTextAutoAnimationPrompt,
   getWallTextAutoDurations,
   isWallTextAutoModel,
@@ -85,6 +103,7 @@ import {
 
 type GenerateVideoRequest = {
   autoTalkingHeadScene?: unknown;
+  talkingHeadAvatar?: unknown;
   wallTextAutoReference?: unknown;
   talkingHeadDeliveryStyle?: unknown;
   talkingHeadScript?: unknown;
@@ -235,6 +254,37 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
   }
   const isAutoTalkingHead = body?.autoTalkingHeadScene === true;
   if (
+    body?.talkingHeadAvatar !== undefined &&
+    body.talkingHeadAvatar !== null &&
+    (typeof body.talkingHeadAvatar !== "object" || Array.isArray(body.talkingHeadAvatar))
+  ) {
+    return NextResponse.json({ ok: false, error: "Choose valid Talking Head Avatar 6 settings." }, { status: 400 });
+  }
+  const rawTalkingHeadAvatar =
+    body?.talkingHeadAvatar && typeof body.talkingHeadAvatar === "object" && !Array.isArray(body.talkingHeadAvatar)
+      ? (body.talkingHeadAvatar as {
+          mode?: unknown;
+          voiceId?: unknown;
+          voiceModelId?: unknown;
+          voiceSpeed?: unknown;
+          hookScript?: unknown;
+          demoScript?: unknown;
+          outroScript?: unknown;
+          variants?: unknown;
+          sceneSetting?: unknown;
+          cutoutLayout?: unknown;
+          cutoutOutline?: unknown;
+          burnCaptions?: unknown;
+          captionStyle?: unknown;
+          deliveryStyle?: unknown;
+          backgroundMedia?: unknown;
+        })
+      : null;
+  const isTalkingHeadAvatar = Boolean(rawTalkingHeadAvatar);
+  if (body?.model === "heygen_avatar_6" && !isTalkingHeadAvatar) {
+    return NextResponse.json({ ok: false, error: "Avatar 6 requires Talking Head voice and script settings." }, { status: 400 });
+  }
+  if (
     body?.wallTextAutoReference !== undefined &&
     body.wallTextAutoReference !== null &&
     (typeof body.wallTextAutoReference !== "object" || Array.isArray(body.wallTextAutoReference))
@@ -251,11 +301,14 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
   const uploadedFrameWorkflow = body?.exploreFormat === "wall_text" ? "wall_text" : body?.workflow === "talking_head" ? "talking_head" : "hook";
   if (body?.talkingHeadScript !== undefined && ((!usesStartingFrame && !isAutoTalkingHead) || body.workflow !== "talking_head" || typeof body.talkingHeadScript !== "string")) return NextResponse.json({ ok: false, error: "Use an approved Talking Head starting frame or reference with a spoken script." }, { status: 400 });
   if (body?.talkingHeadScript !== undefined && !isAutoTalkingHead && body.talkingHeadScriptReviewed !== true) return NextResponse.json({ ok: false, error: "Review the spoken words and confirm demo narration is excluded before generating." }, { status: 400 });
-  const directIdentityFrame = body?.startingFrameMode === "first_frame_with_identity";
-  if (directIdentityFrame && (!usesStartingFrame || body?.model !== "google_omni")) return NextResponse.json({ ok: false, error: "Use direct Gemini Omni with an approved starting frame." }, { status: 400 });
-  if (directIdentityFrame && body?.exploreFormat === "hook" && body?.workflow !== "talking_head") return NextResponse.json({ ok: false, error: "The direct Gemini identity route is not available in the Hook video workflow. Choose FLUX 3, Kling, Seedance or WAN." }, { status: 400 });
+  if (body?.startingFrameMode === "first_frame_with_identity") {
+    return NextResponse.json(
+      { ok: false, error: "Direct Gemini Omni identity mode has been retired. Choose Kling 4.0, Seedance 2.5, WAN 3.0, or regular Omni Flash on ReAPI." },
+      { status: 400 },
+    );
+  }
   const frameVoiceReference = body?.startingFrameMode === "image_voice_reference";
-  if (body?.startingFrameMode !== undefined && !directIdentityFrame && (!frameVoiceReference || !usesStartingFrame || usesUploadedFrame ||
+  if (body?.startingFrameMode !== undefined && (!frameVoiceReference || !usesStartingFrame || usesUploadedFrame ||
     (body.model !== "wan_3_0" && body.model !== "seedance_2_5") || body.generateAudio !== true ||
     !Array.isArray(body.referenceAudioUrls) || body.referenceAudioUrls.length !== 1)) {
     return NextResponse.json({ ok: false, error: "Use WAN 3.0 or Seedance 2.5 with Sound on and one voice reference." }, { status: 400 });
@@ -275,7 +328,7 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
     }
     const faceCount = Array.isArray(body.referenceImageUrls) ? body.referenceImageUrls.length : 0;
     if (faceCount && body.model === "kling_3_0") {
-      return NextResponse.json({ ok: false, error: "Kling 3.0 animates the approved frame alone. Choose Kling 4.0, Seedance 2.5, WAN 3.0 or Omni to use identity photos." }, { status: 400 });
+      return NextResponse.json({ ok: false, error: "Kling 3.0 animates the approved frame alone. Choose Kling 4.0, Seedance 2.5, or WAN 3.0 to use identity photos." }, { status: 400 });
     }
     if (faceCount && (!frameVoiceReference && (!hookStartingFrameFaceReferenceLimit(body.model, body.startingFrameMode) || faceCount > hookStartingFrameFaceReferenceLimit(body.model, body.startingFrameMode)) ||
       frameVoiceReference && faceCount + 1 > getVideoReferencePolicy(body.model as AIStudioVideoModel, { hasTimedReferences: true }).maxImages)) {
@@ -300,10 +353,10 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
     if (usesStartingFrame || body?.startingFrameMode !== undefined) {
       return NextResponse.json({ ok: false, error: "Automatic Talking Head generation cannot be combined with a manual starting frame." }, { status: 400 });
     }
-    if (body?.exploreFormat !== "hook" || body?.workflow !== "talking_head" || !isTalkingHeadAutoModel(body?.model)) {
+    if (body?.exploreFormat !== "hook" || body?.workflow !== "talking_head" || !isTalkingHeadAutoModel(body?.model) || body?.model === "heygen_avatar_6") {
       return NextResponse.json({ ok: false, error: "Choose Seedance 2.5, WAN 3.0, or Kling 4.0 in the Talking Head workflow." }, { status: 400 });
     }
-    if (typeof body.referenceId !== "string" || !/^talking-[a-z0-9-]{1,80}$/.test(body.referenceId)) {
+    if (typeof body.referenceId !== "string" || !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(body.referenceId)) {
       return NextResponse.json({ ok: false, error: "Choose a Talking Head video from the reference library." }, { status: 400 });
     }
     const autoPhotoCount = Array.isArray(body.referenceImageUrls) ? body.referenceImageUrls.length : 0;
@@ -334,6 +387,348 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
         return NextResponse.json({ ok: false, error: "Turn Sound on to use your voice reference." }, { status: 400 });
       }
     }
+  }
+  let parsedAvatarConfig: {
+    mode: TalkingHeadAvatarMode;
+    voiceId: string;
+    voiceModelId: "eleven_flash_v2_5" | "eleven_multilingual_v2";
+    voiceSpeed: number;
+    hookScript: string;
+    demoScript?: string;
+    outroScript?: string;
+    variants?: Array<{
+      label?: string;
+      angle?: string;
+      hookScript: string;
+      demoScript?: string;
+      outroScript?: string;
+      deliveryStyle?: string;
+      beatLines?: string[];
+    }>;
+    sceneSetting?: TalkingHeadSceneSetting;
+    cutoutLayout: CutoutAvatarLayout;
+    cutoutOutline: boolean;
+    burnCaptions: boolean;
+    captionStyle: AvatarCaptionStyle;
+    deliveryStyle?: string;
+    rawBackgroundMedia: Array<{
+      assetId: string;
+      url: string;
+      kind: "image" | "video";
+      durationSeconds?: number;
+      trimStartSec?: number;
+      trimEndSec?: number;
+      scriptLine?: string;
+    }>;
+    billedAvatarSeconds: number;
+  } | null = null;
+  if (isTalkingHeadAvatar && rawTalkingHeadAvatar) {
+    if (usesStartingFrame || body?.startingFrameMode !== undefined || isAutoTalkingHead || isAutoWallText) {
+      return NextResponse.json({ ok: false, error: "Avatar 6 Talking Head cannot be combined with a manual starting frame or other auto-scene modes." }, { status: 400 });
+    }
+    if (body?.exploreFormat !== "hook" || body?.workflow !== "talking_head" || body?.model !== "heygen_avatar_6") {
+      return NextResponse.json({ ok: false, error: "Avatar 6 is available in the Talking Head workflow only." }, { status: 400 });
+    }
+    if (!isTalkingHeadAvatarMode(rawTalkingHeadAvatar.mode)) {
+      return NextResponse.json({ ok: false, error: "Choose a valid Talking Head format (Full, Talk + Demo, Talk → Demo → Talk, or Cutout Explainer)." }, { status: 400 });
+    }
+    const avatarMode = rawTalkingHeadAvatar.mode;
+    const needsSceneRef = talkingHeadAvatarModeRequiresSceneReference(avatarMode);
+    const hasValidRefId = typeof body.referenceId === "string" && /^[a-z0-9][a-z0-9_-]{1,79}$/.test(body.referenceId);
+    const rawSceneSetting = rawTalkingHeadAvatar.sceneSetting;
+    if (rawSceneSetting !== undefined && rawSceneSetting !== null && !isTalkingHeadSceneSetting(rawSceneSetting)) {
+      return NextResponse.json({ ok: false, error: "Choose a valid Talking Head scene setting." }, { status: 400 });
+    }
+    const parsedSceneSetting: TalkingHeadSceneSetting | undefined =
+      !hasValidRefId && avatarMode !== "cutout" && isTalkingHeadSceneSetting(rawSceneSetting)
+        ? rawSceneSetting
+        : undefined;
+    if (body.referenceId !== undefined && body.referenceId !== null && !hasValidRefId) {
+      return NextResponse.json({ ok: false, error: "Choose a valid Talking Head reference scene." }, { status: 400 });
+    }
+    if (needsSceneRef && !hasValidRefId && !parsedSceneSetting) {
+      return NextResponse.json({ ok: false, error: "Choose a Talking Head reference scene, pick a setting, or switch format to Cutout Explainer." }, { status: 400 });
+    }
+    const avatarPhotoCount = Array.isArray(body.referenceImageUrls) ? body.referenceImageUrls.length : 0;
+    if (avatarPhotoCount < 1 || avatarPhotoCount > TALKING_HEAD_AUTO_MAX_PHOTOS) {
+      return NextResponse.json({ ok: false, error: `Choose 1 to ${TALKING_HEAD_AUTO_MAX_PHOTOS} influencer photos before generating.` }, { status: 400 });
+    }
+    if (body.imageReferencePurpose !== "person") {
+      return NextResponse.json({ ok: false, error: "Talking Head requires influencer person photos." }, { status: 400 });
+    }
+    if (
+      body.avatarImageUrl ||
+      body.referenceVideoUrl ||
+      body.referenceVideoAssetId ||
+      body.referenceVideoDurationSeconds != null ||
+      body.referenceVideoMode !== undefined ||
+      body.useGalleryVideoReference === true ||
+      (Array.isArray(body.referenceAudioUrls) && body.referenceAudioUrls.length > 0) ||
+      (Array.isArray(body.referenceAudioAssetIds) && body.referenceAudioAssetIds.length > 0)
+    ) {
+      return NextResponse.json({ ok: false, error: "Avatar 6 uses your influencer photos, ElevenLabs voice, and optional demo media only." }, { status: 400 });
+    }
+    const maxBgItems =
+      avatarMode === "cutout"
+        ? getTalkingHeadAvatarMaxBackgroundItems("cutout")
+        : getTalkingHeadAvatarMaxBackgroundItems(avatarMode) || 6;
+    const rawBgList = rawTalkingHeadAvatar.backgroundMedia === undefined ? [] : rawTalkingHeadAvatar.backgroundMedia;
+    if (!Array.isArray(rawBgList) || rawBgList.length > maxBgItems) {
+      return NextResponse.json({ ok: false, error: `Use up to ${maxBgItems} demo videos or screenshots.` }, { status: 400 });
+    }
+    const voiceSpeed = rawTalkingHeadAvatar.voiceSpeed === undefined ? 1 : Number(rawTalkingHeadAvatar.voiceSpeed);
+    const voiceIdStr = typeof rawTalkingHeadAvatar.voiceId === "string" ? rawTalkingHeadAvatar.voiceId : "";
+    const cutoutMaxTotalSeconds =
+      avatarMode === "cutout" ? TALKING_HEAD_CUTOUT_MAX_TOTAL_SECONDS : undefined;
+    const validationError = getTalkingHeadAvatarValidationError({
+      mode: avatarMode,
+      voiceId: voiceIdStr,
+      hookScript: typeof rawTalkingHeadAvatar.hookScript === "string" ? rawTalkingHeadAvatar.hookScript : "",
+      demoScript: typeof rawTalkingHeadAvatar.demoScript === "string" ? rawTalkingHeadAvatar.demoScript : undefined,
+      outroScript: typeof rawTalkingHeadAvatar.outroScript === "string" ? rawTalkingHeadAvatar.outroScript : undefined,
+      backgroundMediaCount: rawBgList.length,
+      hasSceneReference: !needsSceneRef || hasValidRefId,
+      sceneSetting: parsedSceneSetting,
+      voiceSpeed,
+      ...(cutoutMaxTotalSeconds !== undefined ? { maxTotalSeconds: cutoutMaxTotalSeconds } : {}),
+    });
+    if (validationError) {
+      return NextResponse.json({ ok: false, error: validationError }, { status: 400 });
+    }
+    let parsedVariants:
+      | Array<{
+          label?: string;
+          angle?: string;
+          hookScript: string;
+          demoScript?: string;
+          outroScript?: string;
+          deliveryStyle?: string;
+          beatLines?: string[];
+        }>
+      | undefined;
+    if (rawTalkingHeadAvatar.variants !== undefined) {
+      if (body?.quantity !== undefined && !isAIStudioGenerationQuantity(body.quantity)) {
+        return NextResponse.json({ ok: false, error: "Choose 1, 2, 3 or 4 videos." }, { status: 400 });
+      }
+      const requestedQty = parseAIStudioGenerationQuantity(body?.quantity);
+      const rawVariants = rawTalkingHeadAvatar.variants;
+      if (
+        !Array.isArray(rawVariants) ||
+        rawVariants.length < 2 ||
+        rawVariants.length > 4 ||
+        rawVariants.length !== requestedQty
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "Script versions must match the selected number of videos (2 to 4)." },
+          { status: 400 },
+        );
+      }
+      parsedVariants = [];
+      for (let i = 0; i < rawVariants.length; i += 1) {
+        const item = rawVariants[i];
+        if (!item || typeof item !== "object" || Array.isArray(item)) {
+          return NextResponse.json({ ok: false, error: `Version ${i + 1} script is invalid.` }, { status: 400 });
+        }
+        const rec = item as {
+          label?: unknown;
+          angle?: unknown;
+          hookScript?: unknown;
+          demoScript?: unknown;
+          outroScript?: unknown;
+          deliveryStyle?: unknown;
+          beatLines?: unknown;
+        };
+        const vHook = typeof rec.hookScript === "string" ? rec.hookScript.trim() : "";
+        const vDemo = typeof rec.demoScript === "string" && rec.demoScript.trim() ? rec.demoScript.trim() : undefined;
+        const vOutro = typeof rec.outroScript === "string" && rec.outroScript.trim() ? rec.outroScript.trim() : undefined;
+        const vErr = getTalkingHeadAvatarValidationError({
+          mode: avatarMode,
+          voiceId: voiceIdStr,
+          hookScript: vHook,
+          demoScript: vDemo,
+          outroScript: vOutro,
+          backgroundMediaCount: rawBgList.length,
+          hasSceneReference: !needsSceneRef || hasValidRefId,
+          sceneSetting: parsedSceneSetting,
+          voiceSpeed,
+          ...(cutoutMaxTotalSeconds !== undefined ? { maxTotalSeconds: cutoutMaxTotalSeconds } : {}),
+        });
+        if (vErr) {
+          return NextResponse.json({ ok: false, error: `Version ${i + 1}: ${vErr}` }, { status: 400 });
+        }
+        const cleanLabel =
+          typeof rec.label === "string" && rec.label.trim()
+            ? rec.label.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/gu, "").replace(/\s+/gu, " ").trim().slice(0, 80)
+            : undefined;
+        const cleanAngle =
+          typeof rec.angle === "string" && rec.angle.trim()
+            ? rec.angle.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/gu, "").replace(/\s+/gu, " ").trim().slice(0, 160)
+            : undefined;
+        let cleanVariantDelivery: string | undefined;
+        if (rec.deliveryStyle !== undefined && rec.deliveryStyle !== null && rec.deliveryStyle !== "") {
+          try {
+            cleanVariantDelivery = normalizeTalkingHeadDeliveryStyle(rec.deliveryStyle);
+          } catch (error) {
+            return NextResponse.json(
+              { ok: false, error: `Version ${i + 1}: ${error instanceof Error ? error.message : "Invalid delivery style."}` },
+              { status: 400 },
+            );
+          }
+        }
+        let cleanBeatLines: string[] | undefined;
+        if (rec.beatLines !== undefined && rec.beatLines !== null) {
+          if (!Array.isArray(rec.beatLines) || rec.beatLines.length > rawBgList.length) {
+            return NextResponse.json(
+              { ok: false, error: `Version ${i + 1}: matched demo lines cannot exceed the attached demo items.` },
+              { status: 400 },
+            );
+          }
+          const lines: string[] = [];
+          for (const rawLine of rec.beatLines) {
+            if (typeof rawLine !== "string" || rawLine.length > 300 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(rawLine)) {
+              return NextResponse.json(
+                { ok: false, error: `Version ${i + 1}: keep each matched demo line within 300 plain-text characters.` },
+                { status: 400 },
+              );
+            }
+            lines.push(rawLine.replace(/\s+/gu, " ").trim());
+          }
+          if (lines.some((line) => line.length > 0)) {
+            cleanBeatLines = lines;
+          }
+        }
+        parsedVariants.push({
+          ...(cleanLabel ? { label: cleanLabel } : {}),
+          ...(cleanAngle ? { angle: cleanAngle } : {}),
+          hookScript: vHook,
+          ...(vDemo ? { demoScript: vDemo } : {}),
+          ...(vOutro ? { outroScript: vOutro } : {}),
+          ...(cleanVariantDelivery ? { deliveryStyle: cleanVariantDelivery } : {}),
+          ...(cleanBeatLines ? { beatLines: cleanBeatLines } : {}),
+        });
+      }
+    }
+    let normalizedDeliveryStyle: string | undefined;
+    try {
+      normalizedDeliveryStyle = normalizeTalkingHeadDeliveryStyle(rawTalkingHeadAvatar.deliveryStyle ?? body?.talkingHeadDeliveryStyle);
+    } catch (error) {
+      return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Invalid delivery style." }, { status: 400 });
+    }
+    const parsedBg: Array<{
+      assetId: string;
+      url: string;
+      kind: "image" | "video";
+      durationSeconds?: number;
+      trimStartSec?: number;
+      trimEndSec?: number;
+      scriptLine?: string;
+    }> = [];
+    for (const item of rawBgList) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return NextResponse.json({ ok: false, error: "Choose valid demo media items." }, { status: 400 });
+      }
+      const rec = item as {
+        assetId?: unknown;
+        url?: unknown;
+        kind?: unknown;
+        durationSeconds?: unknown;
+        trimStartSec?: unknown;
+        trimEndSec?: unknown;
+        scriptLine?: unknown;
+      };
+      if (typeof rec.assetId !== "string" || !UUID_PATTERN.test(rec.assetId) || (rec.kind !== "image" && rec.kind !== "video") || typeof rec.url !== "string") {
+        return NextResponse.json({ ok: false, error: "Each demo item must be a saved image or video upload." }, { status: 400 });
+      }
+      const dur = rec.durationSeconds === undefined || rec.durationSeconds === null ? undefined : Number(rec.durationSeconds);
+      if (dur !== undefined && (!Number.isFinite(dur) || dur <= 0 || dur > 60)) {
+        return NextResponse.json({ ok: false, error: "Demo item duration must be between 0.5 and 60 seconds." }, { status: 400 });
+      }
+      const trimStart = rec.trimStartSec === undefined || rec.trimStartSec === null ? undefined : Number(rec.trimStartSec);
+      const trimEnd = rec.trimEndSec === undefined || rec.trimEndSec === null ? undefined : Number(rec.trimEndSec);
+      if (trimStart !== undefined || trimEnd !== undefined) {
+        if (rec.kind !== "video") {
+          return NextResponse.json({ ok: false, error: "Trim ranges apply to video clips only." }, { status: 400 });
+        }
+        const safeStart = trimStart ?? 0;
+        const safeEnd = trimEnd ?? dur ?? 0;
+        if (!Number.isFinite(safeStart) || !Number.isFinite(safeEnd) || safeStart < 0 || safeEnd <= safeStart + 0.29 || safeEnd > 60.1) {
+          return NextResponse.json({ ok: false, error: "Choose a valid clip start and end range (at least 0.3s, within 60s)." }, { status: 400 });
+        }
+      }
+      let cleanScriptLine: string | undefined;
+      if (rec.scriptLine !== undefined && rec.scriptLine !== null) {
+        if (typeof rec.scriptLine !== "string" || rec.scriptLine.length > 300 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(rec.scriptLine)) {
+          return NextResponse.json({ ok: false, error: "Keep each matched demo line within 300 plain-text characters." }, { status: 400 });
+        }
+        const trimmed = rec.scriptLine.replace(/\s+/gu, " ").trim();
+        if (trimmed) cleanScriptLine = trimmed;
+      }
+      parsedBg.push({
+        assetId: rec.assetId,
+        url: rec.url,
+        kind: rec.kind,
+        ...(dur !== undefined ? { durationSeconds: dur } : {}),
+        ...(trimStart !== undefined ? { trimStartSec: Math.round(trimStart * 100) / 100 } : {}),
+        ...(trimEnd !== undefined ? { trimEndSec: Math.round(trimEnd * 100) / 100 } : {}),
+        ...(cleanScriptLine ? { scriptLine: cleanScriptLine } : {}),
+      });
+    }
+    const voiceModelId =
+      rawTalkingHeadAvatar.voiceModelId === "eleven_flash_v2_5" || rawTalkingHeadAvatar.voiceModelId === "eleven_multilingual_v2"
+        ? rawTalkingHeadAvatar.voiceModelId
+        : DEFAULT_ELEVENLABS_AVATAR_MODEL_ID;
+    const cutoutLayout: CutoutAvatarLayout = isCutoutAvatarLayout(rawTalkingHeadAvatar.cutoutLayout)
+      ? rawTalkingHeadAvatar.cutoutLayout
+      : "center_to_bottom_left";
+    const cutoutOutline =
+      typeof rawTalkingHeadAvatar.cutoutOutline === "boolean"
+        ? rawTalkingHeadAvatar.cutoutOutline
+        : avatarMode === "cutout";
+    const estimates = estimateTalkingHeadAvatarDurations({
+      mode: avatarMode,
+      hookScript: String(rawTalkingHeadAvatar.hookScript).trim(),
+      demoScript: typeof rawTalkingHeadAvatar.demoScript === "string" ? rawTalkingHeadAvatar.demoScript.trim() : undefined,
+      outroScript: typeof rawTalkingHeadAvatar.outroScript === "string" ? rawTalkingHeadAvatar.outroScript.trim() : undefined,
+      speed: voiceSpeed,
+    });
+    const billedAvatarSeconds = parsedVariants
+      ? Math.max(
+          ...parsedVariants.map(
+            (variant) =>
+              estimateTalkingHeadAvatarDurations({
+                mode: avatarMode,
+                hookScript: variant.hookScript,
+                demoScript: variant.demoScript,
+                outroScript: variant.outroScript,
+                speed: voiceSpeed,
+              }).billedAvatarSeconds,
+          ),
+        )
+      : estimates.billedAvatarSeconds;
+    parsedAvatarConfig = {
+      mode: avatarMode,
+      voiceId: String(rawTalkingHeadAvatar.voiceId).trim(),
+      voiceModelId,
+      voiceSpeed,
+      hookScript: String(rawTalkingHeadAvatar.hookScript).trim(),
+      ...(typeof rawTalkingHeadAvatar.demoScript === "string" && rawTalkingHeadAvatar.demoScript.trim()
+        ? { demoScript: rawTalkingHeadAvatar.demoScript.trim() }
+        : {}),
+      ...(typeof rawTalkingHeadAvatar.outroScript === "string" && rawTalkingHeadAvatar.outroScript.trim()
+        ? { outroScript: rawTalkingHeadAvatar.outroScript.trim() }
+        : {}),
+      ...(parsedVariants ? { variants: parsedVariants } : {}),
+      ...(parsedSceneSetting ? { sceneSetting: parsedSceneSetting } : {}),
+      cutoutLayout,
+      cutoutOutline,
+      burnCaptions: rawTalkingHeadAvatar.burnCaptions === true,
+      captionStyle: isAvatarCaptionStyle(rawTalkingHeadAvatar.captionStyle)
+        ? rawTalkingHeadAvatar.captionStyle
+        : DEFAULT_AVATAR_CAPTION_STYLE,
+      ...(normalizedDeliveryStyle ? { deliveryStyle: normalizedDeliveryStyle } : {}),
+      rawBackgroundMedia: parsedBg,
+      billedAvatarSeconds,
+    };
   }
   if (isAutoWallText && rawWallAuto) {
     if (usesStartingFrame || body?.startingFrameMode !== undefined || isAutoTalkingHead) {
@@ -403,6 +798,14 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
       if (Array.isArray(body.referenceAudioUrls)) body.referenceAudioUrls =
         await Promise.all(body.referenceAudioUrls.map(value => canonicalMediaReference(value, user.uid)));
       body.referenceVideoUrl = await canonicalMediaReference(body.referenceVideoUrl, user.uid);
+      if (parsedAvatarConfig && parsedAvatarConfig.rawBackgroundMedia.length > 0) {
+        parsedAvatarConfig.rawBackgroundMedia = await Promise.all(
+          parsedAvatarConfig.rawBackgroundMedia.map(async (item) => ({
+            ...item,
+            url: String(await canonicalMediaReference(item.url, user.uid) ?? ""),
+          })),
+        );
+      }
     }
   } catch {
     return NextResponse.json({ error: "The selected private reference is unavailable to this account.", ok: false }, { status: 400 });
@@ -500,14 +903,16 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
     }
   }
   const isFormatVideoReference = Boolean(body?.exploreFormat && referenceVideoUrl && model === "google_omni");
-  const durationSeconds = isMotionControl
+  const durationSeconds = parsedAvatarConfig
+    ? parsedAvatarConfig.billedAvatarSeconds
+    : isMotionControl
     ? getMotionControlBilledDuration(referenceVideoDurationSeconds ?? 4)
     : referenceVideoMode ? model === "seedance_2_5" ? Math.ceil(referenceVideoDurationSeconds ?? 4) : Math.max(3, Math.round(referenceVideoDurationSeconds ?? 3))
     : isFormatVideoReference ? 3
     : model === "google_omni" && body?.durationSeconds === undefined ? 4
     : parseAIStudioVideoDuration(body?.durationSeconds);
-  const resolution = parseAIStudioVideoResolution(body?.resolution);
-  if (!referenceVideoMode && !isFormatVideoReference && !isMotionControl && body?.durationSeconds !== undefined && (
+  const resolution = parsedAvatarConfig ? "1080p" : parseAIStudioVideoResolution(body?.resolution);
+  if (!parsedAvatarConfig && !referenceVideoMode && !isFormatVideoReference && !isMotionControl && body?.durationSeconds !== undefined && (
     typeof body.durationSeconds !== "number" || !Number.isInteger(body.durationSeconds) ||
     !getAIStudioVideoDurations(model).some(seconds => seconds === body.durationSeconds)
   )) {
@@ -604,6 +1009,22 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
       const status = error instanceof Error && "status" in error && typeof error.status === "number" && [400, 404, 409, 503].includes(error.status) ? error.status : 503;
       return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Could not verify the Talking Head reference frame. No generation was started." }, { status });
     }
+  } else if (
+    parsedAvatarConfig &&
+    talkingHeadAvatarModeRequiresSceneReference(parsedAvatarConfig.mode) &&
+    !parsedAvatarConfig.sceneSetting
+  ) {
+    try {
+      talkingHeadAutoSourceModule = await import("@/lib/explore/talking-head-auto-source");
+      autoTalkingHeadFrame = await talkingHeadAutoSourceModule.resolveTalkingHeadAutoSourceFrame(body!.referenceId as string);
+      const frameRatio = talkingHeadAutoSourceModule.talkingHeadAutoSourceFrameRatio(autoTalkingHeadFrame.width, autoTalkingHeadFrame.height);
+      if (!frameRatio || aspectRatio !== frameRatio) {
+        return NextResponse.json({ ok: false, error: "Talking Head generation keeps the selected reference's shape. Choose its matching aspect ratio." }, { status: 400 });
+      }
+    } catch (error) {
+      const status = error instanceof Error && "status" in error && typeof error.status === "number" && [400, 404, 409, 503].includes(error.status) ? error.status : 503;
+      return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "Could not verify the Talking Head reference frame. No generation was started." }, { status });
+    }
   }
   let autoWallTextFrame: Awaited<ReturnType<(typeof import("@/lib/explore/wall-text-auto-source"))["resolveWallTextAutoSourceFrame"]>> | undefined;
   let wallTextAutoSourceModule: typeof import("@/lib/explore/wall-text-auto-source") | undefined;
@@ -654,11 +1075,13 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
   if (body?.generateAudio !== undefined && typeof body.generateAudio !== "boolean") {
     return NextResponse.json({ error: "Choose Sound on or Sound off before generating.", ok: false }, { status: 400 });
   }
-  const generateAudio = soundWorkflow ? body?.generateAudio === true : undefined;
+  const generateAudio = parsedAvatarConfig ? true : soundWorkflow ? body?.generateAudio === true : undefined;
   const firstFrame = startingFrame ?? uploadedFrame;
   const inputInstructions = firstFrame
     ? { intent: frameVoiceReference ? "image_voice_reference" : "animate_starting_frame", instructions: "" }
-    : isAutoTalkingHead
+    : parsedAvatarConfig
+      ? { intent: `talking_head_avatar_${parsedAvatarConfig.mode}`, instructions: "" }
+      : isAutoTalkingHead
       ? { intent: referenceAudioUrls.length ? "talking_head_auto_voice" : "talking_head_auto_scene", instructions: "" }
       : isAutoWallText
         ? { intent: "wall_text_auto_scene", instructions: "" }
@@ -684,6 +1107,11 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
       ...(frameVoiceReference ? { voiceReference: true, voiceIdentityPhotoCount: referenceImageUrls.length } : {}),
       ...(personPhotos && referenceImageUrls.length ? { identityPhotoCount: referenceImageUrls.length } : {}),
       ...(startingFrame?.receipt.version === 5 ? { removePhysicalText: true } : {}), ...(hookSourceTimeline ? { actionDurationSeconds: hookSourceTimeline.actionDurationSeconds } : {}) })
+      : parsedAvatarConfig ? [
+          `Talking Head Avatar 6 (${parsedAvatarConfig.mode})`,
+          parsedAvatarConfig.deliveryStyle ? `Delivery: ${parsedAvatarConfig.deliveryStyle}` : "",
+          parsedAvatarConfig.hookScript,
+        ].filter(Boolean).join(". ").slice(0, 1_900)
       : isAutoTalkingHead ? buildTalkingHeadAutoPrompt({
           referenceId: autoTalkingHeadFrame?.referenceId,
           script: body!.talkingHeadScript as string,
@@ -756,12 +1184,12 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
     ? TALKING_HEAD_AUTO_MAX_PHOTOS + (referenceAudioUrls.length ? 1 : 0)
     : isAutoWallText
       ? WALL_TEXT_AUTO_MAX_PHOTOS
-      : startingFramePhotoLimit === null ? (directIdentityFrame ? 5 : referencePolicy.maxFiles) : startingFramePhotoLimit + (frameVoiceReference ? 1 : 0);
+      : startingFramePhotoLimit === null ? referencePolicy.maxFiles : startingFramePhotoLimit + (frameVoiceReference ? 1 : 0);
   const maxImages = isAutoTalkingHead
     ? TALKING_HEAD_AUTO_MAX_PHOTOS
     : isAutoWallText
       ? WALL_TEXT_AUTO_MAX_PHOTOS
-      : startingFramePhotoLimit ?? (directIdentityFrame ? 5 : referencePolicy.maxImages);
+      : startingFramePhotoLimit ?? referencePolicy.maxImages;
   if (referenceImageUrls.length > maxImages) {
     return NextResponse.json({ error: `${getAIStudioVideoModelLabel(model)} accepts up to ${maxImages} reference images in Vidmake. Remove an image or choose another model.`, ok: false }, { status: 400 });
   }
@@ -873,7 +1301,7 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
     }
   }
 
-  if (!prompt && !isMotionControl && !isAutoTalkingHead) {
+  if (!prompt && !isMotionControl && !isAutoTalkingHead && !parsedAvatarConfig) {
     return NextResponse.json(
       {
         error: "Add a prompt before generating a video.",
@@ -883,7 +1311,7 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
     );
   }
 
-  const promptLengthError = isAutoTalkingHead ? null : getAIStudioPromptLengthError(
+  const promptLengthError = isAutoTalkingHead || parsedAvatarConfig ? null : getAIStudioPromptLengthError(
     prompt,
     firstFrame || isAutoWallText ? 6_000 : isMotionControl ? 2_500 : getExploreVideoPromptMaxLength({ model, hasReferenceVideo: Boolean(referenceVideoUrl), referenceVideoMode, format: body?.exploreFormat === "hook" || body?.exploreFormat === "wall_text" ? body.exploreFormat : undefined, personPhotos, imageCount: referenceImageUrls.length, generateAudio }),
   );
@@ -942,6 +1370,52 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
       }
       if (reference.kind === "audio" && (model === "wan_3_0" || model === "seedance_2_5")) referenceAudioDurationSeconds.push(asset.duration_seconds);
     }
+    if (parsedAvatarConfig && parsedAvatarConfig.rawBackgroundMedia.length > 0) {
+      const verifiedBg: Array<{
+        assetId: string;
+        url: string;
+        kind: "image" | "video";
+        durationSeconds?: number;
+        trimStartSec?: number;
+        trimEndSec?: number;
+        scriptLine?: string;
+      }> = [];
+      for (const item of parsedAvatarConfig.rawBackgroundMedia) {
+        const cleanBgUrl = cleanHttpsUrl(item.url);
+        if (!cleanBgUrl) {
+          return NextResponse.json({ error: "Demo media must be trusted uploaded files.", ok: false }, { status: 400 });
+        }
+        const asset = await getMediaAssetForOwner({ assetId: item.assetId, userId: user.uid });
+        const validImage = item.kind === "image" && asset && (asset.collection === "image" || asset.collection === "influencer") && asset.mime_type.startsWith("image/");
+        const validVideo = item.kind === "video" && asset && asset.collection === "video" && asset.mime_type.startsWith("video/") &&
+          (asset.duration_seconds === null || (Number.isFinite(asset.duration_seconds) && asset.duration_seconds > 0 && asset.duration_seconds <= 60));
+        if (!asset || asset.id !== item.assetId || asset.user_id !== user.uid || asset.deleted_at !== null ||
+            asset.status !== "ready" || asset.url !== cleanBgUrl || (!validImage && !validVideo)) {
+          return NextResponse.json({ error: "Choose your own ready demo videos (up to 60s) or screenshots before generating.", ok: false }, { status: 400 });
+        }
+        if (
+          item.kind === "video" &&
+          item.trimEndSec !== undefined &&
+          asset.duration_seconds !== null &&
+          Number.isFinite(asset.duration_seconds) &&
+          item.trimEndSec > asset.duration_seconds + 0.15
+        ) {
+          return NextResponse.json({ error: "Clip end time cannot exceed the uploaded demo duration.", ok: false }, { status: 400 });
+        }
+        verifiedBg.push({
+          assetId: asset.id,
+          url: cleanBgUrl,
+          kind: item.kind,
+          ...(item.durationSeconds !== undefined ? { durationSeconds: item.durationSeconds } : {}),
+          ...(item.trimStartSec !== undefined ? { trimStartSec: item.trimStartSec } : {}),
+          ...(item.trimEndSec !== undefined ? { trimEndSec: item.trimEndSec } : {}),
+          ...(item.scriptLine !== undefined ? { scriptLine: item.scriptLine } : {}),
+        });
+      }
+      parsedAvatarConfig.rawBackgroundMedia = verifiedBg;
+    } else if (parsedAvatarConfig && talkingHeadAvatarModeRequiresBackgroundMedia(parsedAvatarConfig.mode)) {
+      return NextResponse.json({ error: "Add at least one demo video or screenshot before generating.", ok: false }, { status: 400 });
+    }
   } catch {
     return NextResponse.json({ error: "Could not verify your reference uploads. No generation was started. Try again after your files are available.", ok: false }, { status: 503 });
   }
@@ -965,8 +1439,128 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
   const projectId = "ai-studio";
   // ReAPI is a distinct provider. Freeze it on new requests; keep recorded
   // OpenRouter/Runway/Higgsfield jobs on their existing recovery adapters.
-  const provider = usesStartingFrame ? hookStartingFrameVideoProvider(model, body?.startingFrameMode) ?? undefined
+  const provider = parsedAvatarConfig ? "openrouter"
+    : usesStartingFrame ? hookStartingFrameVideoProvider(model, body?.startingFrameMode) ?? undefined
     : isAutoWallText || model === "seedance_2_5" || model === "wan_3_0" || model === "google_omni" || model === "kling_3_0" || model === "kling_4_0" || model === "kling_motion_control" || model === "flux_3" ? "reapi" : undefined;
+  let avatarSourceFrameUrl: string | undefined;
+  if (parsedAvatarConfig && talkingHeadAvatarModeRequiresSceneReference(parsedAvatarConfig.mode) && !parsedAvatarConfig.sceneSetting) {
+    if (!autoTalkingHeadFrame || !talkingHeadAutoSourceModule) {
+      return NextResponse.json({ ok: false, error: "Could not verify the Talking Head reference frame. No video was started." }, { status: 400 });
+    }
+    try {
+      const ensured = await talkingHeadAutoSourceModule.ensureTalkingHeadAutoSourceFrameUrl(autoTalkingHeadFrame);
+      if (!isTrustedStorageUrl(ensured)) {
+        return NextResponse.json({ ok: false, error: "Could not verify the Talking Head reference snapshot URL. No video was started." }, { status: 503 });
+      }
+      avatarSourceFrameUrl = ensured;
+    } catch {
+      return NextResponse.json({ ok: false, error: "Could not prepare the Talking Head reference scene frame. No video was started." }, { status: 503 });
+    }
+  }
+  let referenceScenePrompt: string | undefined;
+  const targetTalkingHeadRefId =
+    autoTalkingHeadFrame?.referenceId ??
+    (parsedAvatarConfig && typeof body?.referenceId === "string" && /^[a-z0-9][a-z0-9_-]{1,79}$/.test(body.referenceId)
+      ? body.referenceId
+      : undefined);
+  if ((parsedAvatarConfig || isAutoTalkingHead) && targetTalkingHeadRefId) {
+    try {
+      const { getUnifiedExploreReferenceById } = await import("@/lib/explore/unified-references-db");
+      const dbRef = await getUnifiedExploreReferenceById(targetTalkingHeadRefId).catch(() => null);
+      if (dbRef && dbRef.status === "published" && dbRef.scene_prompt?.trim()) {
+        referenceScenePrompt = dbRef.scene_prompt.trim().slice(0, 1500);
+      }
+      if (!referenceScenePrompt) {
+        const { getStaticTalkingHeadFormat } = await import("@/lib/explore/talking-head-static-formats");
+        const staticFormat = getStaticTalkingHeadFormat(targetTalkingHeadRefId);
+        if (staticFormat?.scenePrompt?.trim()) {
+          referenceScenePrompt = staticFormat.scenePrompt.trim().slice(0, 1500);
+        }
+      }
+      if (!referenceScenePrompt) {
+        const { getTalkingHeadReferences } = await import("@/lib/explore/talking-head-reference-catalog");
+        const staticRef = getTalkingHeadReferences().find((item) => item.id === targetTalkingHeadRefId);
+        if (staticRef?.generationPrompt?.trim()) {
+          referenceScenePrompt = staticRef.generationPrompt.trim().slice(0, 1500);
+        }
+      }
+    } catch {
+      // Optional per-video scene direction; never block generation if metadata lookup is unavailable.
+    }
+  }
+  const buildTalkingHeadAvatarInputForJob = (index: number): Record<string, Json | undefined> => {
+    if (!parsedAvatarConfig) return {};
+    const variant = parsedAvatarConfig.variants?.[index];
+    const jobHook = variant ? variant.hookScript : parsedAvatarConfig.hookScript;
+    const jobDemo = variant ? variant.demoScript : parsedAvatarConfig.demoScript;
+    const jobOutro = variant ? variant.outroScript : parsedAvatarConfig.outroScript;
+    const jobDeliveryStyle = variant?.deliveryStyle || parsedAvatarConfig.deliveryStyle;
+    const omitScriptLine = (
+      seg: (typeof parsedAvatarConfig.rawBackgroundMedia)[number],
+    ) => {
+      const copy = { ...seg };
+      delete copy.scriptLine;
+      return copy;
+    };
+    const jobBackgroundMedia = variant
+      ? variant.beatLines && variant.beatLines.length > 0
+        ? parsedAvatarConfig.rawBackgroundMedia.map((seg, segIdx) => {
+            const rest = omitScriptLine(seg);
+            const line = variant.beatLines?.[segIdx]?.trim();
+            return line ? { ...rest, scriptLine: line } : rest;
+          })
+        : parsedAvatarConfig.rawBackgroundMedia.map(omitScriptLine)
+      : parsedAvatarConfig.rawBackgroundMedia;
+    return {
+      talkingHeadAvatar: {
+        version: 1,
+        mode: parsedAvatarConfig.mode,
+        voiceId: parsedAvatarConfig.voiceId,
+        voiceModelId: parsedAvatarConfig.voiceModelId,
+        voiceSpeed: parsedAvatarConfig.voiceSpeed,
+        hookScript: jobHook,
+        ...(jobDemo ? { demoScript: jobDemo } : {}),
+        ...(jobOutro ? { outroScript: jobOutro } : {}),
+        cutoutLayout: parsedAvatarConfig.cutoutLayout,
+        cutoutOutline: parsedAvatarConfig.cutoutOutline,
+        burnCaptions: parsedAvatarConfig.burnCaptions,
+        ...(parsedAvatarConfig.burnCaptions ? { captionStyle: parsedAvatarConfig.captionStyle } : {}),
+        ...(jobDeliveryStyle ? { deliveryStyle: jobDeliveryStyle } : {}),
+        ...(referenceScenePrompt ? { referenceScenePrompt } : {}),
+        ...(variant?.label ? { variantLabel: variant.label } : {}),
+        ...(variant?.angle ? { variantAngle: variant.angle } : {}),
+        ...(parsedAvatarConfig.mode === "cutout"
+          ? { maxTotalSeconds: TALKING_HEAD_CUTOUT_MAX_TOTAL_SECONDS }
+          : {}),
+        ...(autoTalkingHeadFrame ? {
+          referenceId: autoTalkingHeadFrame.referenceId,
+          sourceSha256: autoTalkingHeadFrame.sourceSha256,
+          frameSha256: autoTalkingHeadFrame.frameSha256,
+        } : {}),
+        ...(avatarSourceFrameUrl ? { sourceFrameUrl: avatarSourceFrameUrl } : {}),
+        ...(parsedAvatarConfig.sceneSetting ? { sceneSetting: parsedAvatarConfig.sceneSetting } : {}),
+        backgroundMedia: jobBackgroundMedia,
+      } as unknown as Json,
+    };
+  };
+  const buildHookIdeaForJob = (index: number): string => {
+    if (parsedAvatarConfig?.variants?.[index]) {
+      const variant = parsedAvatarConfig.variants[index]!;
+      const tag = variant.label ? `V${index + 1} · ${variant.label}` : `V${index + 1}`;
+      const effectiveDelivery = variant.deliveryStyle || parsedAvatarConfig.deliveryStyle;
+      return [
+        `Talking Head Avatar 6 (${parsedAvatarConfig.mode}, ${tag})`,
+        effectiveDelivery ? `Delivery: ${effectiveDelivery}` : "",
+        variant.hookScript,
+      ]
+        .filter(Boolean)
+        .join(". ")
+        .slice(0, 1_900);
+    }
+    return body?.exploreFormat === "wall_text" && !isAutoWallText
+      ? `${generationPrompt}\n${WALL_TEXT_VIDEO_BACKGROUND_INSTRUCTIONS}`
+      : generationPrompt;
+  };
   let talkingHeadAutoSceneInput: Record<string, Json | undefined> = {};
   if (isAutoTalkingHead && autoTalkingHeadFrame && talkingHeadAutoSourceModule) {
     try {
@@ -989,6 +1583,9 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
             ...(Array.isArray(profile.context.targetAudience) && profile.context.targetAudience.some((s) => typeof s === "string" && s.trim())
               ? { primaryAudience: profile.context.targetAudience.filter((s): s is string => typeof s === "string" && s.trim().length > 0).map((s) => s.trim()).join(", ").slice(0, 160) }
               : {}),
+            ...(typeof profile.context.brandTone === "string" && profile.context.brandTone.trim()
+              ? { brandTone: profile.context.brandTone.trim().slice(0, 120) }
+              : {}),
           };
           if (Object.keys(compact).length > 0) talkingHeadBusinessContext = compact;
         }
@@ -1004,6 +1601,7 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
           sourceFrameUrl,
           script: (body!.talkingHeadScript as string).trim(),
           ...(talkingHeadDeliveryStyle ? { deliveryStyle: talkingHeadDeliveryStyle } : {}),
+          ...(referenceScenePrompt ? { referenceScenePrompt } : {}),
           ...(talkingHeadBusinessContext ? { businessContext: talkingHeadBusinessContext } : {}),
         } as unknown as Json,
       };
@@ -1037,14 +1635,12 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
       referenceId: startingFrame.referenceId, sourceSha256: startingFrame.sourceSha256, sourceFrameIndex: startingFrame.startingFrameIndex,
       receipt: startingFrame.receipt as unknown as Json },
   } : startingFrame ? {
-    ...(directIdentityFrame ? { startingFrameMode: "first_frame_with_identity" } : {}),
     ...(hookSourceTimeline ? { hookSourceTimeline: hookSourceTimeline as unknown as Json } : {}),
     startingFrameAssetId: startingFrame.assetId,
     startingFrameJobId: startingFrame.imageJobId,
     startingFrameImageUrl: startingFrame.imageUrl,
     startingFrameReceipt: startingFrame.receipt as unknown as Json,
   } : uploadedFrame ? {
-    ...(directIdentityFrame ? { startingFrameMode: "first_frame_with_identity" } : {}),
     startingFrameSource: "upload",
     startingFrameAssetId: uploadedFrame.assetId,
     startingFrameImageUrl: uploadedFrame.imageUrl,
@@ -1077,20 +1673,21 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
         ...(referenceAudioDurationSeconds.length ? { referenceAudioDurationSeconds } : {}),
         ...(referenceVideoAssetId ? { referenceVideoAssetId } : {}),
         batchIndex: index + 1, batchSize: quantity, durationSeconds,
-        hookIdea: body?.exploreFormat === "wall_text" && !isAutoWallText ? `${generationPrompt}\n${WALL_TEXT_VIDEO_BACKGROUND_INSTRUCTIONS}` : generationPrompt, model,
+        hookIdea: buildHookIdeaForJob(index), model,
         ...(body?.exploreFormat === "hook" || body?.exploreFormat === "wall_text" ? { exploreFormat: body.exploreFormat } : {}),
-        ...(typeof body?.workflow === "string" ? { workflow: body.workflow } : startingFrame?.workflow ? { workflow: startingFrame.workflow } : typeof body?.referenceId === "string" && (body.referenceId.startsWith("talking-") || body.referenceId.includes("talking")) ? { workflow: "talking_head" } : body?.exploreFormat === "wall_text" ? { workflow: "wall_text" } : body?.exploreFormat === "hook" ? { workflow: "hook" } : {}),
+        ...(typeof body?.workflow === "string" ? { workflow: body.workflow } : startingFrame?.workflow ? { workflow: startingFrame.workflow } : isAutoTalkingHead || isTalkingHeadAvatar || (typeof body?.referenceId === "string" && (body.referenceId.startsWith("talking-") || body.referenceId.includes("talking"))) ? { workflow: "talking_head" } : body?.exploreFormat === "wall_text" ? { workflow: "wall_text" } : body?.exploreFormat === "hook" ? { workflow: "hook" } : {}),
         ...(provider ? { provider } : {}),
         promptMode: "direct", projectId,
         referenceVideoDurationSeconds, referenceVideoUrl,
         ...(referenceVideoMode ? { referenceVideoMode } : {}),
         ...(isMotionControl && motionControlSceneTimeSeconds > 0 ? { motionControlSceneTimeSeconds } : {}),
         referenceId: startingFrame?.referenceId ?? autoWallTextFrame?.referenceId ?? (typeof body?.referenceId === "string" ? body.referenceId : null),
-        referenceType: startingFrame ? startingFrame.exploreFormat : isAutoWallText ? "wall_text" : isAutoTalkingHead ? "hook" : useGalleryVideoReference ? body!.exploreFormat as string : typeof body?.referenceType === "string" ? body.referenceType : null,
+        referenceType: startingFrame ? startingFrame.exploreFormat : isAutoWallText ? "wall_text" : isAutoTalkingHead || isTalkingHeadAvatar ? "hook" : useGalleryVideoReference ? body!.exploreFormat as string : typeof body?.referenceType === "string" ? body.referenceType : null,
         referenceUrl: isCreatorAccountReference(startingFrame?.referenceId) ? null : useGalleryVideoReference ? referenceVideoUrl : typeof body?.referenceUrl === "string" ? body.referenceUrl : null,
         ...referenceSoundtrackInput(body),
         ...startingFrameInput,
         ...talkingHeadAutoSceneInput,
+        ...buildTalkingHeadAvatarInputForJob(index),
         ...wallTextAutoSceneInput,
         resolution, userId: user.uid, videoId: crypto.randomUUID(),
       })),
@@ -1114,9 +1711,11 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
           ? body.workflow
           : startingFrame?.workflow
             ? startingFrame.workflow
-            : typeof body?.referenceId === "string" &&
-                (body.referenceId.startsWith("talking-") ||
-                  body.referenceId.includes("talking"))
+            : isAutoTalkingHead ||
+                isTalkingHeadAvatar ||
+                (typeof body?.referenceId === "string" &&
+                  (body.referenceId.startsWith("talking-") ||
+                    body.referenceId.includes("talking")))
               ? "talking_head"
               : body?.exploreFormat === "wall_text"
                 ? "wall_text"
@@ -1161,7 +1760,7 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
           ...(automaticHookText ? { automaticHookText: automaticHookText as unknown as Json } : {}),
           aspectRatio,
           ...(body?.exploreFormat === "hook" || body?.exploreFormat === "wall_text" || body?.exploreFormat === "slideshow" ? { exploreFormat: body.exploreFormat } : {}),
-          ...(typeof body?.workflow === "string" ? { workflow: body.workflow } : startingFrame?.workflow ? { workflow: startingFrame.workflow } : typeof body?.referenceId === "string" && (body.referenceId.startsWith("talking-") || body.referenceId.includes("talking")) ? { workflow: "talking_head" } : body?.exploreFormat === "wall_text" ? { workflow: "wall_text" } : body?.exploreFormat === "hook" ? { workflow: "hook" } : {}),
+          ...(typeof body?.workflow === "string" ? { workflow: body.workflow } : startingFrame?.workflow ? { workflow: startingFrame.workflow } : isAutoTalkingHead || isTalkingHeadAvatar || (typeof body?.referenceId === "string" && (body.referenceId.startsWith("talking-") || body.referenceId.includes("talking"))) ? { workflow: "talking_head" } : body?.exploreFormat === "wall_text" ? { workflow: "wall_text" } : body?.exploreFormat === "hook" ? { workflow: "hook" } : {}),
           avatarImageUrl,
           ...(ownedImageReferences ? { ownedImageReferences: ownedImageReferences as unknown as Json } : {}),
           ...(typeof body?.talkingHeadScript === "string" ? { talkingHeadScript: body.talkingHeadScript, talkingHeadScriptReviewed: true } : {}),
@@ -1175,7 +1774,7 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
           batchIndex: index + 1,
           batchSize: quantity,
           durationSeconds,
-          hookIdea: body?.exploreFormat === "wall_text" && !isAutoWallText ? `${generationPrompt}\n${WALL_TEXT_VIDEO_BACKGROUND_INSTRUCTIONS}` : generationPrompt,
+          hookIdea: buildHookIdeaForJob(index),
           model,
           ...(provider ? { provider } : {}),
           promptMode: "direct",
@@ -1187,12 +1786,13 @@ export async function handleAIStudioVideoGeneration(request: Request, options?: 
           referenceId:
             startingFrame?.referenceId ?? autoWallTextFrame?.referenceId ?? (typeof body?.referenceId === "string" ? body.referenceId : null),
           referenceType:
-            startingFrame ? startingFrame.exploreFormat : isAutoWallText ? "wall_text" : isAutoTalkingHead ? "hook" : useGalleryVideoReference ? body!.exploreFormat as string : typeof body?.referenceType === "string" ? body.referenceType : null,
+            startingFrame ? startingFrame.exploreFormat : isAutoWallText ? "wall_text" : isAutoTalkingHead || isTalkingHeadAvatar ? "hook" : useGalleryVideoReference ? body!.exploreFormat as string : typeof body?.referenceType === "string" ? body.referenceType : null,
           referenceUrl:
             isCreatorAccountReference(startingFrame?.referenceId) ? null : useGalleryVideoReference ? referenceVideoUrl : typeof body?.referenceUrl === "string" ? body.referenceUrl : null,
           ...referenceSoundtrackInput(body),
           ...startingFrameInput,
           ...talkingHeadAutoSceneInput,
+          ...buildTalkingHeadAvatarInputForJob(index),
           ...wallTextAutoSceneInput,
           resolution,
           userId: user.uid,

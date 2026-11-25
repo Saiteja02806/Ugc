@@ -1,10 +1,12 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { resolvePostSignInPath } from "@/lib/business-profiles/profile-gate-query";
 import {
   getFirebaseAuthErrorMessage,
   signInWithGoogle,
@@ -15,6 +17,7 @@ import { cn } from "@/lib/utils";
 type GoogleSignInButtonProps = {
   appearance?: "card" | "header" | "menu";
   label?: string;
+  onAuthFlowStart?: () => void;
   successPath?: string;
   verificationPath?: string;
 };
@@ -22,9 +25,11 @@ type GoogleSignInButtonProps = {
 export function GoogleSignInButton({
   appearance = "card",
   label = "Continue with Google",
+  onAuthFlowStart,
   successPath = "/explore",
   verificationPath = "/verify-email",
 }: GoogleSignInButtonProps) {
+  const queryClient = useQueryClient();
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -32,11 +37,17 @@ export function GoogleSignInButton({
 
   async function handleGoogleSignIn() {
     setIsLoading(true);
+    onAuthFlowStart?.();
     setErrorMessage(null);
 
     try {
       const user = await signInWithGoogle();
-      router.push(user.emailVerified ? successPath : verificationPath);
+      if (!user.emailVerified) {
+        router.replace(verificationPath);
+        return;
+      }
+      const nextPath = await resolvePostSignInPath(queryClient, user.uid, successPath);
+      router.replace(nextPath);
     } catch (error) {
       if (isFirebaseError(error, "auth/popup-closed-by-user")) {
         setErrorMessage("Sign-in was cancelled. Try again when you are ready.");

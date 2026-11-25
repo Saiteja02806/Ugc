@@ -229,6 +229,47 @@
 }
 .referenceNewDot { width: 4px; height: 4px; flex: none; border-radius: 50%; background: #66baff; }
 
+/* Status: concise format or audio badge on top-left of reference cards */
+.referenceFormatBadge {
+  pointer-events: none;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  max-width: calc(100% - 92px);
+  padding: 0 9px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 999px;
+  background: rgb(12 17 26 / 84%);
+  color: #f5f8ff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 25%), inset 0 1px 0 rgb(255 255 255 / 8%);
+  backdrop-filter: blur(8px);
+}
+.referenceFormatBadgeText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 480px) {
+  .referenceFormatBadge {
+    left: 10px;
+    max-width: calc(100% - 98px);
+    padding: 0 7px;
+    font-size: 10px;
+  }
+}
+
 /* Status: view count badge on top-right of reference cards */
 .referenceViewsBadge {
   pointer-events: none;

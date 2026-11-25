@@ -24,17 +24,30 @@ export type WorkflowAudioReferenceProps = {
 };
 
 /** An AI reference only; no recording is inserted as generated-video music. */
-export function WorkflowAudioReference({ audioLabel, audio, ownerId, tile = false, model = "seedance_2_5" }: WorkflowAudioReferenceProps & { tile?: boolean; model?: AIStudioVideoModel }) {
+export function WorkflowAudioReference({ audioLabel, audio, ownerId, tile = false, layout = "tile", model = "seedance_2_5" }: WorkflowAudioReferenceProps & { tile?: boolean; layout?: "tile" | "row"; model?: AIStudioVideoModel }) {
   const [open, setOpen] = useState(false);
   const audioName = audioLabel.toLowerCase();
   const { maxAudioDuration: maxDuration, minAudioDuration: minDuration } = getVideoReferencePolicy(model);
-  return <div className={reference.picker}>
-    {audio.asset ? <WorkflowReferencePreview key={audio.asset.url} kind="voice" url={audio.asset.url} name={audio.asset.name} disabled={audio.loading} onRemove={audio.remove}
+  const isRow = layout === "row";
+  return <div className={isRow ? "w-full" : reference.picker}>
+    {!isRow && audio.asset ? <WorkflowReferencePreview key={audio.asset.url} kind="voice" url={audio.asset.url} name={audio.asset.name} disabled={audio.loading} onRemove={audio.remove}
       media={<div className="flex h-full w-full min-w-0 flex-col items-center justify-center gap-1 px-2 pb-10 pt-2 text-center"><AudioLines aria-hidden="true" className="size-5 shrink-0" /><span className="line-clamp-2 w-full whitespace-normal break-all text-xs leading-4" title={audio.asset.name}>{audio.asset.name}</span></div>} /> : null}
     <Popover open={open} onOpenChange={setOpen}>
-    <PopoverTrigger render={<Button type="button" variant="outline" className={cn(creation.referenceButton, reference.action)} aria-busy={audio.loading} data-state={audio.loading ? "loading" : audio.asset ? "selected" : audio.error ? "error" : "empty"} aria-label={`Select audio, ${audioName}${audio.asset ? ` selected: ${audio.asset.name}` : " optional"}`} title={audio.asset?.name ?? "Choose an optional audio reference"} />}>
-      {!audio.asset ? <>{tile ? <AudioLines aria-hidden="true" /> : null}<span className={creation.referenceLabel}>{tile ? "Select audio" : "Choose audio"}</span></> : null}<Plus className={reference.add} aria-hidden="true" />
-    </PopoverTrigger>
+    {isRow ? (
+      <PopoverTrigger render={<button type="button" disabled={audio.loading} aria-busy={audio.loading} data-state={audio.loading ? "loading" : audio.asset ? "selected" : audio.error ? "error" : "empty"} aria-label={`Select audio, ${audioName}${audio.asset ? ` selected: ${audio.asset.name}` : " optional"}`} title={audio.asset?.name ?? "Choose an optional voice audio reference"} className="flex h-10 w-full items-center gap-2.5 rounded-xl border border-border bg-card px-2.5 text-left transition-colors hover:bg-card-muted/60 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50" />}>
+        <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card-muted/60 text-muted">
+          <AudioLines className="size-3.5" aria-hidden="true" />
+        </span>
+        <span className={cn("min-w-0 flex-1 truncate text-xs", audio.asset ? "font-medium text-foreground-strong" : "text-muted")}>
+          {audio.asset ? audio.asset.name : "Choose voice audio (optional)"}
+        </span>
+        <Plus className="size-4 shrink-0 text-muted" aria-hidden="true" />
+      </PopoverTrigger>
+    ) : (
+      <PopoverTrigger render={<Button type="button" variant="outline" className={cn(creation.referenceButton, reference.action)} aria-busy={audio.loading} data-state={audio.loading ? "loading" : audio.asset ? "selected" : audio.error ? "error" : "empty"} aria-label={`Select audio, ${audioName}${audio.asset ? ` selected: ${audio.asset.name}` : " optional"}`} title={audio.asset?.name ?? "Choose an optional audio reference"} />}>
+        {!audio.asset ? <>{tile ? <AudioLines aria-hidden="true" /> : null}<span className={creation.referenceLabel}>{tile ? "Select audio" : "Choose audio"}</span></> : null}<Plus className={reference.add} aria-hidden="true" />
+      </PopoverTrigger>
+    )}
     <PopoverContent side="right" align="start" className={cn(studio.floating, creation.floating)}>
       <PopoverTitle>Audio reference</PopoverTitle>
       <p className="text-xs text-muted">Pick a sample voice or add your own audio to guide the delivery. Seedance 2.5 accepts 5–30 seconds; WAN 3.0 accepts 1–15.</p>

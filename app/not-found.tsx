@@ -27,7 +27,7 @@ export default function NotFound() {
             Back to home
           </Link>
           <Link
-            href="/dashboard"
+            href="/explore"
             className="inline-flex h-11 items-center justify-center gap-2 rounded-control border border-border-strong bg-card px-5 text-sm font-semibold text-foreground transition-colors hover:bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-card"
           >
             <Compass className="size-4" aria-hidden="true" />

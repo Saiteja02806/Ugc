@@ -6,6 +6,7 @@ import {
   getAIStudioVideoResolutions,
   isAIStudioVideoModelAvailable,
   isHookOnlyVideoModel,
+  isTalkingHeadOnlyVideoModel,
   parseAIStudioGenerationQuantity,
   parseAIStudioVideoAspectRatio,
   parseAIStudioVideoDuration,
@@ -32,7 +33,7 @@ const wanIsEnabled = () => process.env.NEXT_PUBLIC_ENABLE_OPENROUTER_WAN === "tr
 /** Application integration limits, not a claim about every provider capability. */
 export function getWorkflowVideoModels(seedanceEnabled = seedanceIsEnabled(), wanEnabled = wanIsEnabled()) {
   return AI_STUDIO_VIDEO_MODELS
-    .filter((model) => !isHookOnlyVideoModel(model) && isAIStudioVideoModelAvailable(model, seedanceEnabled, wanEnabled))
+    .filter((model) => !isHookOnlyVideoModel(model) && !isTalkingHeadOnlyVideoModel(model) && isAIStudioVideoModelAvailable(model, seedanceEnabled, wanEnabled))
     .map((model) => ({ value: model, label: getAIStudioVideoModelLabel(model) }));
 }
 
@@ -45,14 +46,18 @@ export function normalizeWorkflowGenerationSettings(
   const requestedModel = draft.model ?? getDefaultAIStudioVideoModel(seedanceEnabled);
   const parsedModel = parseAIStudioVideoModel(requestedModel);
   const model = isAIStudioVideoModelAvailable(parsedModel, seedanceEnabled, wanEnabled) ? parsedModel : "kling_3_0";
-  const duration = parseAIStudioVideoDuration(draft.duration);
-  const resolution = parseAIStudioVideoResolution(draft.resolution);
   const supportedDurations = getAIStudioVideoDurations(model);
+  const duration =
+    typeof draft.duration === "number" && Number.isInteger(draft.duration) && supportedDurations.includes(draft.duration)
+      ? draft.duration
+      : parseAIStudioVideoDuration(draft.duration);
+  const resolution = parseAIStudioVideoResolution(draft.resolution);
+  const supportedResolutions = getAIStudioVideoResolutions(model);
 
   return {
     model,
     duration: supportedDurations.includes(duration) ? duration : supportedDurations.includes(5) ? 5 : supportedDurations[0],
-    resolution: getAIStudioVideoResolutions(model).includes(resolution) ? resolution : "720p",
+    resolution: supportedResolutions.includes(resolution) ? resolution : supportedResolutions[0] ?? "720p",
     quantity: parseAIStudioGenerationQuantity(draft.quantity),
     aspectRatio: parseAIStudioVideoAspectRatio(draft.aspectRatio),
   };

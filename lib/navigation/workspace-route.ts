@@ -69,7 +69,7 @@ function matchesRoutePrefix(pathname: string, prefix: string) {
 }
 
 export function isFocusedVideoWorkflowRoute(pathname: string) {
-  return ["/explore/hook-video", "/explore/wall-of-text", "/explore/create-hook", "/explore/slideshows", "/explore/build-character"].includes(pathname.replace(/\/$/, ""));
+  return ["/explore/hook-video", "/explore/wall-of-text", "/explore/create-hook", "/explore/cutout", "/explore/slideshows", "/explore/build-character"].includes(pathname.replace(/\/$/, ""));
 }
 
 function shouldDefaultSidebarToCollapsed(pathname: string) {

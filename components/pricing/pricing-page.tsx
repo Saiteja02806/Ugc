@@ -4,16 +4,20 @@ import {
   CalendarClock,
   ChevronDown,
   Compass,
-  Flame,
+  Film,
   HelpCircle,
-  Layers3,
+  Sparkles,
   UserRound,
 } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 
 import { ProductLogoMark, ProductWordmark } from "@/components/brand/product-logo";
-import { DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND, STANDARD_VIDEO_GENERATION_CREDITS_PER_SECOND } from "@/lib/billing/generation-credit-policy";
+import {
+  DEFAULT_IMAGE_GENERATION_CREDITS,
+  DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND,
+  getVideoModelCreditsPerSecond,
+} from "@/lib/billing/generation-credit-policy";
 import { PricingCatalog } from "@/components/pricing/pricing-catalog";
 import { PricingComparison } from "@/components/pricing/pricing-comparison";
 import { buttonVariants } from "@/components/ui/button";
@@ -23,40 +27,44 @@ import {
   displayedPricingPlans,
   getPlanVideoAllowance,
   pricingWorkflows,
+  TALKING_HEAD_ON_CAMERA_SECONDS,
   type BillingInterval,
 } from "@/lib/pricing/plans";
 
 
 const platformFeatures = pricingWorkflows.map((workflow, index) => ({
   ...workflow,
-  icon: [Flame, Layers3, UserRound, CalendarClock][index],
+  icon: [Film, UserRound, Sparkles, CalendarClock][index],
 }));
 
 const allowanceText = displayedPricingPlans.map(plan => {
   const allowance = getPlanVideoAllowance(plan.sharedMonthlyCredits);
-  return `${plan.name}: ${plan.sharedMonthlyCredits.toLocaleString("en-US")} credits per month, enough for up to ${allowance.hookVideos} four-second Omni Flash videos or ${allowance.fullVideos} six-second videos`;
+  return `${plan.name}: ${plan.sharedMonthlyCredits.toLocaleString("en-US")} credits per month (up to ${allowance.hookVideos} four-second Kling Motion Control hooks, ${allowance.talkingHeadVideos} Talking Head / Cutout videos at ${TALKING_HEAD_ON_CAMERA_SECONDS}s on-camera, or ${allowance.images.toLocaleString("en-US")} AI images)`;
 }).join(". ");
+
+const motionControlRate = getVideoModelCreditsPerSecond("kling_motion_control");
+const avatar6Rate = getVideoModelCreditsPerSecond("heygen_avatar_6");
 
 const faqs = [
   {
     question: "Do I need a paid plan to use Vidmake?",
-    answer: `Yes. Vidmake is paid-only. Choose Starter, Growth or Startup to create content: each paid plan includes daily slideshow concepts in Trending to review and edit, plus a monthly AI credit allowance. Hooks and text-led videos are separate Explore workflows. Creating an account does not include free content or free credits.`,
+    answer: "Yes. Vidmake is paid-only. Choose Starter, Growth, or Startup to unlock all Explore workflows, the full viral reference library with original TikTok and Instagram source links, AI Characters, AI Studio, and monthly AI credits. Creating an account does not include free content or free credits.",
   },
   {
-    question: "What do paid plans include?",
-    answer: "Starter, Growth, or Startup keep daily content flowing and add a monthly AI credit allowance for AI Studio images and videos, and AI characters.",
-  },
-  {
-    question: "Are daily content concepts separate from AI credits?",
-    answer: "Yes. Trending currently provides slideshow concepts based on your business context. Review the content before you keep it. These allowances are separate from custom image, video and character generation, which uses AI credits. Hook and Text on screen creation happens separately in Explore. A daily concept is not an additional custom AI video generation.",
+    question: "What workflows are included on paid plans?",
+    answer: "Every paid plan includes Talking Head + Demo, Cutout explainer, Hook video, Text on screen, Slideshows, AI Characters (including turnaround sheets), AI Studio image & video generation, the built-in editor, and 24-hour scheduling.",
   },
   {
     question: "How do Vidmake credits work?",
-    answer: `AI credits are included with paid plans only. ${allowanceText}. These are alternative uses of the same shared credit balance, including on annual subscriptions. These counts use WAN 3.0 or Omni Flash at ${STANDARD_VIDEO_GENERATION_CREDITS_PER_SECOND} credits per second. Seedance 2.5 uses ${DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND} credits per second; images and other AI generation also use this balance. Check the displayed credit cost before generating.`,
+    answer: `AI credits are included with paid plans only. ${allowanceText}. These are alternative uses of the same shared credit balance, including on annual subscriptions. Kling Motion Control and Kling 3.0 use ${motionControlRate} credit per second; Avatar 6 (Talking Head & Cutout), Omni Flash, WAN 3.0, and Kling 4.0 use ${avatar6Rate} credits per second; Seedance 2.5 uses ${DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND} credits per second; AI images, slideshow slides, and character portraits use ${DEFAULT_IMAGE_GENERATION_CREDITS} credit per image. Check the displayed credit cost before generating.`,
   },
   {
-    question: "Which workflows and platforms are included?",
-    answer: "Review daily slideshows in Trending, create hooks, text-led videos and slideshows in Explore, and make custom images, videos and character images with AI credits. Connect Instagram, TikTok and YouTube; verify your email before connecting TikTok or YouTube. Instagram requires a professional account. YouTube supports video uploads; TikTok supports eligible videos and photo posts. Review the finished asset and download the version you approve.",
+    question: "Do app demo clips spend video credits in Talking Head + Demo and Cutout?",
+    answer: `No. In Talking Head + Demo and Cutout explainer with Avatar 6, you only pay ${avatar6Rate} credits per second for the on-camera speaking presenter. Your uploaded app demo clips, screenshots, and voiceover stitching over the demo do not consume extra video-generation seconds.`,
+  },
+  {
+    question: "Which social platforms and scheduling options are supported?",
+    answer: "Connect Instagram (up to 3 accounts on Starter, up to 5 on Growth and Startup), TikTok, and YouTube; verify your email before connecting TikTok or YouTube. Instagram requires a professional account. YouTube supports video uploads; TikTok supports eligible videos and photo posts. You can review, edit, export, or schedule posts with our 24-hour scheduler.",
   },
   {
     question: "How do annual billing and plan changes work?",
@@ -99,7 +107,7 @@ export function PricingPage({ initialBillingInterval = "monthly" }: PricingPageP
                   {user.displayName || user.email?.split("@")[0] || "Logged in"}
                 </span>
                 <Link
-                  href="/dashboard"
+                  href="/explore"
                   className={buttonVariants({
                     variant: "neutral",
                     size: "sm",
@@ -155,8 +163,8 @@ export function PricingPage({ initialBillingInterval = "monthly" }: PricingPageP
                 <span className="mt-1 block">starts here.</span>
               </h1>
               <p className="mx-auto mt-4 max-w-xl text-pretty text-sm font-normal leading-relaxed text-muted sm:text-base">
-                Daily ideas for your brand. Custom AI images and videos.
-                A workspace to review, edit and keep the finished asset.
+                Turn proven viral formats into branded videos. Create Talking Head + Demo,
+                Cutout explainers, Hook videos, Slideshows, and AI Characters in one workspace.
               </p>
             </div>
 
@@ -184,7 +192,7 @@ export function PricingPage({ initialBillingInterval = "monthly" }: PricingPageP
                 From the first idea to a finished asset
               </h2>
               <p className="mt-2 text-sm font-normal text-muted">
-                Plans start at $29 a month. Daily content allowances and custom AI credits are separate.
+                Plans start at $29 a month. Every plan unlocks all Explore workflows and shared monthly AI credits.
               </p>
             </div>
 
@@ -235,7 +243,7 @@ export function PricingPage({ initialBillingInterval = "monthly" }: PricingPageP
                 Frequently asked questions
               </h2>
               <p className="mt-2 text-sm font-normal text-muted">
-                Understand daily slideshows, AI credits, and what happens after review.
+                Understand monthly AI credits, video models, Explore workflows, and scheduling.
               </p>
             </div>
 

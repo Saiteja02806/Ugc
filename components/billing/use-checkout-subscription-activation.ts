@@ -65,6 +65,12 @@ export function useCheckoutSubscriptionActivation(options?: {
         void queryClient.invalidateQueries({
           queryKey: ["ai-studio-access", currentUser.uid],
         });
+        void queryClient.invalidateQueries({
+          queryKey: ["recreate-references", 4, currentUser.uid],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["talking-head-references", currentUser.uid],
+        });
       }
     }
 

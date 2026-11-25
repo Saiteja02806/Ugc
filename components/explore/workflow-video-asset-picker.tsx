@@ -10,13 +10,15 @@ import { isWorkflowSourceVideo, workflowSourceVideoError } from "@/lib/explore/w
 import type { MediaAsset } from "@/lib/media/types";
 import { withReadDeadline } from "@/lib/http/read-deadline";
 
-export function WorkflowVideoAssetPicker({ open, onOpenChange, ownerId, selectedId, onSelect, description = "Use an existing video as your opening segment.", previewAssets, library: surface = "creative_assets", workflow }: {
-  open: boolean; onOpenChange: (open: boolean) => void; ownerId: string | null; selectedId?: string; onSelect: (asset: MediaAsset) => boolean; description?: string; previewAssets?: MediaAsset[]; library?: "creative_assets" | "content" | "generation_history"; workflow?: string;
+export function WorkflowVideoAssetPicker({ open, onOpenChange, ownerId, selectedId, onSelect, description = "Use an existing video as your opening segment.", previewAssets, library: surface = "creative_assets", workflow, maxDurationSeconds }: {
+  open: boolean; onOpenChange: (open: boolean) => void; ownerId: string | null; selectedId?: string; onSelect: (asset: MediaAsset) => boolean; description?: string; previewAssets?: MediaAsset[]; library?: "creative_assets" | "content" | "saved_demos" | "generation_history"; workflow?: string; maxDurationSeconds?: number;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
-  const name = surface === "content" ? "Demo" : surface === "generation_history" ? "Generation history" : "Creative Assets";
+  const name = surface === "content" ? "Demo" : surface === "saved_demos" ? "Saved demos" : surface === "generation_history" ? "Generation history" : "Creative Assets";
   const eligible = (asset: unknown): asset is MediaAsset => isWorkflowSourceVideo(asset) &&
     (surface === "content" ? asset.sourceType === "demo_upload"
+      : surface === "saved_demos"
+      ? asset.sourceType === "demo_upload" || asset.sourceType === "edit_export" || asset.sourceType === "upload"
       : surface === "generation_history"
       ? asset.sourceType === "generated_video" && (!workflow || asset.metadata?.workflow === workflow)
       : asset.sourceType !== "demo_upload");
@@ -27,6 +29,31 @@ export function WorkflowVideoAssetPicker({ open, onOpenChange, ownerId, selected
         const token = await getCurrentUserIdToken(ownerId ?? undefined);
         if (!token) throw new Error("Sign in to choose your video.");
         bounded.throwIfAborted();
+        if (surface === "saved_demos") {
+          const headers = { Authorization: `Bearer ${token}` };
+          const [demoRes, mediaRes] = await Promise.all([
+            fetch("/api/demo/sources", { cache: "no-store", headers, signal: bounded }).catch(() => null),
+            fetch("/api/media?collection=video&sourceTypes=edit_export,upload", { cache: "no-store", headers, signal: bounded }).catch(() => null),
+          ]);
+          const demoPayload = demoRes?.ok ? await demoRes.json().catch(() => null) : null;
+          const mediaPayload = mediaRes?.ok ? await mediaRes.json().catch(() => null) : null;
+          const demoOk = demoPayload?.ok === true && Array.isArray(demoPayload.assets);
+          const mediaOk = mediaPayload?.ok === true && Array.isArray(mediaPayload.assets);
+          if (!demoOk && !mediaOk) throw new Error(`Could not load ${name}.`);
+          const combined = [
+            ...(mediaOk ? (mediaPayload.assets as unknown[]) : []),
+            ...(demoOk ? (demoPayload.assets as unknown[]) : []),
+          ].filter(eligible);
+          const deduped = new Map<string, MediaAsset>();
+          for (const item of combined) {
+            if (!deduped.has(item.id)) deduped.set(item.id, item);
+          }
+          return [...deduped.values()].sort((a, b) => {
+            const ta = Date.parse(a.updatedAt || a.createdAt || "") || 0;
+            const tb = Date.parse(b.updatedAt || b.createdAt || "") || 0;
+            return tb - ta;
+          });
+        }
         const endpoint = surface === "content"
           ? "/api/demo/sources"
           : surface === "generation_history"
@@ -50,7 +77,7 @@ export function WorkflowVideoAssetPicker({ open, onOpenChange, ownerId, selected
 
   return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className={surface === "generation_history" ? "inset-y-0 left-auto right-0 top-0 content-start h-dvh w-full max-w-[460px] translate-x-0 translate-y-0 overflow-y-auto overscroll-contain rounded-none border-l border-border bg-background p-6 shadow-2xl sm:max-w-[460px]" : "max-h-[min(640px,90dvh)] overflow-y-auto overscroll-contain sm:max-w-lg"}>
     <DialogHeader>
-      <DialogTitle className="text-lg font-semibold tracking-tight text-foreground-strong">{surface === "generation_history" ? "Generation history" : `Choose from ${name}`}</DialogTitle>
+      <DialogTitle className="text-lg font-semibold tracking-tight text-foreground-strong">{surface === "generation_history" ? "Generation history" : surface === "saved_demos" ? "Choose a saved or edited demo" : `Choose from ${name}`}</DialogTitle>
       <DialogDescription className="text-xs text-muted">{description}</DialogDescription>
     </DialogHeader>
     {surface === "generation_history" && rawAssets.length > 0 ? (
@@ -72,11 +99,27 @@ export function WorkflowVideoAssetPicker({ open, onOpenChange, ownerId, selected
     {!ownerId && !previewAssets ? <p className="text-sm text-muted">Sign in to choose from {name}.</p>
       : !previewAssets && !library.data && library.isPending ? <p role="status" className="text-sm text-muted">Loading your videos…</p>
       : !previewAssets && !library.data && library.isError ? <div role="alert" className="space-y-3"><p>{library.error.message}</p><Button type="button" variant="outline" onClick={() => void library.refetch()}>Retry</Button></div>
-      : !visibleAssets.length ? <p className="text-sm text-muted">{query ? "No matching generations found." : surface === "content" ? "No ready demos yet. Upload a video on the Demo screen, then choose it here." : surface === "generation_history" ? "No completed generations yet. Generate a video in Create to get started." : "No ready videos yet. Upload a video in Create to get started."}</p>
+      : !visibleAssets.length ? <p className="text-sm text-muted">{query ? "No matching generations found." : surface === "saved_demos" ? "No saved or edited demos yet. Upload a demo clip here or edit one on the Demo/Edit screen first." : surface === "content" ? "No ready demos yet. Upload a video on the Demo screen, then choose it here." : surface === "generation_history" ? "No completed generations yet. Generate a video in Create to get started." : "No ready videos yet. Upload a video in Create to get started."}</p>
       : <div className="grid gap-2">{visibleAssets.map(asset => {
-        const problem = workflowSourceVideoError(asset);
-        const displayTitle = asset.title?.trim() || (surface === "content" ? "Demo video" : surface === "generation_history" ? "Generated video" : "Video");
+        const baseProblem = workflowSourceVideoError(asset);
+        const durationProblem =
+          !baseProblem &&
+          typeof maxDurationSeconds === "number" &&
+          typeof asset.durationSeconds === "number" &&
+          asset.durationSeconds > maxDurationSeconds
+            ? `Choose a video up to ${maxDurationSeconds} seconds long.`
+            : null;
+        const problem = baseProblem ?? durationProblem;
+        const displayTitle = asset.title?.trim() || (surface === "content" || surface === "saved_demos" ? "Demo video" : surface === "generation_history" ? "Generated video" : "Video");
         const modelLabel = typeof asset.metadata?.model === "string" ? asset.metadata.model : null;
+        const savedDemoOriginLabel =
+          surface === "saved_demos"
+            ? asset.sourceType === "edit_export"
+              ? "Edited demo"
+              : asset.sourceType === "demo_upload"
+                ? "Demo upload"
+                : "Uploaded video"
+            : null;
         const formattedDate = asset.createdAt ? new Date(asset.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : null;
         const isSelected = asset.id === selectedId;
 
@@ -94,6 +137,7 @@ export function WorkflowVideoAssetPicker({ open, onOpenChange, ownerId, selected
               {problem ? <span className="text-destructive">{problem}</span> : (
                 <>
                   {asset.durationSeconds !== null ? <span>{Math.round(asset.durationSeconds * 10) / 10}s · {asset.ratio}</span> : null}
+                  {savedDemoOriginLabel ? <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{savedDemoOriginLabel}</span> : null}
                   {modelLabel ? <span className="rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{modelLabel.replace(/_/g, " ")}</span> : null}
                   {formattedDate ? <span className="text-muted/80">{formattedDate}</span> : null}
                 </>

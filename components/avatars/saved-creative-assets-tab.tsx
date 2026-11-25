@@ -137,15 +137,15 @@ export function SavedCreativeAssetsTab() {
                   No saved content yet
                 </h3>
                 <p className="mt-1.5 max-w-md text-xs sm:text-sm text-muted">
-                  Save reviewed Reel hooks, Text on screen videos, or Carousels from Trending, and they will appear here ready to schedule.
+                  Save reviewed Reel hooks, Text on screen videos, or Carousels from Explore, and they will appear here ready to schedule.
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                   <Link
-                    href="/dashboard"
+                    href="/explore"
                     className="inline-flex h-9 items-center justify-center gap-2 rounded-[10px] bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-[inset_0_1px_0_0_rgba(255,255,255,0.22),0_1px_3px_rgba(0,0,0,0.12)] transition-all hover:bg-primary-hover active:scale-95"
                   >
                     <Sparkles className="size-3.5" aria-hidden="true" />
-                    Explore Trending
+                    Open Explore
                   </Link>
                 </div>
               </div>

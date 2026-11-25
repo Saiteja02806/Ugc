@@ -144,17 +144,21 @@ test("the character studio header and simplified creator dock stay compact", () 
   const canvas = readFileSync(new URL("./influencer-canvas.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("./influencer-studio.module.css", import.meta.url), "utf8");
   assert.match(workspace, /AI character influencer/);
+  assert.match(workspace, /Vidmake creator/);
+  assert.doesNotMatch(workspace, /UGCPilot creator/);
   assert.match(workspace, /studioBack/);
   assert.doesNotMatch(canvas, /Studio Canvas/);
+  assert.match(dock, /Vidmake creators/);
+  assert.doesNotMatch(dock, /UGCPilot creator/);
   assert.match(dock, /data-character-mode="character"/);
   assert.match(dock, /data-character-mode="character_sheet"/);
   assert.match(dock, /generationOptions/);
   assert.match(css, /\.creatorModeTabActive[\s\S]*var\(--app-primary\)/);
 });
 
-test("the simplified AI character studio defaults to Gemini 3 Pro without requiring the legacy trait dock", () => {
-  assert.equal(CHARACTER_STUDIO_IMAGE_MODEL, "gemini_3_pro");
-  assert.equal(getCharacterPromptLimit(CHARACTER_STUDIO_IMAGE_MODEL), 32_000);
+test("the simplified AI character studio defaults to Seedream 5.5 without requiring the legacy trait dock", () => {
+  assert.equal(CHARACTER_STUDIO_IMAGE_MODEL, "seedream_5_5");
+  assert.equal(getCharacterPromptLimit(CHARACTER_STUDIO_IMAGE_MODEL), 4_000);
   const source = readFileSync(new URL("./character-workspace.tsx", import.meta.url), "utf8");
   assert.match(source, /DEFAULT_CHARACTER_CREATOR_MODEL/);
   assert.match(source, /studioReferenceFile/);

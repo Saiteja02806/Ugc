@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 import { useBillingSubscription } from "@/components/billing/use-billing-subscription";
 import { freeVideoPassShowsRemainingGeneration } from "@/lib/billing/free-video-pass-badge";
 import { useAIStudioAccess } from "@/components/generation/use-ai-studio-access";
-import { EmptyReferences, fetchRecreateReferences, FilterMenu, LoadError, ReferenceCard, ReferenceGridSkeleton, ReferencePreviewDialog } from "@/components/explore/recreate-workspace";
+import { EmptyReferences, fetchRecreateReferences, FilterMenu, LoadError, ProductFitFocusToggle, ReferenceCard, ReferenceGridSkeleton, ReferencePreviewDialog } from "@/components/explore/recreate-workspace";
 import styles from "@/components/explore/format-workspace.module.css";
 import creation from "@/components/explore/workflow-creation.module.css";
 import sections from "@/components/explore/workflow-section-layout.module.css";
@@ -49,7 +49,20 @@ import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { isExploreUuid } from "@/worker/src/lib/explore-finishing-contract";
 import { filterReferences, orderReferenceGallery, isRemovedWallTextReference, referenceCategories, type RecreateFormat, type RecreateReference } from "@/lib/explore/recreate-types";
 import { alignReferenceLimit, referenceBatchSize } from "@/lib/explore/reference-pagination";
-import { filterReferenceViews, sortReferenceViews, videoReferencePreview, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
+import {
+  applyProductFitFeedOrder,
+  filterReferenceViews,
+  FREE_VIDEO_REFERENCE_LIMIT,
+  getCachedDetectedProductFit,
+  hasTargetedProductFitItems,
+  isReferenceFeedLocked,
+  sortReferenceViews,
+  subscribeDetectedProductFit,
+  videoReferencePreview,
+  type ExploreFeedFocus,
+  type ReferenceViewSort,
+  type ReferenceViewFilter,
+} from "@/lib/explore/video-reference-feed";
 import { ReferenceFeedUpgrade } from "./reference-feed-upgrade";
 import { isPaidBillingPlan } from "@/lib/billing/policy";
 import { cn } from "@/lib/utils";
@@ -68,6 +81,8 @@ const FormatSlideshowEditor = dynamic(() => import("@/components/explore/format-
 const WallSchedulePreview = dynamic(() => import("@/components/explore/wall-schedule-preview").then(module => module.WallSchedulePreview));
 const FormatDemoSection = dynamic(() => import("@/components/explore/format-demo-section").then(module => module.FormatDemoSection));
 const EMPTY: RecreateReference[] = [];
+/** Temporarily hide the "Recreate the account" menu inside Hook Video while preserving Slideshow and saved draft recovery. */
+export const SHOW_HOOK_CREATOR_ACCOUNTS = false;
 const TITLES = { hook: "Hook video", wall_text: "Text on screen", slideshow: "Slideshows" };
 type SavedOutput = { id: string; kind: "media_asset" | "library_item"; url: string; title: string; slides?: string[] };
 
@@ -99,8 +114,12 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const subscription = useBillingSubscription({ refreshOnFocus: true, freshOnMount: true });
   const [viewSort, setViewSort] = useState<ReferenceViewSort>("highest");
   const [viewFilter, setViewFilter] = useState<ReferenceViewFilter>("all");
+  const [, bumpProductFitTick] = useState(0);
+  useEffect(() => subscribeDetectedProductFit(() => bumpProductFitTick((tick) => tick + 1)), []);
+  const detectedProductFit = getCachedDetectedProductFit(user?.uid);
+  const [feedFocus, setFeedFocus] = useState<ExploreFeedFocus>("all");
   const checkingFeedAccess = subscription.isPending || (subscription.isFetching && subscription.isFetchedAfterMount !== true);
-  const canBrowseAllReferences = format !== "hook" || Boolean(subscription.isSuccess && !checkingFeedAccess && !subscription.isError && subscription.data?.isActive && isPaidBillingPlan(subscription.data.planKey));
+  const canBrowseAllReferences = Boolean(subscription.isSuccess && !checkingFeedAccess && !subscription.isError && subscription.data?.isActive && isPaidBillingPlan(subscription.data.planKey));
   const accountAccess = useAIStudioAccess();
   const accessState = localPreview ? "locked" : accountAccess;
   const editVideoId = searchParams.get("editVideoId");
@@ -215,7 +234,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     formatVideoFromAsset(asset); return asset;
   } });
   const pickedSource = useQuery({ queryKey: ["explore-edit-source", user?.uid ?? null, pickedVideo?.mediaAssetId, "remix-source"], staleTime: 30_000,
-    enabled: !localPreview && Boolean(user && pickedVideo?.mediaAssetId && pickedVideo.remixTextSource === undefined), queryFn: async () => {
+    enabled: !localPreview && Boolean(user && pickedVideo?.mediaAssetId), queryFn: async () => {
       const token = await getCurrentUserIdToken(user?.uid);
       if (!token || !pickedVideo?.mediaAssetId) throw new Error("Sign in to load this video's reference.");
       const asset = await fetchAIStudioMediaAsset(pickedVideo.mediaAssetId, token, { remixSource: true });
@@ -224,6 +243,25 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const selectedVideo = pickedVideo ? pickedSource.data ? { ...pickedVideo, remixTextSource: formatVideoFromAsset(pickedSource.data).remixTextSource } : pickedVideo : restoredVideo.data ? formatVideoFromAsset(restoredVideo.data) : null;
   const restoredSource = !source.dirty && source.mode === initialMode ? restoredVideo.data : undefined;
   const importedSource = source.source ?? restoredSource;
+  const selectedSourceAsset = pickedVideo
+    ? pickedSource.data ?? (importedSource?.id === pickedVideo.mediaAssetId ? importedSource : null)
+    : restoredVideo.data ?? null;
+  const selectedSourceMeta = selectedSourceAsset?.metadata && typeof selectedSourceAsset.metadata === "object" && !Array.isArray(selectedSourceAsset.metadata)
+    ? (selectedSourceAsset.metadata as Record<string, unknown>)
+    : null;
+  const selectedExploreGeneration = selectedSourceMeta?.exploreGeneration && typeof selectedSourceMeta.exploreGeneration === "object" && !Array.isArray(selectedSourceMeta.exploreGeneration)
+    ? (selectedSourceMeta.exploreGeneration as Record<string, unknown>)
+    : null;
+  const selectedVideoSoundOn = Boolean(
+    selectedExploreGeneration?.sound === "on" ||
+    selectedSourceMeta?.generateAudio === true ||
+    selectedSourceMeta?.soundOn === true,
+  );
+  const selectedSourceExploreRefId =
+    typeof selectedSourceMeta?.exploreReferenceId === "string" && selectedSourceMeta.exploreReferenceId.trim()
+      ? selectedSourceMeta.exploreReferenceId.trim()
+      : null;
+  const [hookPairedAudioPreviewUrl, setHookPairedAudioPreviewUrl] = useState<string | null>(null);
   const importedPreview = source.preview ?? (restoredSource ? { name: restoredSource.title, url: restoredSource.url, duration: restoredSource.durationSeconds } : null);
   const importedReady = (source.ready || Boolean(restoredSource)) && !source.busy && !source.error;
   const slideshowEditor = useRef<SlideshowEditorController | null>(null);
@@ -274,28 +312,71 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     queryKey: ["recreate-references", 4, user?.uid ?? "signed-out", format],
     queryFn: ({ signal }) => fetchRecreateReferences(signal, user?.uid, format), staleTime: 30 * 60_000, retry: 1,
   });
+  const hasStaleFreeReferenceCache = Boolean(
+    canBrowseAllReferences &&
+    referencesQuery.isSuccess &&
+    !referencesQuery.isFetching &&
+    (isReferenceFeedLocked(user?.uid, format) ||
+      referencesQuery.data.some((item) => item.sourceLocked)),
+  );
+  useEffect(() => {
+    if (hasStaleFreeReferenceCache) {
+      void referencesQuery.refetch();
+    }
+  }, [hasStaleFreeReferenceCache, referencesQuery]);
   const referenceData = previewReferences ?? referencesQuery.data ?? EMPTY;
-  const creatorAccounts = useCreatorAccounts(user, (format === "hook" || format === "slideshow") && !localPreview,
-    hookPreparation?.referenceId ?? startingFrame?.referenceId ?? selectedReference?.id ?? selectedVideo?.remixTextSource?.referenceId ?? searchParams.get("refId"), format);
+  const restoredReferenceId = hookPreparation?.referenceId ?? startingFrame?.referenceId ?? selectedReference?.id ?? selectedVideo?.remixTextSource?.referenceId ?? searchParams.get("refId");
+  const showCreatorAccountMenu = format === "slideshow" || (format === "hook" && SHOW_HOOK_CREATOR_ACCOUNTS);
+  const creatorAccounts = useCreatorAccounts(
+    user,
+    (showCreatorAccountMenu || (format === "hook" && Boolean(restoredReferenceId?.startsWith("creator-account-")))) && !localPreview,
+    restoredReferenceId,
+    format,
+  );
   const references = useMemo(() => [...referenceData, ...creatorAccounts.references].filter(item => !isRemovedWallTextReference(item.id)), [referenceData, creatorAccounts.references]);
   const reference = hookPreparation ? references.find(item => item.id === hookPreparation.referenceId && item.format === format) ?? null
     : startingFrame ? references.find(item => item.id === startingFrame.referenceId && item.format === format) ?? null
     : selectedReference === undefined ? references.find(item => item.id === (searchParams.get("refId") ?? (localPreview ? previewText?.referenceId : null)) && item.format === format) ?? null
     : selectedReference?.creatorAccountId ? references.find(item => item.id === selectedReference.id) ?? null : selectedReference;
   const clipReference = selectedVideo ? selectedVideo.remixTextSource !== undefined ? resolveRemixSource(selectedVideo.remixTextSource, references, format).reference : localPreview ? reference : null : reference;
+  const hookPairedAudioReferences = useMemo(
+    () => format === "hook"
+      ? references.flatMap(item => item.format === "hook" && item.pairedAudio ? [{ id: item.id, title: item.pairedAudio.title, url: item.pairedAudio.url }] : [])
+      : undefined,
+    [format, references],
+  );
+  const selectedPairedReferenceId = format === "hook"
+    ? clipReference?.pairedAudio
+      ? clipReference.id
+      : selectedSourceExploreRefId && hookPairedAudioReferences?.some(item => item.id === selectedSourceExploreRefId)
+        ? selectedSourceExploreRefId
+        : null
+    : null;
+  const pairedAudioResolving = format === "hook" && !localPreview && Boolean(
+    ((authLoading || Boolean(user && (referencesQuery.isPending || referencesQuery.isFetching))) && !referencesQuery.data && !referencesQuery.isError) ||
+    (Boolean(user && pickedVideo?.mediaAssetId) && (pickedSource.isPending || pickedSource.isFetching) && !pickedSource.data && !pickedSource.isError) ||
+    (!pickedVideo && Boolean(user && isExploreUuid(editVideoId)) && (restoredVideo.isPending || restoredVideo.isFetching) && !restoredVideo.data && !restoredVideo.isError),
+  );
   const options = useMemo(() => referenceCategories(referenceData, format), [referenceData, format]);
+  const hasTargetedItems = useMemo(
+    () => !creatorAccounts.selectedId && hasTargetedProductFitItems(referenceData, detectedProductFit),
+    [creatorAccounts.selectedId, referenceData, detectedProductFit],
+  );
   const filtered = useMemo(() => {
     const gallery = creatorAccounts.selectedId ? creatorAccounts.account?.items ?? EMPTY : referenceData;
     const active = filterReferences(gallery, format, []);
-    const allowed = format === "hook" && !canBrowseAllReferences
-      ? new Set(videoReferencePreview(filterReferences(references, "hook", []), false).map(item => item.id)) : null;
+    const allowed = !canBrowseAllReferences && !creatorAccounts.selectedId
+      ? new Set(videoReferencePreview(filterReferences(references, format, []), false, format).map(item => item.id)) : null;
     const preview = allowed ? active.filter(item => allowed.has(item.id)) : active;
     const result = filterReferences(preview, format, creatorAccounts.selectedId ? [] : categories);
     const ordered = orderReferenceGallery(result, format);
-    return format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
-  }, [referenceData, references, creatorAccounts.selectedId, creatorAccounts.account, format, categories, canBrowseAllReferences, viewFilter, viewSort]);
-  const hasLockedReferences = !canBrowseAllReferences && filterReferences(references, format, []).length > 10;
-  const filterKey = `${format}:${creatorAccounts.selectedId ?? "all"}:${categories.join(":")}:${viewSort}:${viewFilter}:${canBrowseAllReferences}`;
+    const viewOrdered = format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
+    return creatorAccounts.selectedId
+      ? viewOrdered
+      : applyProductFitFeedOrder(viewOrdered, { detectedProductFit, focus: feedFocus });
+  }, [referenceData, references, creatorAccounts.selectedId, creatorAccounts.account, format, categories, canBrowseAllReferences, viewFilter, viewSort, detectedProductFit, feedFocus]);
+  const hasLockedReferences = !canBrowseAllReferences && !creatorAccounts.selectedId && (isReferenceFeedLocked(user?.uid, format) || filterReferences(references, format, []).length > FREE_VIDEO_REFERENCE_LIMIT);
+  const filterKey = `${format}:${creatorAccounts.selectedId ?? "all"}:${categories.join(":")}:${viewSort}:${viewFilter}:${feedFocus}:${detectedProductFit ?? "none"}:${canBrowseAllReferences}`;
   const observeReferenceGrid = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
     function measure() {
@@ -575,11 +656,11 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     slideshowSlideCount: format === "slideshow" && !slideshowRegenerationImage && sourceImages.length ? sourceImages.length : undefined,
     slideshowFaceSwap,
     referenceImageAssetId: format === "slideshow" ? slideshowRegenerationImage?.mediaAssetId ?? slideshowRegenerationImage?.id : undefined,
-    styleVideo: !startingImageReference && !startingFrame && format !== "slideshow" && reference?.videoUrl ? { id: reference.id, selectionRevision: referenceSelectionRevision, url: reference.videoUrl, name: reference.title, duration: reference.durationSeconds ?? null, generationPrompt: reference.generationPrompt, ...(isPublicHookMotionControl ? { motionControlDefault: true } : {}), ...(isPublicWallTextAutoScene ? { wallTextAutoDefault: true, ...(reference.sourceSha256 ? { sourceSha256: reference.sourceSha256 } : {}) } : {}), ...(reference.defaultSoundOn ? { defaultSoundOn: true } : {}) } : undefined,
+    styleVideo: !startingImageReference && !startingFrame && format !== "slideshow" && reference?.videoUrl ? { id: reference.id, selectionRevision: referenceSelectionRevision, url: reference.videoUrl, name: reference.title, duration: reference.durationSeconds ?? null, generationPrompt: reference.generationPrompt, ...(isPublicHookMotionControl ? { motionControlDefault: true } : {}), ...(isPublicWallTextAutoScene ? { wallTextAutoDefault: true, ...(reference.sourceSha256 ? { sourceSha256: reference.sourceSha256 } : {}) } : {}), ...(reference.defaultSoundOn ? { defaultSoundOn: true } : {}), ...(reference.workflowRecipe ? { workflowRecipe: reference.workflowRecipe } : {}) } : undefined,
     startingFramePreparation: startingImageReference && !startingFrame && reference ? {
       referenceId: reference.id, instructions: reference.generationPrompt, onOpen: openHookPreparation, onUseInstructionsAlone: clearStyleReference,
     } : undefined,
-    onOpenCustomStartingFrame: ((isPublicHookMotionControl && !isHookVocalReactionId(reference?.id)) || isPublicWallTextAutoScene) && startingFrameEnabled && !startingFrame ? openHookPreparation : undefined,
+    onOpenCustomStartingFrame: (((isPublicHookMotionControl && !isHookVocalReactionId(reference?.id) && reference?.workflowRecipe !== "hook_vocal") || isPublicWallTextAutoScene) && !reference?.fromUnifiedLibrary) && startingFrameEnabled && !startingFrame ? openHookPreparation : undefined,
     startingFrame: startingFrameEnabled ? startingFrame ?? undefined : undefined,
     previewStartingFrames: localPreview && startingFrame?.jobId ? [startingFrame] : undefined,
     onClearStartingFrame: clearStyleReference,
@@ -695,9 +776,9 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
         {format === "hook" ? <div ref={setScheduleResultsTarget} hidden={step !== "schedule"} className={styles.results} /> : null}
         <div hidden={step !== "create" || clipStageVisible || slideshowOverviewVisible} className="flex min-h-0 flex-1 flex-col">
           <section hidden={view !== "references"} aria-label="References" className={styles.referenceArea}>
-            {creatorAccounts.catalogueError ? <p role="alert" className="mb-3 text-sm text-muted">{creatorAccounts.catalogueError} <Button type="button" size="sm" variant="outline" onClick={creatorAccounts.retryCatalogue}>Retry creator accounts</Button></p> : null}
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted">{creatorAccounts.selectedId ? `${creatorAccounts.accounts.find(account => account.id === creatorAccounts.selectedId)?.label ?? "Creator account"} · Choose a reference to recreate.` : "Watch an example, then choose Recreate."}</p><div className="ml-auto flex flex-wrap items-center justify-end gap-2"><CreatorAccountMenu accounts={creatorAccounts.accounts} selectedId={creatorAccounts.selectedId} onSelect={id => { setPreviewReference(null); setCategories([]); creatorAccounts.select(id); }} />{!creatorAccounts.selectedId ? <FilterMenu activeCategories={categories} categories={options} count={filtered.length} disabled={loading} views={format === "hook" ? { sort: viewSort, filter: viewFilter, onSort: setViewSort, onFilter: setViewFilter } : undefined} onClear={() => { setCategories([]); setViewSort("highest"); setViewFilter("all"); }} onToggle={(category, checked) => setCategories(current => checked ? [...current, category] : current.filter(value => value !== category))} /> : null}</div></div>
-            {loading ? <ReferenceGridSkeleton /> : creatorAccounts.error ? <div role="alert" className="p-4"><p>{creatorAccounts.error}</p><Button type="button" variant="outline" onClick={creatorAccounts.retry}>Retry creator videos</Button></div> : referencesQuery.isError && !localPreview && !creatorAccounts.selectedId ? <LoadError onRetry={() => void referencesQuery.refetch()} /> : visible.length ? <div ref={observeReferenceGrid} onPointerEnter={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} onFocusCapture={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} className={cn(styles.referenceGrid, presentation.exampleGrid)}>{visible.map(item => <ReferenceCard key={item.id} reference={item} canOpenSource={accessState === "pro"} compact showActionLabel overlayActions={format === "hook"} hideCaption={format === "wall_text"} preloadStartingFrame={format !== "hook" || Boolean(creatorAccounts.selectedId)} isSelected={reference?.id === item.id} onPreview={() => { setPreviewSlide(0); setPreviewReference(item); }} onRecreate={() => selectReference(item)} />)}</div> : <EmptyReferences format={format} hasFilters={categories.length > 0 || format === "hook" && viewFilter !== "all"} onClear={() => { setCategories([]); setViewFilter("all"); setViewSort("highest"); }} />}
+            {showCreatorAccountMenu && creatorAccounts.catalogueError ? <p role="alert" className="mb-3 text-sm text-muted">{creatorAccounts.catalogueError} <Button type="button" size="sm" variant="outline" onClick={creatorAccounts.retryCatalogue}>Retry creator accounts</Button></p> : null}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted">{creatorAccounts.selectedId ? `${creatorAccounts.accounts.find(account => account.id === creatorAccounts.selectedId)?.label ?? "Creator account"} · Choose a reference to recreate.` : "Watch an example, then choose Recreate."}</p><div className="ml-auto flex flex-wrap items-center justify-end gap-2">{showCreatorAccountMenu ? <CreatorAccountMenu accounts={creatorAccounts.accounts} selectedId={creatorAccounts.selectedId} onSelect={id => { setPreviewReference(null); setCategories([]); creatorAccounts.select(id); }} /> : null}{!creatorAccounts.selectedId ? <><ProductFitFocusToggle detected={detectedProductFit} focus={feedFocus} hasTargetedItems={hasTargetedItems} disabled={loading} onFocusChange={setFeedFocus} /><FilterMenu activeCategories={categories} categories={options} count={filtered.length} disabled={loading} views={format === "hook" ? { sort: viewSort, filter: viewFilter, onSort: setViewSort, onFilter: setViewFilter } : undefined} productFit={hasTargetedItems ? { detected: detectedProductFit, focus: feedFocus, onFocusChange: setFeedFocus, hasTargetedItems } : undefined} onClear={() => { setCategories([]); setViewSort("highest"); setViewFilter("all"); setFeedFocus("all"); }} onToggle={(category, checked) => setCategories(current => checked ? [...current, category] : current.filter(value => value !== category))} /></> : null}</div></div>
+            {loading ? <ReferenceGridSkeleton /> : creatorAccounts.error ? <div role="alert" className="p-4"><p>{creatorAccounts.error}</p><Button type="button" variant="outline" onClick={creatorAccounts.retry}>Retry creator videos</Button></div> : referencesQuery.isError && !localPreview && !creatorAccounts.selectedId ? <LoadError onRetry={() => void referencesQuery.refetch()} /> : visible.length ? <div ref={observeReferenceGrid} onPointerEnter={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} onFocusCapture={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} className={cn(styles.referenceGrid, presentation.exampleGrid)}>{visible.map(item => <ReferenceCard key={item.id} reference={item} canOpenSource={localPreview ? false : accessState !== "locked"} paidSourceVerified={canBrowseAllReferences} compact showActionLabel overlayActions={format === "hook"} hideCaption={format === "wall_text"} formatBadge={format === "hook" && (isHookVocalReactionId(item.id) || item.workflowRecipe === "hook_vocal") ? "With sound" : undefined} preloadStartingFrame={!item.fromUnifiedLibrary && (format !== "hook" || Boolean(creatorAccounts.selectedId))} isSelected={reference?.id === item.id} onPreview={() => { setPreviewSlide(0); setPreviewReference(item); }} onRecreate={() => selectReference(item)} />)}</div> : <EmptyReferences format={format} hasFilters={categories.length > 0 || (format === "hook" && viewFilter !== "all") || (hasTargetedItems && Boolean(detectedProductFit) && feedFocus === "for_your_app")} onClear={() => { setCategories([]); setViewFilter("all"); setViewSort("highest"); setFeedFocus("all"); }} />}
             {hasLockedReferences && !loading ? <ReferenceFeedUpgrade loading={checkingFeedAccess} failed={subscription.isError} retry={() => { void subscription.refetch(); }} /> : null}
             {canBrowseAllReferences && filtered.length > 0 ? <div ref={observeReferenceEnd} data-reference-scroll-end className="mt-6 border-t border-border pt-4"><p className="text-xs text-muted" role="status">{visible.length} of {filtered.length} references</p></div> : null}
           </section>
@@ -714,8 +795,8 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     {controlsTarget && frameSelection.ready && frameSelection.error ? createPortal(<p role="alert">{frameSelection.error}</p>, controlsTarget) : null}
     </div></Suspense>
 
-    {format !== "slideshow" && selectedVideo ? <FormatVideoEditor key={`${user?.uid}:${selectedVideo.id}`} format={format} fullDurationHookText={format === "hook"} showSoundControls={format !== "hook"} prepareInSequence={format === "hook"} video={selectedVideo} remixReference={clipReference} remixReferences={references} previewText={previewText} localPreview={localPreview} active={format === "wall_text" ? step === "edit" : (clipStageVisible && (!editExpanded || editTarget === "opening"))} editingActive={format === "wall_text" ? step === "edit" : (editExpanded && editTarget === "opening")} onEdit={() => openClipEditor("opening")} previewActions={changeOpeningAction} controlsTarget={editControlsTarget} actionsTarget={format === "wall_text" ? editActionsTarget : clipActionsTarget} resultsTarget={editResultsTarget} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} onClipStateChange={reportOpeningClip} onPreparationChange={reportOpeningPreparation} onPreviewChange={reportOpeningPreview} backLabel={format === "wall_text" ? "Back to Create" : "Back to videos"} onBackToPreview={format === "wall_text" ? chooseOpeningInCreate : showClipPreviews} onDirty={markDirty} onSaved={acceptOpening} onContinue={format === "wall_text" ? requestSchedule : () => { setEditExpanded(false); setStep("demo"); }} continueLabel={format === "wall_text" ? "Schedule video" : "Back to videos"} textStyleLayout="wide" /> : null}
-    {format === "hook" ? <FormatDemoSection key={`demo:${user?.uid}:${format}:${contentDemoId ?? "workflow"}`} contentDemoId={contentDemoId} format={format} videoId={selectedVideo?.mediaAssetId ?? selectedVideo?.id ?? (isExploreUuid(editVideoId) ? editVideoId : null)} opening={openingOutput} openingRevision={openingRevision} finalVideo={localPreview && previewFinalVideo ? { ...previewFinalVideo, kind: "media_asset" } : scheduleOutput?.kind === "media_asset" ? { ...scheduleOutput, kind: "media_asset" } : null} active={step === "demo"} scheduleActive={step === "schedule"} scheduleResultsTarget={scheduleResultsTarget} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} backgroundScheduling={backgroundScheduling} openingClipState={openingClipState} onPendingCompositionChange={reportPendingComposition} openingPreparation={openingPreparation} openingPreview={openingPreview?.segment.id === (selectedVideo?.mediaAssetId ?? selectedVideo?.id) ? openingPreview : null} sourcePreview={selectedVideo ? { name: selectedVideo.title, url: selectedVideo.url, duration: selectedVideo.durationSeconds } : importedPreview} editActive={clipStageVisible && editExpanded && editTarget === "demo"} editPreviewActive={clipStageVisible && (!editExpanded || editTarget === "demo")} editControlsTarget={editControlsTarget} editActionsTarget={clipActionsTarget} editResultsTarget={demoEditResultsTarget} onEdit={() => openClipEditor("demo")} onEditDone={applyDemoEdits} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} controlsTarget={demoControlsTarget} actionsTarget={demoActionsTarget} resultsTarget={demoResultsTarget} onDirty={markDemoDirty} localPreview={localPreview} onSelectionChange={reportDemoSelection} onFinalRequiredChange={setFinalPassRequired} onSaved={acceptOutput} onSkip={() => { setDemoSelected(false); setSavedOutput(openingOutput); setEditExpanded(false); setStep("schedule"); }} onContinue={requestSchedule} overviewScheduleTarget={overviewScheduleTarget} previewAssets={localPreview ? previewAssets : undefined} /> : null}
+    {format !== "slideshow" && selectedVideo ? <FormatVideoEditor key={`${user?.uid}:${selectedVideo.id}`} format={format} fullDurationHookText={format === "hook"} showSoundControls={format !== "hook"} prepareInSequence={format === "hook"} pairedAudioPreviewUrl={format === "hook" ? hookPairedAudioPreviewUrl : null} video={selectedVideo} remixReference={clipReference} remixReferences={references} previewText={previewText} localPreview={localPreview} active={format === "wall_text" ? step === "edit" : (clipStageVisible && (!editExpanded || editTarget === "opening"))} editingActive={format === "wall_text" ? step === "edit" : (editExpanded && editTarget === "opening")} onEdit={() => openClipEditor("opening")} previewActions={changeOpeningAction} controlsTarget={editControlsTarget} actionsTarget={format === "wall_text" ? editActionsTarget : clipActionsTarget} resultsTarget={editResultsTarget} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} onClipStateChange={reportOpeningClip} onPreparationChange={reportOpeningPreparation} onPreviewChange={reportOpeningPreview} backLabel={format === "wall_text" ? "Back to Create" : "Back to videos"} onBackToPreview={format === "wall_text" ? chooseOpeningInCreate : showClipPreviews} onDirty={markDirty} onSaved={acceptOpening} onContinue={format === "wall_text" ? requestSchedule : () => { setEditExpanded(false); setStep("demo"); }} continueLabel={format === "wall_text" ? "Schedule video" : "Back to videos"} textStyleLayout="wide" /> : null}
+    {format === "hook" ? <FormatDemoSection key={`demo:${user?.uid}:${format}:${contentDemoId ?? "workflow"}`} contentDemoId={contentDemoId} format={format} videoId={selectedVideo?.mediaAssetId ?? selectedVideo?.id ?? (isExploreUuid(editVideoId) ? editVideoId : null)} opening={openingOutput} openingRevision={openingRevision} finalVideo={localPreview && previewFinalVideo ? { ...previewFinalVideo, kind: "media_asset" } : scheduleOutput?.kind === "media_asset" ? { ...scheduleOutput, kind: "media_asset" } : null} active={step === "demo"} scheduleActive={step === "schedule"} scheduleResultsTarget={scheduleResultsTarget} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} backgroundScheduling={backgroundScheduling} openingClipState={openingClipState} onPendingCompositionChange={reportPendingComposition} openingPreparation={openingPreparation} openingPreview={openingPreview?.segment.id === (selectedVideo?.mediaAssetId ?? selectedVideo?.id) ? openingPreview : null} sourcePreview={selectedVideo ? { name: selectedVideo.title, url: selectedVideo.url, duration: selectedVideo.durationSeconds } : importedPreview} editActive={clipStageVisible && editExpanded && editTarget === "demo"} editPreviewActive={clipStageVisible && (!editExpanded || editTarget === "demo")} editControlsTarget={editControlsTarget} editActionsTarget={clipActionsTarget} editResultsTarget={demoEditResultsTarget} onEdit={() => openClipEditor("demo")} onEditDone={applyDemoEdits} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} controlsTarget={demoControlsTarget} actionsTarget={demoActionsTarget} resultsTarget={demoResultsTarget} onDirty={markDemoDirty} localPreview={localPreview} onSelectionChange={reportDemoSelection} onFinalRequiredChange={setFinalPassRequired} onSaved={acceptOutput} onSkip={() => { setDemoSelected(false); setSavedOutput(openingOutput); setEditExpanded(false); setStep("schedule"); }} onContinue={requestSchedule} overviewScheduleTarget={overviewScheduleTarget} previewAssets={localPreview ? previewAssets : undefined} pairedAudioReferences={hookPairedAudioReferences} selectedPairedReferenceId={selectedPairedReferenceId} selectedVideoSoundOn={selectedVideoSoundOn} pairedAudioResolving={pairedAudioResolving} onPairedAudioPreviewUrlChange={setHookPairedAudioPreviewUrl} /> : null}
     {format === "slideshow" ? <FormatSlideshowEditor libraryItemId={searchParams.get("slideshowId")} key={`${user?.uid}:slideshow`} reference={reference} legacyReferences={references} previewText={previewText} previewImages={localPreview && reference?.id === previewSlideshow?.referenceId ? previewSlideshow?.images : undefined} controllerRef={slideshowEditor} slideIndex={activeSlideIndex} active={step === "edit"} previewActive={step === "edit" || slideshowOverviewVisible} onEdit={() => { setStep("edit"); revealOnMobile("controls"); }} generationBusy={generating} controlsTarget={editControlsTarget} actionsTarget={editActionsTarget} resultsTarget={editResultsTarget} localPreview={localPreview} savingEnabled={slideshowSavingEnabled} onDirty={markDirty} onSaved={acceptOutput} onContinue={() => { setStep("schedule"); revealOnMobile("controls"); }} onRegenerate={regenerateSlide} onBusyChange={reportSlideshowBusy} onBackToPreview={() => { setStep("create"); setView("results"); revealOnMobile("preview"); }} onGoToCreate={() => { setSlideshowRegenerationImage(null); setStep("create"); revealOnMobile("controls"); }} /> : null}
     {slideshowRegenerationImage ? <Dialog open onOpenChange={open => { if (!open) { setSlideshowRegenerationImage(null); slideshowEditor.current?.startNewSlide(); } }}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(1100px,calc(100vw-2rem))] flex-col overflow-hidden sm:max-w-none">
@@ -724,6 +805,6 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
       </DialogContent>
     </Dialog> : null}
     <WorkflowVideoAssetPicker open={openingAssetsOpen} onOpenChange={setOpeningAssetsOpen} ownerId={user?.uid ?? null} selectedId={selectedVideo?.mediaAssetId ?? undefined} previewAssets={localPreview ? previewAssets : undefined} description="Choose an opening video to add to this workflow." onSelect={asset => { if (source.busy || generating || !videoSelection.selectAsset(asset)) return false; setInlineOpeningError(null); return true; }} />
-    <ReferencePreviewDialog key={`${previewReference?.id}:${previewSlide}`} initialSlide={previewSlide} open={Boolean(previewReference)} onOpenChange={open => { if (!open) setPreviewReference(null); }} reference={previewReference} canOpenSource={accessState === "pro"} />
+    <ReferencePreviewDialog key={`${previewReference?.id}:${previewSlide}`} initialSlide={previewSlide} open={Boolean(previewReference)} onOpenChange={open => { if (!open) setPreviewReference(null); }} reference={previewReference} canOpenSource={localPreview ? false : accessState !== "locked"} paidSourceVerified={canBrowseAllReferences} />
   </>;
 }

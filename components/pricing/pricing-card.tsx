@@ -18,10 +18,12 @@ import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { withReadDeadline } from "@/lib/http/read-deadline";
 import { resolvePricingPlanAction } from "@/lib/pricing/plan-action";
 import {
+  DEFAULT_PRICING_VIDEO_MODEL,
   formatPlanAllowance,
   formatPricingAmount,
   getPlanPricing,
   getPlanVideoAllowance,
+  TALKING_HEAD_ON_CAMERA_SECONDS,
   type PricingVideoModel,
   type BillingInterval,
   type PlanAllowanceView,
@@ -65,11 +67,19 @@ export function PricingCard({
     };
   }, [user?.uid]);
   const pricing = getPlanPricing(plan, billingInterval);
-  const [allowanceModel, setAllowanceModel] = useState<PricingVideoModel>("google_omni");
+  const [allowanceModel, setAllowanceModel] = useState<PricingVideoModel>(
+    DEFAULT_PRICING_VIDEO_MODEL,
+  );
   const videoAllowance = getPlanVideoAllowance(plan.sharedMonthlyCredits, allowanceModel);
   const displayedFeatures = plan.sharedMonthlyCredits > 0 ? [
-    `${videoAllowance.hookVideos} ${videoAllowance.hookSeconds}-second hook videos each month`,
-    `${videoAllowance.fullVideos} six-second videos each month`,
+    videoAllowance.isTalkingHeadModel
+      ? `Up to ${videoAllowance.hookVideos} Talking Head / Cutout videos (${videoAllowance.hookSeconds}s on-camera; demo free)`
+      : `Up to ${videoAllowance.hookVideos} ${videoAllowance.hookSeconds}-second hook videos each month`,
+    videoAllowance.isTalkingHeadModel
+      ? `Or up to ${videoAllowance.fullVideos} longer Talking Head videos (${videoAllowance.fullSeconds}s on-camera)`
+      : allowanceModel === DEFAULT_PRICING_VIDEO_MODEL
+        ? `Or up to ${videoAllowance.talkingHeadVideos} Talking Head / Cutout videos (${TALKING_HEAD_ON_CAMERA_SECONDS}s on-camera; demo free)`
+        : `Or up to ${videoAllowance.fullVideos} six-second videos each month`,
     ...plan.features.slice(2),
   ] : plan.features;
   const isFree = plan.slug === "free";
@@ -98,7 +108,7 @@ export function PricingCard({
     }
 
     if (action.destination === "workspace") {
-      router.push("/dashboard");
+      router.push("/explore");
       return;
     }
 
@@ -290,17 +300,37 @@ export function PricingCard({
             What you can make every month
           </p>
           <PricingModelSelect planName={plan.name} value={allowanceModel} onChange={setAllowanceModel} />
-          <p className="mt-2 text-[11px] text-muted">Video generation varies by model.</p>
+          <p className="mt-2 text-[11px] text-muted">
+            {videoAllowance.isTalkingHeadModel
+              ? "Video generation varies by model. Demo clips cost 0 video credits."
+              : "Video generation varies by model."}
+          </p>
           <p className="mt-2 text-sm font-semibold text-foreground-strong">
             {allowanceView === "hooks"
-              ? `${videoAllowance.hookVideos} video hooks, ${videoAllowance.hookSeconds} seconds each`
+              ? videoAllowance.isTalkingHeadModel
+                ? `${videoAllowance.hookVideos} talking-head or cutout videos, ${videoAllowance.hookSeconds}s on-camera`
+                : `${videoAllowance.hookVideos} hook videos, ${videoAllowance.hookSeconds} seconds each`
               : allowanceView === "full"
-                ? `${videoAllowance.fullVideos} full videos, 6 seconds each`
+                ? videoAllowance.isTalkingHeadModel
+                  ? `${videoAllowance.fullVideos} talking-head videos, ${videoAllowance.fullSeconds}s on-camera`
+                  : `${videoAllowance.talkingHeadVideos} Talking Head / Cutout videos (${TALKING_HEAD_ON_CAMERA_SECONDS}s on-camera)`
                 : formatPlanAllowance(plan.sharedMonthlyCredits, "credits")}
           </p>
           <ul className="mt-2 flex flex-col gap-1 text-xs text-muted">
-            <li>{videoAllowance.hookVideos} {videoAllowance.hookSeconds}-second hooks</li>
-            <li>or {videoAllowance.fullVideos} six-second videos</li>
+            {videoAllowance.isTalkingHeadModel ? (
+              <>
+                <li>{videoAllowance.hookVideos} videos at {videoAllowance.hookSeconds}s on-camera (demo free)</li>
+                <li>or {videoAllowance.fullVideos} videos at {videoAllowance.fullSeconds}s on-camera</li>
+              </>
+            ) : (
+              <>
+                <li>{videoAllowance.hookVideos} {videoAllowance.hookSeconds}-second hook videos</li>
+                <li>or {videoAllowance.fullVideos} six-second videos</li>
+                {allowanceModel === DEFAULT_PRICING_VIDEO_MODEL ? (
+                  <li>or {videoAllowance.talkingHeadVideos} Talking Head / Cutout ({TALKING_HEAD_ON_CAMERA_SECONDS}s on-camera)</li>
+                ) : null}
+              </>
+            )}
             <li className="flex items-center gap-1.5">
               <CreditIcon className="size-4" />
               <span>{formatPlanAllowance(plan.sharedMonthlyCredits, "credits")}</span>

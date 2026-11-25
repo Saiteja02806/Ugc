@@ -18,7 +18,7 @@ export function ViralAccessGuard({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (accessState === "locked") {
-      router.replace("/dashboard");
+      router.replace("/explore");
     }
   }, [accessState, router]);
 

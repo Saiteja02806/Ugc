@@ -1,5 +1,6 @@
 import { getCurrentUserIdToken } from "../firebase/auth";
 import { withReadDeadline } from "../http/read-deadline";
+import { recordDetectedProductFit, recordLockedReferenceFeeds } from "./product-fit-client-store";
 import type { TalkingHeadReference } from "./talking-head-reference";
 
 export async function fetchTalkingHeadReferences(signal?: AbortSignal, ownerId?: string): Promise<TalkingHeadReference[]> {
@@ -10,6 +11,10 @@ export async function fetchTalkingHeadReferences(signal?: AbortSignal, ownerId?:
     const response = await fetch("/api/explore/talking-head-references", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: bounded });
     const data = await response.json();
     if (!response.ok || data.ok !== true || !Array.isArray(data.items)) throw new Error("Talking-head references could not load. Try again.");
+    recordDetectedProductFit(ownerId, data.detectedProductFit);
+    if (data.lockedByVariant && typeof data.lockedByVariant === "object") {
+      recordLockedReferenceFeeds(ownerId, data.lockedByVariant);
+    }
     return data.items;
   }, signal);
 }

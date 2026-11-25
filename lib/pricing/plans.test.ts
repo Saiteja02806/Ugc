@@ -6,16 +6,28 @@ import {
   getPlanVideoAllowance,
   parseBillingInterval,
   pricingPlans,
+  pricingWorkflows,
 } from "./plans.ts";
 
 test("model-specific allowances use the complete monthly video-only credit budget", () => {
-  for (const [model, seconds, rate] of [["google_omni", 4, 2], ["wan_3_0", 3, 2], ["seedance_2_5", 4, 3], ["kling_3_0", 3, 1], ["kling_4_0", 3, 2]] as const) {
+  for (const [model, hookSeconds, fullSeconds, rate] of [
+    ["kling_motion_control", 4, 6, 1],
+    ["heygen_avatar_6", 10, 15, 2],
+    ["kling_3_0", 3, 6, 1],
+    ["kling_4_0", 3, 6, 2],
+    ["google_omni", 4, 6, 2],
+    ["wan_3_0", 3, 6, 2],
+    ["seedance_2_5", 4, 6, 3],
+  ] as const) {
     for (const credits of [200, 600, 1200]) {
       const allowance = getPlanVideoAllowance(credits, model);
-      assert.equal(allowance.hookSeconds, seconds);
-      assert.ok(allowance.hookVideos * seconds * rate <= credits);
-      assert.ok((allowance.hookVideos + 1) * seconds * rate > credits);
-      assert.equal(allowance.fullVideos, Math.floor(credits / (6 * rate)));
+      assert.equal(allowance.hookSeconds, hookSeconds);
+      assert.equal(allowance.fullSeconds, fullSeconds);
+      assert.ok(allowance.hookVideos * hookSeconds * rate <= credits);
+      assert.ok((allowance.hookVideos + 1) * hookSeconds * rate > credits);
+      assert.equal(allowance.fullVideos, Math.floor(credits / (fullSeconds * rate)));
+      assert.equal(allowance.talkingHeadVideos, Math.floor(credits / 20));
+      assert.equal(allowance.images, credits);
     }
   }
 });
@@ -57,7 +69,7 @@ test("plans expose credit balances for Starter, Growth, and Startup", () => {
   );
 });
 
-test("paid plans show hook and full-video counts from two credits per second", () => {
+test("paid plans show hook counts from Kling Motion Control (1 cr/s), Talking Head counts from Avatar 6 (2 cr/s), and shared credits", () => {
   assert.deepEqual(
     pricingPlans.filter((plan) => plan.slug !== "free").map((plan) => [
       plan.slug,
@@ -66,9 +78,24 @@ test("paid plans show hook and full-video counts from two credits per second", (
       plan.features[2],
     ]),
     [
-      ["starter", "25 4-second hook videos each month", "16 six-second videos each month", "200 AI credits each month"],
-      ["growth", "75 4-second hook videos each month", "50 six-second videos each month", "600 AI credits each month"],
-      ["startup", "150 4-second hook videos each month", "100 six-second videos each month", "1,200 AI credits each month"],
+      [
+        "starter",
+        "Up to 50 4-second hook videos each month",
+        "Or up to 10 Talking Head / Cutout videos (10s on-camera; demo free)",
+        "200 AI credits each month (or up to 200 AI images & slides)",
+      ],
+      [
+        "growth",
+        "Up to 150 4-second hook videos each month",
+        "Or up to 30 Talking Head / Cutout videos (10s on-camera; demo free)",
+        "600 AI credits each month (or up to 600 AI images & slides)",
+      ],
+      [
+        "startup",
+        "Up to 300 4-second hook videos each month",
+        "Or up to 60 Talking Head / Cutout videos (10s on-camera; demo free)",
+        "1,200 AI credits each month (or up to 1,200 AI images & slides)",
+      ],
     ],
   );
 });
@@ -84,12 +111,14 @@ test("plans expose the complete daily content allowance", () => {
   );
 });
 
-test("the catalogue offers no free plan or free daily content", () => {
-  // User decision, 2026-11-12: Vidmake is paid-only. No plan entry may be
-  // free, and no plan copy may advertise a free plan or trial.
+test("the catalogue offers no free plan, trial, or hidden Trending / Daily slideshows copy", () => {
+  // User decisions 2026-11-12 & 2026-11-25: Vidmake is paid-only and Trending is hidden.
   assert.equal(pricingPlans.some((plan) => plan.slug === "free"), false);
   assert.equal(pricingPlans.some((plan) => plan.prices.monthly === 0), false);
-  assert.doesNotMatch(JSON.stringify(pricingPlans), /free plan|free trial|-day trial/i);
+  assert.doesNotMatch(JSON.stringify(pricingPlans), /free plan|free trial|-day trial|trending|daily slideshow/i);
+  assert.doesNotMatch(JSON.stringify(pricingWorkflows), /\btrial\b|trending|daily slideshow/i);
+  assert.match(JSON.stringify(pricingWorkflows), /Talking Head \+ Demo/i);
+  assert.match(JSON.stringify(pricingWorkflows), /Cutout explainer/i);
 });
 
 test("Starter allows three Instagram accounts, and Growth and Startup five", () => {
@@ -107,13 +136,13 @@ test("plan feature lists describe all three supported connection platforms witho
   assert.deepEqual(
     pricingPlans.map((plan) =>
       plan.features.find((feature) =>
-        feature === "Connect Instagram, TikTok & YouTube",
+        feature.startsWith("Connect Instagram, TikTok & YouTube"),
       ),
     ),
     [
-      "Connect Instagram, TikTok & YouTube",
-      "Connect Instagram, TikTok & YouTube",
-      "Connect Instagram, TikTok & YouTube",
+      "Connect Instagram, TikTok & YouTube (up to 3 Instagram accounts)",
+      "Connect Instagram, TikTok & YouTube (up to 5 Instagram accounts)",
+      "Connect Instagram, TikTok & YouTube (up to 5 Instagram accounts)",
     ],
   );
 });

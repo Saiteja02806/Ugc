@@ -1,7 +1,9 @@
 "use client";
 
-import { useRef } from "react";
+import Image from "next/image";
+import { useRef, useState } from "react";
 import { LayoutGrid, Sparkles, Upload, User } from "lucide-react";
+import { CREATOR_REFERENCES, type CreatorReference } from "@/lib/ai-studio/creator-references";
 import { getCharacterImageModelLabel } from "@/lib/characters/image-models";
 import { CHARACTER_PROMPT_SKILLS } from "@/lib/characters/prompt-skills";
 import {
@@ -15,12 +17,20 @@ import type { PublicCharacter } from "@/lib/characters/identity-service";
 import type { CharacterImageModel } from "@/lib/characters/types";
 import styles from "./influencer-studio.module.css";
 
+// Put crisp high-res 941x1672 UGCPilot portraits first, followed by 01 & 02.
+const UGCPILOT_CHARACTER_PRESETS: readonly CreatorReference[] = [
+  ...CREATOR_REFERENCES.slice(2),
+  ...CREATOR_REFERENCES.slice(0, 2),
+];
+
 export type CharacterAnchorReference = {
   id: string;
   label: string;
   previewUrl: string;
-  source: "upload" | "saved_character" | "generated_asset";
+  source: "upload" | "preset" | "saved_character" | "generated_asset";
   file?: File;
+  presetSrc?: string;
+  presetFileName?: string;
 };
 
 interface CharacterCreatorDockProps {
@@ -36,6 +46,7 @@ interface CharacterCreatorDockProps {
   onToggleSkill: (skillId: string) => void;
   anchorReference: CharacterAnchorReference | null;
   onUploadReferenceFile: (file: File) => void;
+  onSelectPresetReference: (preset: CreatorReference) => void;
   onSelectSavedCharacter: (character: PublicCharacter) => void;
   onClearAnchorReference: () => void;
   savedCharacters: PublicCharacter[];
@@ -46,6 +57,7 @@ interface CharacterCreatorDockProps {
   maxBatchSize?: number;
   isGenerating: boolean;
   onGenerate: () => void;
+  onDiscardPending?: () => void;
   generateDisabled?: boolean;
   generateLabel?: string;
   availabilityMessage?: string | null;
@@ -65,6 +77,7 @@ export function CharacterCreatorDock({
   onToggleSkill,
   anchorReference,
   onUploadReferenceFile,
+  onSelectPresetReference,
   onSelectSavedCharacter,
   onClearAnchorReference,
   savedCharacters,
@@ -75,14 +88,17 @@ export function CharacterCreatorDock({
   maxBatchSize = 3,
   isGenerating,
   onGenerate,
+  onDiscardPending,
   generateDisabled = false,
   generateLabel,
   availabilityMessage = null,
   disabled = false,
 }: CharacterCreatorDockProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [stripSource, setStripSource] = useState<"ugcpilot" | "saved">("ugcpilot");
   const clampedMaxBatch = Math.max(1, Math.min(3, maxBatchSize));
   const isSheetMode = mode === "character_sheet";
+  const activeStripSource = savedCharacters.length > 0 ? stripSource : "ugcpilot";
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -183,11 +199,13 @@ export function CharacterCreatorDock({
                 </span>
                 <span className={styles.topUploadSubtext}>
                   {anchorReference
-                    ? anchorReference.source === "saved_character"
-                      ? "From My Influencers"
-                      : anchorReference.source === "generated_asset"
-                        ? "From current session"
-                        : "Uploaded face photo"
+                    ? anchorReference.source === "preset"
+                      ? "Vidmake creator photo"
+                      : anchorReference.source === "saved_character"
+                        ? "From My Influencers"
+                        : anchorReference.source === "generated_asset"
+                          ? "From current session"
+                          : "Uploaded face photo"
                     : isSheetMode
                       ? "Generates consistent angles of this exact person"
                       : "Leave empty to create a brand-new person"}
@@ -215,7 +233,45 @@ export function CharacterCreatorDock({
             </div>
           </div>
 
-          {savedCharacters.length > 0 ? (
+          <div className={styles.savedInfluencerHeader}>
+            <span className={styles.savedInfluencerTitle}>
+              {activeStripSource === "saved" ? "My influencers" : "Vidmake creators"}
+            </span>
+            {savedCharacters.length > 0 ? (
+              <div role="tablist" aria-label="Reference photo source" className={styles.savedInfluencerTabs}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeStripSource === "ugcpilot"}
+                  disabled={disabled}
+                  className={
+                    activeStripSource === "ugcpilot"
+                      ? styles.savedInfluencerTabActive
+                      : styles.savedInfluencerTab
+                  }
+                  onClick={() => setStripSource("ugcpilot")}
+                >
+                  Vidmake
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeStripSource === "saved"}
+                  disabled={disabled}
+                  className={
+                    activeStripSource === "saved"
+                      ? styles.savedInfluencerTabActive
+                      : styles.savedInfluencerTab
+                  }
+                  onClick={() => setStripSource("saved")}
+                >
+                  My saved
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {activeStripSource === "saved" ? (
             <div className={styles.savedInfluencerStrip} aria-label="My saved influencers">
               {savedCharacters.slice(0, 12).map((character) => {
                 const selected =
@@ -246,7 +302,39 @@ export function CharacterCreatorDock({
                 );
               })}
             </div>
-          ) : null}
+          ) : (
+            <div className={styles.savedInfluencerStrip} aria-label="Vidmake creator portraits" data-ugcpilot-creator-strip>
+              {UGCPILOT_CHARACTER_PRESETS.map((preset, index) => {
+                const selected =
+                  anchorReference?.source === "preset" &&
+                  anchorReference.id === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-label={`Use Vidmake creator ${index + 1}`}
+                    aria-pressed={selected}
+                    disabled={disabled}
+                    className={
+                      selected
+                        ? styles.savedInfluencerTileSelected
+                        : styles.savedInfluencerTile
+                    }
+                    onClick={() => onSelectPresetReference(preset)}
+                  >
+                    <Image
+                      src={preset.src}
+                      alt={`Vidmake creator ${index + 1}`}
+                      width={56}
+                      height={74}
+                      sizes="56px"
+                      className={styles.savedInfluencerImg}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {!isSheetMode ? (
@@ -435,6 +523,16 @@ export function CharacterCreatorDock({
             <Sparkles className="size-4" aria-hidden="true" />
             {primaryLabel}
           </button>
+          {onDiscardPending ? (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onDiscardPending}
+              className="mt-1.5 w-full rounded-lg border border-border/70 bg-transparent px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:border-foreground/40 hover:text-foreground disabled:opacity-50"
+            >
+              Discard previous request
+            </button>
+          ) : null}
         </div>
       </div>
     </aside>

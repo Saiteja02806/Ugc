@@ -1,4 +1,5 @@
 import { sortReferenceViews } from "./video-reference-feed.ts";
+import type { ExploreProductFit, ExploreWorkflowRecipe } from "./workflow-recipes.ts";
 
 export const RECREATE_FORMATS = ["slideshow", "wall_text", "hook"] as const;
 export type RecreateFormat = (typeof RECREATE_FORMATS)[number];
@@ -46,6 +47,8 @@ export type RecreateReference = {
   sourceUrl?: string;
   sourcePlatform?: "instagram" | "tiktok";
   sourceKind?: "post" | "profile";
+  /** True when the server stripped sourceUrl/instagramUrl for a free viewer while preserving platform/view metadata. */
+  sourceLocked?: true;
   previewVideoUrl?: string;
   /** Reviewed hook cut for reference playback. Keep the canonical video for source operations. */
   hookPreviewVideoUrl?: string;
@@ -58,6 +61,31 @@ export type RecreateReference = {
   pairedAudio?: { title: string; url: string; durationSeconds: number };
   /** Short vocal reaction hooks keep original sound ON by default in Motion Control. */
   defaultSoundOn?: boolean;
+  /** Unified library metadata (optional; legacy static items default to universal). */
+  productFit?: ExploreProductFit;
+  workflowRecipe?: ExploreWorkflowRecipe;
+  /** True when a talking-head reference pairs a short spoken hook with a silent/music/app-audio demo (no demo voiceover script). */
+  silentDemo?: true;
+  script?: {
+    hook?: string;
+    demo?: string;
+    outro?: string;
+    blueprint?: {
+      hookFormula?: string;
+      demoCoachingTip?: string;
+      voiceSpeed?: number;
+      deliveryStyle?: string;
+      recommendedCutoutLayout?:
+        | "bottom_right_fixed"
+        | "bottom_left_fixed"
+        | "center_to_bottom_left"
+        | "corner_hop"
+        | "bottom_center_fixed";
+      avoidCopying?: string;
+    };
+  };
+  cutMarkers?: Array<{ label: string; startSeconds: number; endSeconds?: number }>;
+  fromUnifiedLibrary?: true;
   slides: ReferenceSlide[];
 };
 

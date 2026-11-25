@@ -2,7 +2,16 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { getBusinessProfileForUser } from "../business-profiles/db";
-import { getReferenceText } from "./reference-text-store";
+import * as referenceTextStore from "./reference-text-store";
+
+async function resolveReferenceText(
+  ...args: Parameters<typeof referenceTextStore.getReferenceText>
+) {
+  if (typeof referenceTextStore.getUnifiedReferenceText === "function") {
+    return referenceTextStore.getUnifiedReferenceText(...args);
+  }
+  return referenceTextStore.getReferenceText(...args);
+}
 import { hookRemixSource } from "./hook-remix-source";
 import { hookBrandRemixSystemPrompt, HOOK_BRAND_REMIX_PROMPT_VERSION } from "./hook-remix-brand-prompt";
 import { remixTextPrompt, remixTextSystemPrompt, REMIX_TEXT_SYSTEM_PROMPT, WALL_REMIX_TEXT_PROMPT_VERSION } from "./remix-text-prompt";
@@ -26,7 +35,7 @@ export async function prepareAutomaticHookText(input: { enabled: unknown; format
     return saved;
   }
   if ((wall ? process.env.EXPLORE_AUTOMATIC_WALL_TEXT_ENABLED : process.env.EXPLORE_AUTOMATIC_HOOK_TEXT_ENABLED) !== "true" || process.env.EXPLORE_TEXT_REMIX_ENABLED !== "true" || !process.env.OPENAI_API_KEY?.trim()) throw new Error("Automatic text is unavailable. Turn it off to generate footage only.");
-  const original = getReferenceText(input.referenceId, null, wall ? "wall_text" : "hook", input.owner);
+  const original = await resolveReferenceText(input.referenceId, null, wall ? "wall_text" : "hook", input.owner);
   if (!original || original.status !== "ready" || original.format !== input.format) throw new Error("This reference's text is not prepared. Turn off automatic text or choose another reference.");
   const source = hookRemixSource(original);
   const wallLayout = wall ? wallTextProfile(source.referenceId, source.sourceSha256) : null;

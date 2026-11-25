@@ -109,6 +109,29 @@ export function getRecreateReference(id: unknown) {
   return getRecreateReferences().find(item => item.id === id) ?? getArchivedHookReferences().find(item => item.id === id);
 }
 
+/** Merges published `public.explore_references` rows with the static Recreate catalog. */
+export async function getUnifiedRecreateReferences(includeArchivedHooks = false): Promise<RecreateReference[]> {
+  const staticItems = getRecreateReferences(includeArchivedHooks);
+  const { listUnifiedExploreReferenceRows, mergeUnifiedRecreateReferences } = await import("./unified-references-db");
+  const dbRows = await listUnifiedExploreReferenceRows();
+  return mergeUnifiedRecreateReferences(staticItems, dbRows);
+}
+
+export async function detectUserExploreProductFit(userId: string | null | undefined) {
+  const { detectUserExploreProductFit: detect } = await import("./unified-references-db");
+  return detect(userId);
+}
+
+export async function getUnifiedRecreateReference(id: unknown): Promise<RecreateReference | undefined> {
+  if (typeof id !== "string") return undefined;
+  const staticHit = getRecreateReference(id);
+  if (staticHit) return staticHit;
+  const { getUnifiedExploreReferenceById, mergeUnifiedRecreateReferences } = await import("./unified-references-db");
+  const dbRow = await getUnifiedExploreReferenceById(id);
+  if (!dbRow || dbRow.status !== "published" || dbRow.format === "talking_head") return undefined;
+  return mergeUnifiedRecreateReferences([], [dbRow])[0];
+}
+
 export function getArchivedHookReferences(): RecreateReference[] {
   // A gallery rollback must retain references used by already-saved creations.
   if (!getHookReferenceReleaseItems().length) return [];

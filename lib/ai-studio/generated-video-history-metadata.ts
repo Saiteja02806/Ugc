@@ -1,8 +1,13 @@
 export type GeneratedVideoHistoryMetadata = {
-  model?: "google_omni" | "seedance_2_5" | "wan_3_0" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "flux_3";
+  model?: "google_omni" | "seedance_2_5" | "wan_3_0" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "flux_3" | "heygen_avatar_6";
   prompt?: string;
   resolution?: "480p" | "720p" | "1080p";
   workflow?: "talking_head" | "hook" | "wall_text" | "phone";
+  talkingHeadAvatarMode?: "full" | "talk_demo" | "sandwich" | "cutout";
+  variantLabel?: string;
+  variantAngle?: string;
+  deliveryStyle?: string;
+  spokenScript?: string;
 };
 
 export function getGeneratedVideoHistoryMetadata(
@@ -40,14 +45,55 @@ export function getGeneratedVideoHistoryMetadata(
     workflow = "hook";
   }
 
+  const rawAvatar =
+    input.talkingHeadAvatar && typeof input.talkingHeadAvatar === "object" && !Array.isArray(input.talkingHeadAvatar)
+      ? (input.talkingHeadAvatar as Record<string, unknown>)
+      : null;
+  const talkingHeadAvatarMode =
+    rawAvatar &&
+    (rawAvatar.mode === "full" ||
+      rawAvatar.mode === "talk_demo" ||
+      rawAvatar.mode === "sandwich" ||
+      rawAvatar.mode === "cutout")
+      ? rawAvatar.mode
+      : undefined;
+  const variantLabel =
+    typeof rawAvatar?.variantLabel === "string" && rawAvatar.variantLabel.trim()
+      ? rawAvatar.variantLabel.trim().slice(0, 80)
+      : undefined;
+  const variantAngle =
+    typeof rawAvatar?.variantAngle === "string" && rawAvatar.variantAngle.trim()
+      ? rawAvatar.variantAngle.trim().slice(0, 160)
+      : undefined;
+  const deliveryStyle =
+    typeof rawAvatar?.deliveryStyle === "string" && rawAvatar.deliveryStyle.trim()
+      ? rawAvatar.deliveryStyle.trim().slice(0, 160)
+      : undefined;
+  const spokenScript = rawAvatar
+    ? [rawAvatar.hookScript, rawAvatar.demoScript, rawAvatar.outroScript]
+        .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+        .map((part) => part.trim())
+        .join(" ")
+        .slice(0, 1800) || undefined
+    : undefined;
+  const resolvedPrompt =
+    variantLabel && typeof input.hookIdea === "string" && input.hookIdea.trim()
+      ? input.hookIdea.trim()
+      : typeof prompt === "string" && prompt.trim()
+        ? prompt.trim()
+        : undefined;
+
   return {
-    ...(model === "google_omni" || model === "seedance_2_5" || model === "wan_3_0" || model === "kling_3_0" || model === "kling_4_0" || model === "kling_motion_control" || model === "flux_3" ? { model } : {}),
-    ...(typeof prompt === "string" && prompt.trim()
-      ? { prompt: prompt.trim() }
-      : {}),
+    ...(model === "google_omni" || model === "seedance_2_5" || model === "wan_3_0" || model === "kling_3_0" || model === "kling_4_0" || model === "kling_motion_control" || model === "flux_3" || model === "heygen_avatar_6" ? { model } : {}),
+    ...(resolvedPrompt ? { prompt: resolvedPrompt } : {}),
     ...(resolution === "480p" || resolution === "720p" || resolution === "1080p"
       ? { resolution }
       : {}),
     ...(workflow ? { workflow } : {}),
+    ...(talkingHeadAvatarMode ? { talkingHeadAvatarMode } : {}),
+    ...(variantLabel ? { variantLabel } : {}),
+    ...(variantAngle ? { variantAngle } : {}),
+    ...(deliveryStyle ? { deliveryStyle } : {}),
+    ...(spokenScript ? { spokenScript } : {}),
   };
 }

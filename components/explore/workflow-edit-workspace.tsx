@@ -11,11 +11,11 @@ import type { LocalWorkflowMedia } from "@/components/explore/use-local-workflow
 import type { MediaAsset } from "@/lib/media/types";
 import { workflowSelectedPlatforms } from "@/lib/explore/workflow-scheduling-draft";
 import { WorkflowDemoPreview } from "@/components/explore/workflow-demo-controls";
-import type { DemoFraming } from "@/worker/src/lib/explore-finishing-contract";
+import type { DemoFraming, ExploreImageOverlay, ExploreTimelineBlock } from "@/worker/src/lib/explore-finishing-contract";
 import type { FormatOpeningPreview } from "@/components/explore/format-video-editor";
 import type { FinishingOptions } from "@/components/explore/use-workflow-finishing";
 import { WorkflowSequencePreview } from "@/components/explore/workflow-sequence-preview";
-import { mapSequencePreviewDemoReference, mapSequencePreviewDemoAudio, type SequencePreviewAudio, type SequencePreviewSegment } from "@/lib/explore/sequence-preview";
+import { mapSequencePreviewDemoReference, mapSequencePreviewDemoAudio, type SequencePreviewAudio, type SequencePreviewImageOverlay, type SequencePreviewSegment } from "@/lib/explore/sequence-preview";
 import { getReferenceAudioPreview } from "@/lib/explore/reference-audio-preview";
 import { loadWorkflowDefaultMusic } from "@/lib/explore/workflow-default-music-client";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
@@ -23,7 +23,7 @@ import schedulePreview from "@/components/explore/talking-head-schedule-preview.
 import type { SubtitleTranscript } from "@/worker/src/subtitles/contracts";
 
 /** Shows only user-selected demo media, never a stock or pretend generated video. */
-export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, sourcePreview, onChangeSource, sourceActions, demoSourceActions, finishedVideo, demoFraming, demoPreview, openingPreview, demoSegmentPreview, rawComposition = false, onAddDemo, onEditSource, onEditDemo, editingBusy = false, compositionPreview, scheduleAction }: {
+export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, sourcePreview, onChangeSource, sourceActions, demoSourceActions, finishedVideo, demoFraming, demoPreview, openingPreview, demoSegmentPreview, rawComposition = false, onAddDemo, onEditSource, onEditDemo, editingBusy = false, sequenceStrip, compositionPreview, scheduleAction, singleClipMode = false, singleClipLabel }: {
   kind: "hook" | "phone";
   demo: WorkflowAttachment;
   demoAudio: WorkflowAttachment;
@@ -42,13 +42,19 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
   onEditSource?: () => void;
   onEditDemo?: () => void;
   editingBusy?: boolean;
+  sequenceStrip?: ReactNode;
   compositionPreview?: ReactNode;
   /** Primary Schedule entry offered directly on the videos overview; the caller owns its guards. */
   scheduleAction?: ReactNode;
+  /** True for Cutout explainer or already-stitched Talking Head + Demo videos: renders one clean video card instead of Hook -> Demo. */
+  singleClipMode?: boolean;
+  /** Label shown on the single video card when singleClipMode is true (e.g. "Cutout video" or "Your video"). */
+  singleClipLabel?: string;
 }) {
-  const videoLabel = kind === "hook" ? "Hook video" : "Phone video";
-  const sourceEditLabel = kind === "hook" ? "Edit hook video" : "Edit phone video";
   const hasDemo = Boolean(demo.asset || demoPreview);
+  const singleClip = Boolean(singleClipMode && !hasDemo);
+  const videoLabel = singleClip ? (singleClipLabel ?? "Your video") : kind === "hook" ? "Hook video" : "Phone video";
+  const sourceEditLabel = singleClip ? "Edit video" : kind === "hook" ? "Edit hook video" : "Edit phone video";
   const hasOpening = Boolean(openingPreview || sourcePreview || generatedVideo);
   const editedOpening = openingPreview && (generatedVideo
     ? openingPreview.segment.id === generatedVideo.id
@@ -60,13 +66,13 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
   return <section aria-label="Video editing workspace" className={creation.editWorkspace}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h2 className={creation.sectionTitle}>{kind === "hook" ? "Your videos" : hasDemo ? "Your video sequence" : "Your video"}</h2>
-        <p className={creation.sectionHelp}>{kind === "hook" ? "Your hook plays first. Add a demo after it, or continue with just the hook." : hasDemo ? `${videoLabel} first, then Demo.` : "Publish this video on its own, or add an optional demo."}</p>
+        <h2 className={creation.sectionTitle}>{singleClip ? (singleClipLabel ?? "Your video") : kind === "hook" ? "Your videos" : hasDemo ? "Your video sequence" : "Your video"}</h2>
+        <p className={creation.sectionHelp}>{singleClip ? "Review your video, add optional music, subtitles, or pop-ups, then schedule when ready." : kind === "hook" ? "Your hook plays first. Add a demo after it, or continue with just the hook." : hasDemo ? `${videoLabel} first, then Demo.` : "Publish this video on its own, or add an optional demo."}</p>
         {kind !== "hook" && !hasDemo && onAddDemo ? <Button type="button" variant="outline" className="mt-3" disabled={editingBusy} onClick={onAddDemo}>Add optional demo</Button> : null}
       </div>
       {scheduleAction ? <div className="shrink-0">{scheduleAction}</div> : null}
     </div>
-    <div data-workflow-sequence data-demo-selected={hasDemo} data-kind={kind} className={creation.sequenceGrid}>
+    <div data-workflow-sequence data-demo-selected={hasDemo} data-single-clip={singleClip || undefined} data-kind={kind} className={creation.sequenceGrid} style={singleClip ? { gridTemplateColumns: "minmax(0, 480px)" } : undefined}>
       <section aria-label={`${videoLabel} segment`} className={creation.segment}>
         <div className={creation.segmentHeader}>
           <h3 className="text-sm font-medium">{videoLabel}</h3>
@@ -76,9 +82,9 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
           : <div data-workflow-empty-segment className={creation.segmentEmpty}><Video className="size-5 text-muted" aria-hidden="true" /><p>Upload, choose or generate your {videoLabel.toLowerCase()}.</p>{sourceActions ?? (onChangeSource ? <Button type="button" variant="outline" disabled={editingBusy} onClick={onChangeSource}>Add {videoLabel.toLowerCase()}</Button> : null)}</div>}
         </div>
         {hasOpening ? <p className="truncate text-center text-xs text-muted" title={generatedVideo?.title ?? sourcePreview?.name}>{generatedVideo?.title ?? sourcePreview?.name}</p> : null}
-        {hasOpening && (onEditSource || onChangeSource) ? <div className={creation.segmentActions}>{onEditSource ? <Button type="button" variant="outline" disabled={editingBusy} onClick={onEditSource}><Pencil className="size-3.5" aria-hidden="true" />{sourceEditLabel}</Button> : null}{sourceActions ?? (onChangeSource ? <Button type="button" variant="outline" aria-label={kind === "hook" ? "Change hook video" : "Change phone video"} disabled={editingBusy} onClick={onChangeSource}>Change</Button> : null)}</div> : null}
+        {hasOpening && (onEditSource || onChangeSource) ? <div className={creation.segmentActions}>{onEditSource ? <Button type="button" variant="outline" disabled={editingBusy} onClick={onEditSource}><Pencil className="size-3.5" aria-hidden="true" />{sourceEditLabel}</Button> : null}{sourceActions ?? (onChangeSource ? <Button type="button" variant="outline" aria-label={singleClip ? `Change ${videoLabel.toLowerCase()}` : kind === "hook" ? "Change hook video" : "Change phone video"} disabled={editingBusy} onClick={onChangeSource}>Change</Button> : null)}</div> : null}
       </section>
-      {hasDemo || kind === "hook" ? <><ArrowRight className={creation.sequenceArrow} aria-hidden="true" />
+      {hasDemo || (kind === "hook" && !singleClip) ? <><ArrowRight className={creation.sequenceArrow} aria-hidden="true" />
       <section aria-label="Demo segment" className={creation.segment}>
         <div className={creation.segmentHeader}>
           <h3 className="text-sm font-medium">Demo video</h3>
@@ -97,12 +103,13 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
       <AudioLines className="size-4 shrink-0 text-muted" aria-hidden="true" />
       <div className="min-w-0"><h3 className="text-sm font-medium">Saved demo voiceover</h3><p className="mt-1 truncate text-xs text-muted" title={demoAudio.asset.name}>{demoAudio.asset.name}</p></div>
     </section> : null}
+    {sequenceStrip}
     {compositionPreview}
-    <p className="text-xs leading-5 text-muted">{kind === "hook" ? finishedVideo ? "Your final video is ready. Open Schedule to review it, or edit a clip to make changes." : "Edit each clip separately, then choose Schedule video to prepare and schedule your video." : "Editing preview. Save your clip edits, then prepare the final video to review rendered subtitles and the complete audio mix."}</p>
+    <p className="text-xs leading-5 text-muted">{singleClip ? finishedVideo ? "Your final video is ready. Open Schedule to review it, or edit your video to make changes." : "Edit your video or adjust audio and subtitles, then choose Schedule video to prepare and schedule." : kind === "hook" ? finishedVideo ? "Your final video is ready. Open Schedule to review it, or edit a clip to make changes." : "Edit each clip separately, then choose Schedule video to prepare and schedule your video." : "Editing preview. Save your clip edits, then prepare the final video to review rendered subtitles and the complete audio mix."}</p>
   </section>;
 }
 
-export function WorkflowScheduleWorkspace({ draft, finishedVideo, source, sourcePreview, demoSource, demo, demoAudio, demoAudioPlayback = "once", openingPreview, demoPreview, demoFraming, rawDemoFraming, options, backgroundSource = null, backgroundPlayback = "repeat", ownerId = null, enabled = false, previewDisabledReason, previewWarning, active = true, captions, captionReview = false, rawComposition = false, editingPreview = false, kind = "hook", onChangeSource }: {
+export function WorkflowScheduleWorkspace({ draft, finishedVideo, source, sourcePreview, demoSource, demo, demoAudio, demoAudioPlayback = "once", openingPreview, demoPreview, demoFraming, rawDemoFraming, options, backgroundSource = null, backgroundPlayback = "repeat", ownerId = null, enabled = false, previewDisabledReason, previewWarning, active = true, captions, captionReview = false, rawComposition = false, editingPreview = false, kind = "hook", onChangeSource, blocks, imageOverlays, extraAssets, selectedImageOverlayIndex, onSelectImageOverlay, onImageOverlayMove, onTimeChange, seekRequest, editTabLabel, openingLabelOverride }: {
   draft: WorkflowScheduleDraft; finishedVideo?: MediaAsset | null;
   source?: MediaAsset | null; sourcePreview?: LocalWorkflowMedia | null;
   demoSource?: MediaAsset | null; demo?: LocalWorkflowMedia | null; demoAudio?: LocalWorkflowMedia | null;
@@ -116,8 +123,19 @@ export function WorkflowScheduleWorkspace({ draft, finishedVideo, source, source
   editingPreview?: boolean;
   kind?: "hook" | "phone";
   onChangeSource?: () => void;
+  blocks?: readonly ExploreTimelineBlock[];
+  imageOverlays?: readonly ExploreImageOverlay[];
+  extraAssets?: Readonly<Record<string, MediaAsset>>;
+  selectedImageOverlayIndex?: number;
+  onSelectImageOverlay?: (index: number) => void;
+  onImageOverlayMove?: (index: number, x: number, y: number) => void;
+  onTimeChange?: (timeMs: number) => void;
+  seekRequest?: { timeMs: number; token: number } | null;
+  editTabLabel?: string;
+  openingLabelOverride?: string;
 }) {
-  const openingLabel = kind === "phone" ? "Phone video" : "Talking head";
+  const openingLabel = openingLabelOverride ?? (kind === "phone" ? "Phone video" : "Talking head");
+  const resolvedEditTabLabel = editTabLabel ?? "Demo";
   const [sizes, setSizes] = useState<Record<string, { width: number; height: number; duration: number }>>({});
   const [sizeErrors, setSizeErrors] = useState<Record<string, boolean>>({});
   const [music, setMusic] = useState<{ key: string; audio: SequencePreviewAudio | null; error: string | null } | null>(null);
@@ -165,17 +183,78 @@ export function WorkflowScheduleWorkspace({ draft, finishedVideo, source, source
   const extraAudio: SequencePreviewAudio | null = demoAudio ? { url: demoAudio.url, volume: .2, playback: demoAudioPlayback } : null;
   const extraAudioNeedsSavedMix = Boolean(secondary?.addedAudio && secondary?.referenceAudio && extraAudio);
   if (secondary && extraAudio) secondary = secondary.addedAudio ? { ...secondary, referenceAudio: secondary.referenceAudio ?? extraAudio } : { ...secondary, addedAudio: extraAudio };
-  const segments = opening ? secondary ? [opening, secondary] : [opening] : [];
+  let segments: SequencePreviewSegment[] = [];
+  let missingExtraMedia = false;
+  if (opening && blocks?.length) {
+    for (const [idx, block] of blocks.entries()) {
+      if (block.kind === "opening") { segments.push(opening); continue; }
+      if (block.kind === "demo") { if (secondary) segments.push(secondary); continue; }
+      const asset = extraAssets?.[block.assetId];
+      if (!asset?.url) { missingExtraMedia = true; continue; }
+      if (block.kind === "image") {
+        segments.push({
+          id: `block-image:${idx}:${asset.id}`,
+          label: asset.title || `Screenshot ${idx + 1}`,
+          url: asset.url,
+          mediaKind: "image",
+          imageMotion: block.motion ?? "none",
+          durationSeconds: block.durationMs / 1000,
+          width: asset.width ?? opening.width,
+          height: asset.height ?? opening.height,
+        });
+      } else {
+        const extraDuration = asset.durationSeconds ?? sizes[asset.url]?.duration ?? 0;
+        if (extraDuration > 0) {
+          segments.push({
+            id: `block-video:${idx}:${asset.id}`,
+            label: asset.title || `Clip ${idx + 1}`,
+            url: asset.url,
+            durationSeconds: extraDuration,
+            width: asset.width ?? sizes[asset.url]?.width ?? opening.width,
+            height: asset.height ?? sizes[asset.url]?.height ?? opening.height,
+            muteOriginalAudio: Boolean(block.muteOriginalAudio),
+          });
+        } else {
+          missingExtraMedia = true;
+        }
+      }
+    }
+  } else {
+    segments = opening ? secondary ? [opening, secondary] : [opening] : [];
+  }
+  const resolvedImageOverlays: SequencePreviewImageOverlay[] = [];
+  for (const [idx, overlay] of (imageOverlays ?? []).entries()) {
+    const asset = extraAssets?.[overlay.assetId];
+    if (!asset?.url) { missingExtraMedia = true; continue; }
+    const mediaKind: "image" | "video" =
+      overlay.mediaKind === "video" || asset.collection === "video" || asset.mimeType?.startsWith("video/")
+        ? "video"
+        : "image";
+    resolvedImageOverlays.push({
+      id: `overlay:${idx}:${overlay.assetId}`,
+      url: asset.url,
+      label: asset.title || (mediaKind === "video" ? `Video ${idx + 1}` : `Image ${idx + 1}`),
+      mediaKind,
+      startMs: overlay.startMs,
+      endMs: overlay.endMs,
+      placement: overlay.placement,
+      widthFraction: overlay.widthFraction,
+      ...(overlay.x !== undefined ? { x: overlay.x } : {}),
+      ...(overlay.y !== undefined ? { y: overlay.y } : {}),
+      ...(overlay.roundedCorners === false ? { roundedCorners: false } : {}),
+    });
+  }
   const openingDurationMs = opening ? (opening.editing ? opening.editing.trimEndMs - opening.editing.trimStartMs : opening.durationSeconds * 1000) : 0;
-  const demoDurationMs = secondary ? (secondary.editing ? secondary.editing.trimEndMs - secondary.editing.trimStartMs : secondary.durationSeconds * 1000) : 0;
+  const totalSequenceMs = segments.reduce((sum, seg) => sum + (seg.editing ? seg.editing.trimEndMs - seg.editing.trimStartMs : seg.durationSeconds * 1000), 0);
+  const afterOpeningMs = Math.max(0, totalSequenceMs - openingDurationMs);
   const backgroundVolume = options?.backgroundVolume ?? .2;
-  const demoOnlyMusic = options?.backgroundScope === "demo" && Boolean(secondary) && openingDurationMs > 0 && demoDurationMs > 0;
-  const musicTiming = demoOnlyMusic ? { startMs: openingDurationMs, mixDurationMs: openingDurationMs + demoDurationMs } : {};
+  const demoOnlyMusic = options?.backgroundScope === "demo" && segments.length > 1 && openingDurationMs > 0 && afterOpeningMs > 0;
+  const musicTiming = demoOnlyMusic ? { startMs: openingDurationMs, mixDurationMs: totalSequenceMs } : {};
   const backgroundAudio: SequencePreviewAudio | null = customMusic ? backgroundSource ? { url: backgroundSource.url, volume: backgroundVolume, playback: backgroundPlayback, ...musicTiming } : null : referenceAudio ?? (musicState?.audio ? { ...musicState.audio, volume: backgroundVolume, ...musicTiming } : null);
-  const sequenceKey = JSON.stringify([segments, backgroundAudio]);
+  const sequenceKey = JSON.stringify([segments, backgroundAudio, resolvedImageOverlays]);
   const showFinished = !editingPreview && !!finishedVideo && (watched !== sequenceKey || finishedSelected === finishedVideo.id);
   const sizePending = !openingPreview && sourceUrl && (!source?.width || !source?.height) && !sourceSize || !demoPreview && demoUrl && (!demoSource?.width || !demoSource?.height) && !demoSize;
-  const disabledReason = previewDisabledReason ?? (customMusic && !backgroundSource ? "Loading your selected background music…" : null) ?? (!preparedOpening ? openingPreview?.disabledReason : null) ?? (!preparedDemo ? demoPreview?.disabledReason : null)
+  const disabledReason = previewDisabledReason ?? (customMusic && !backgroundSource ? "Loading your selected background music…" : null) ?? (missingExtraMedia ? "Loading inserted clips and pop-ups…" : null) ?? (!preparedOpening ? openingPreview?.disabledReason : null) ?? (!preparedDemo ? demoPreview?.disabledReason : null)
     ?? (sourceUrl && sizeErrors[sourceUrl] || demoUrl && sizeErrors[demoUrl] ? "A preview clip could not load. Go back to Edit and replace it or try again." : null)
     ?? (extraAudioNeedsSavedMix ? "Save the demo's clip audio edits before previewing all its audio layers together." : null)
     ?? (sizePending ? "Loading video dimensions for your preview…" : needsMusic && !backgroundAudio ? !enabled || !ownerId ? "Sign in to preview selected background music, or turn it off." : musicState?.error ?? "Loading your background music…" : null);
@@ -190,10 +269,16 @@ export function WorkflowScheduleWorkspace({ draft, finishedVideo, source, source
     {onChangeSource ? <Button type="button" variant="ghost" className="self-end" onClick={onChangeSource}>Change video</Button> : null}
     {showFinished ? <WorkflowMediaPlayer asset={{ name: finishedVideo!.title, url: finishedVideo!.url, duration: finishedVideo!.durationSeconds, width: finishedVideo!.width, height: finishedVideo!.height }} kind="video" label="Scheduled finished video preview" /> : segments.length ? <>
       <WorkflowSequencePreview segments={segments} backgroundAudio={backgroundAudio} active={active} className={schedulePreview.sequence} playbackDisabledReason={disabledReason} playbackWarning={previewWarning ?? (!preparedOpening ? openingPreview?.warning : null) ?? (!preparedDemo ? demoPreview?.warning : null)} onPlaybackStart={() => setWatched(sequenceKey)} showDescription={false}
+        imageOverlays={resolvedImageOverlays.length ? resolvedImageOverlays : undefined}
+        selectedImageOverlayIndex={selectedImageOverlayIndex}
+        onSelectImageOverlay={onSelectImageOverlay}
+        onImageOverlayMove={onImageOverlayMove}
+        onTimeChange={onTimeChange}
+        seekRequest={seekRequest}
         captions={options?.subtitles && captions && !disabledReason ? { transcript: captions, style: options.style, placement: options.placement ?? "bottom", corrections: options.corrections } : null} />
-      <p role="status" className="text-xs leading-5 text-muted">{editingPreview ? "Play to check the complete video with your current settings." : captionReview ? "Play or scrub the video to check your words. Corrections appear in this preview." : <>{openingLabel}{secondary ? " → Demo" : ""} · Preview. {finishedVideo ? "Your publishing file is ready." : kind === "hook" ? "Choose Schedule video in Demo to prepare your publishing file." : "Choose Prepare final video to save your publishing file."}{options?.subtitles ? captions ? " Captions are shown in this preview. Review the rendered style in your final file." : " Generate captions in Edit to preview and correct the words." : ""}</>}</p>
+      <p role="status" className="text-xs leading-5 text-muted">{editingPreview ? "Play to check the complete video with your current settings." : captionReview ? "Play or scrub the video to check your words. Corrections appear in this preview." : <>{openingLabel}{secondary ? " → Demo" : ""} · Preview. {finishedVideo ? "Your publishing file is ready." : kind === "hook" ? `Choose Schedule video in ${resolvedEditTabLabel} to prepare your publishing file.` : "Choose Prepare final video to save your publishing file."}{options?.subtitles ? captions ? " Captions are shown in this preview. Review the rendered style in your final file." : " Generate captions in Edit to preview and correct the words." : ""}</>}</p>
       {finishedVideo ? <Button type="button" variant="outline" className="self-center" onClick={() => setFinishedSelected(finishedVideo.id)}>View finished video</Button> : null}
-    </> : <div data-workflow-empty-post className={creation.postEmpty}><Video className="size-6 text-muted" aria-hidden="true" /><h3 className="text-lg font-semibold">Your finished video will appear here.</h3><p className={creation.sectionHelp}>{kind === "hook" ? "Choose Schedule video in Demo to prepare your finished video." : "Apply edits to save a finished video before scheduling."}</p></div>}
+    </> : <div data-workflow-empty-post className={creation.postEmpty}><Video className="size-6 text-muted" aria-hidden="true" /><h3 className="text-lg font-semibold">Your finished video will appear here.</h3><p className={creation.sectionHelp}>{kind === "hook" ? `Choose Schedule video in ${resolvedEditTabLabel} to prepare your finished video.` : "Apply edits to save a finished video before scheduling."}</p></div>}
     {!segments.length ? <section aria-label="Post caption preview" className={creation.captionPreview}>
       <h3 className="text-sm font-medium">Post caption</h3>
       <p>{draft.caption || "Write a caption in Schedule to preview it here."}</p>

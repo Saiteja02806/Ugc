@@ -1,4 +1,4 @@
-import { readWorkflowSession, serializeWorkflowSession, workflowSessionStorageKey, type WorkflowSession } from "./workflow-session.ts";
+import { readWorkflowSession, serializeWorkflowSession, workflowSessionStorageKey, type WorkflowSession, type WorkflowSessionScope } from "./workflow-session.ts";
 
 const PREFIX = "ugc-explore:work-draft:v1:";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -30,16 +30,16 @@ export function workflowDraftStorage(storage: Store, id: string): Store {
     removeItem(key) { storage.removeItem(scopedKey(key, id)); },
   };
 }
-export function markWorkflowDraftScheduled(storage: Store, owner: string, id: string) {
-  const key = scopedKey(workflowSessionStorageKey(owner), id), previous = record(storage.getItem(key), id);
+export function markWorkflowDraftScheduled(storage: Store, owner: string, id: string, scope: WorkflowSessionScope = "hook") {
+  const key = scopedKey(workflowSessionStorageKey(owner, scope), id), previous = record(storage.getItem(key), id);
   if (previous && previous.state !== "scheduled") storage.setItem(key, JSON.stringify({ ...previous, state: "scheduled", updatedAt: Date.now() }));
 }
-export function workflowDraftState(storage: Store, owner: string, id: string) {
-  return record(storage.getItem(scopedKey(workflowSessionStorageKey(owner), id)), id)?.state ?? null;
+export function workflowDraftState(storage: Store, owner: string, id: string, scope: WorkflowSessionScope = "hook") {
+  return record(storage.getItem(scopedKey(workflowSessionStorageKey(owner, scope), id)), id)?.state ?? null;
 }
 /** No shared index to overwrite when separate tabs save separate drafts. */
-export function listWorkflowDrafts(storage: Store & Pick<Storage, "length" | "key">, owner: string) {
-  const prefix = `${PREFIX}${workflowSessionStorageKey(owner)}:`;
+export function listWorkflowDrafts(storage: Store & Pick<Storage, "length" | "key">, owner: string, scope: WorkflowSessionScope = "hook") {
+  const prefix = `${PREFIX}${workflowSessionStorageKey(owner, scope)}:`;
   const drafts: { id: string; updatedAt: number; state: DraftRecord["state"]; session: WorkflowSession }[] = [];
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index);
@@ -60,8 +60,8 @@ export function draftEntryIntent(input: { id: string | null; explicitResume: boo
   if (!input.discarded && input.navigationType === "reload" && input.activeId === input.id) return "reload" as const;
   return "ask" as const;
 }
-export function createWorkflowDraft(storage: Store, owner: string, id: string, session: WorkflowSession) {
-  workflowDraftStorage(storage, id).setItem(workflowSessionStorageKey(owner), serializeWorkflowSession(session));
+export function createWorkflowDraft(storage: Store, owner: string, id: string, session: WorkflowSession, scope: WorkflowSessionScope = "hook") {
+  workflowDraftStorage(storage, id).setItem(workflowSessionStorageKey(owner, scope), serializeWorkflowSession(session));
 }
 /** Keep uncertain paid requests account-wide; attribute their eventual result to
  * the task that submitted them instead of whichever screen happens to be open. */

@@ -28,10 +28,17 @@ export function WorkspaceRouteBoundary({ children }: { children: ReactNode }) {
     return children;
   }
 
+  const requiresSignedInOnboarding =
+    !guestPreview &&
+    (route.access === "profile" ||
+      route.activeKey === "explore" ||
+      route.activeKey === "avatars" ||
+      route.activeKey === "audio-generation");
+
   return (
     <AuthGuard
       requireAuthentication={!guestPreview && route.access !== "none"}
-      requireBusinessProfile={!guestPreview && route.access === "profile"}
+      requireBusinessProfile={requiresSignedInOnboarding}
     >
       <AppShell
         activeKey={route.activeKey}

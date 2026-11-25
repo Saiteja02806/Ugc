@@ -5,10 +5,10 @@ import { fetchAIStudioMediaAsset } from "@/lib/ai-studio/media-client";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { FINISH_REQUEST_TIMEOUT_MS, finishStorageKey, finishRecoveryStorageKey, readFinishRecovery, canLeaveUncertainFinish, readSavedFinish, requestFinish, type FinishStatus, type SavedFinish } from "@/lib/explore/workflow-finishing-client";
-import { loadWorkflowDefaultMusic } from "@/lib/explore/workflow-default-music-client";
+import { loadWorkflowDefaultMusic, loadWorkflowReferenceMusic } from "@/lib/explore/workflow-default-music-client";
 import type { LocalWorkflowMedia } from "@/components/explore/use-local-workflow-media";
 import type { MediaAsset } from "@/lib/media/types";
-import type { DemoFraming, ExploreClipComposition } from "@/worker/src/lib/explore-finishing-contract";
+import type { DemoFraming, ExploreClipComposition, ExploreImageOverlay, ExploreTimelineBlock } from "@/worker/src/lib/explore-finishing-contract";
 import type { ExploreFormatEdit } from "@/worker/src/lib/explore-format-edit";
 import { getReferenceAudioPreview } from "@/lib/explore/reference-audio-preview";
 import { withReadDeadline } from "@/lib/http/read-deadline";
@@ -17,7 +17,7 @@ import { pollInForeground } from "@/lib/http/foreground-polling";
 export type FinishingOptions = import("@/lib/explore/workflow-session").WorkflowSessionOptions;
 export const DEFAULT_FINISHING_OPTIONS: FinishingOptions = { subtitles: false, style: "clean", backgroundMusic: false, backgroundVolume: .2, backgroundScope: "whole", placement: "bottom" };
 export type WorkflowAction = { busy: boolean; label?: string; completed?: boolean; processing?: boolean; disabled: boolean; message: string; error: string | null; onAction: () => void; refresh: () => void; cancel?: () => void; recoveryAvailable?: boolean };
-export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, demoSource = null, demoAudio, demoAudioSource = null, playback, options, onRestoreOptions, demoFraming = null, sourceFraming = null, demoFramingError = null, editing, backgroundSource = null, backgroundPlayback: formatBackgroundPlayback = "once", scope, onRestoreDraft, reuseUnchangedSource = false, fastStatus = false, captionPreview = false, captionDraft = null, composition, demoAudioAssetId = null }: {
+export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, demoSource = null, demoAudio, demoAudioSource = null, playback, options, onRestoreOptions, demoFraming = null, sourceFraming = null, demoFramingError = null, editing, backgroundSource = null, backgroundPlayback: formatBackgroundPlayback = "once", defaultMusicReferenceId = null, scope, onRestoreDraft, reuseUnchangedSource = false, fastStatus = false, captionPreview = false, captionDraft = null, composition, demoAudioAssetId = null, blocks, imageOverlays, extraAssets }: {
   ownerId: string | null; enabled: boolean; kind: "hook" | "phone"; source: MediaAsset | null;
   demo: LocalWorkflowMedia | null; demoAudio: LocalWorkflowMedia | null; playback: "once" | "repeat"; options: FinishingOptions;
   demoSource?: MediaAsset | null;
@@ -30,6 +30,8 @@ export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, dem
   editing?: ExploreFormatEdit;
   backgroundSource?: MediaAsset | null;
   backgroundPlayback?: "once" | "repeat";
+  /** Optional Explore reference ID whose extracted background audio is used when default background music is enabled. */
+  defaultMusicReferenceId?: string | null;
   scope?: string;
   onRestoreDraft?: (draft: SavedFinish["draft"]) => void;
   reuseUnchangedSource?: boolean;
@@ -40,6 +42,9 @@ export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, dem
   captionDraft?: SavedFinish["draft"] | null;
   composition?: ExploreClipComposition;
   demoAudioAssetId?: string | null;
+  blocks?: ExploreTimelineBlock[];
+  imageOverlays?: ExploreImageOverlay[];
+  extraAssets?: Readonly<Record<string, MediaAsset>>;
 }) {
   const active = useRef(true), working = useRef(false);
   const saved = useRef<SavedFinish | null>(null);
@@ -50,8 +55,10 @@ export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, dem
   const [savedEntry, setSavedEntry] = useState<SavedFinish | null>(null);
   const [recoveryEntries, setRecoveryEntries] = useState<SavedFinish[]>([]);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  const normalizedBlocks = blocks?.length ? blocks : undefined;
+  const normalizedOverlays = imageOverlays?.length ? imageOverlays : undefined;
   // Inputs change without invalidating a completed request's server identity.
-  const signature = JSON.stringify([source?.id, demo?.url, demoAudio?.url, playback, options, demoFraming, sourceFraming, demoFramingError, editing, backgroundSource?.id, formatBackgroundPlayback, demoSource?.id, demoAudioSource?.id, composition, demoAudioAssetId]);
+  const signature = JSON.stringify([source?.id, demo?.url, demoAudio?.url, playback, options, demoFraming, sourceFraming, demoFramingError, editing, backgroundSource?.id, formatBackgroundPlayback, defaultMusicReferenceId, demoSource?.id, demoAudioSource?.id, composition, demoAudioAssetId, normalizedBlocks, normalizedOverlays]);
   const storageKey = finishStorageKey(ownerId ?? "signed-out", kind) + (scope ? `:${encodeURIComponent(scope)}` : "");
   const [completedSignature, setCompletedSignature] = useState<string | null>(null);
   const musicSelection = options.backgroundAssetId === undefined ? undefined : options.backgroundMusic ? options.backgroundAssetId ?? "default" : "off";
@@ -152,12 +159,17 @@ export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, dem
         }
         const settledRequest = leavingUncertainty || !saved.current || status && ["completed", "captions_ready", "failed", "cancelled"].includes(status.outcome);
         if (reuseUnchangedSource && settledRequest && source.status === "ready" && source.collection === "video" &&
-            !demo && !demoSource && !demoAudio && !demoAudioSource && !demoAudioAssetId && !demoFraming && !sourceFraming && !backgroundSource && !options.backgroundMusic && !options.subtitles && !composition) {
+            !demo && !demoSource && !demoAudio && !demoAudioSource && !demoAudioAssetId && !demoFraming && !sourceFraming && !backgroundSource && !options.backgroundMusic && !options.subtitles && !composition && !normalizedBlocks && !normalizedOverlays) {
           if (leavingUncertainty) { localStorage.removeItem(storageKey); saved.current = null; setSavedEntry(null); setStatus(null); }
           setOutput(source); setCompletedSignature(signature);
           return;
         }
-        const total = (composition?.sourceEditing ? (composition.sourceEditing.trimEndMs - composition.sourceEditing.trimStartMs) / 1000 : source.durationSeconds ?? 0) + (composition?.demoEditing ? (composition.demoEditing.trimEndMs - composition.demoEditing.trimStartMs) / 1000 : demoSource?.durationSeconds ?? demo?.duration ?? 0);
+        const extraBlockSeconds = (normalizedBlocks ?? []).reduce((sum, block) => {
+          if (block.kind === "image") return sum + block.durationMs / 1000;
+          if (block.kind === "video") return sum + (extraAssets?.[block.assetId]?.durationSeconds ?? 0);
+          return sum;
+        }, 0);
+        const total = (composition?.sourceEditing ? (composition.sourceEditing.trimEndMs - composition.sourceEditing.trimStartMs) / 1000 : source.durationSeconds ?? 0) + (composition?.demoEditing ? (composition.demoEditing.trimEndMs - composition.demoEditing.trimStartMs) / 1000 : demoSource?.durationSeconds ?? demo?.duration ?? 0) + extraBlockSeconds;
         if (options.subtitles && (!(total > 0) || total > 60)) throw new Error("English auto subtitles support up to 60 seconds in total. Nothing is trimmed.");
         if (options.corrections?.length && !captionDraft) throw new Error("Generate captions for your current clips before applying word corrections.");
         let backgroundAssetId: string | null = null, backgroundPlayback: "once" | "repeat" = "once";
@@ -169,17 +181,22 @@ export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, dem
           } else if (savedMusicMatches && savedEntry?.draft.backgroundAssetId) {
             backgroundAssetId = savedEntry.draft.backgroundAssetId; backgroundPlayback = savedEntry.draft.backgroundPlayback;
           } else {
-            const music = await loadWorkflowDefaultMusic(deps());
+            const music = defaultMusicReferenceId
+              ? await loadWorkflowReferenceMusic({ ...deps(), referenceId: defaultMusicReferenceId })
+              : await loadWorkflowDefaultMusic(deps());
             const result = await uploadAIStudioReferenceMedia(music.file, "audio", 120, ownerId, { maxAudioDurationSeconds: 600, purpose: "explore-demo" });
             deps().assertActive(); backgroundAssetId = result.asset.id; backgroundPlayback = music.playback;
           }
         }
         const resolvedDemoAssetId = demoSource?.id ?? captionDraft?.demoAssetId ?? await upload(demo, "video");
         const resolvedDemoAudioAssetId = demoAudioAssetId ?? demoAudioSource?.id ?? captionDraft?.demoAudioAssetId ?? await upload(demoAudio, "audio");
-        const backgroundScope = options.backgroundScope === "demo" && !resolvedDemoAssetId ? "whole" : options.backgroundScope ?? "whole";
+        const hasSecondaryBlock = Boolean(resolvedDemoAssetId || (normalizedBlocks && normalizedBlocks.length > 1));
+        const backgroundScope = options.backgroundScope === "demo" && !hasSecondaryBlock ? "whole" : options.backgroundScope ?? "whole";
         const draft: SavedFinish["draft"] = { version: 1, kind, sourceAssetId: source.id, demoAssetId: resolvedDemoAssetId, demoAudioAssetId: resolvedDemoAudioAssetId, demoAudioPlayback: demoAudio || demoAudioSource || demoAudioAssetId ? playback : "once", backgroundAssetId: backgroundSource?.id ?? (editing ? null : backgroundAssetId), backgroundPlayback: backgroundSource ? formatBackgroundPlayback : backgroundPlayback, backgroundVolume: options.backgroundVolume ?? .2, backgroundScope, subtitles: options.subtitles ? { language: "en", style: options.style, placement: options.placement ?? "bottom", version: 2, ...(options.corrections?.length ? { corrections: options.corrections } : {}) } : null,
           ...(captionPreview ? { captionPreview: true as const } : {}),
-          ...(demoFraming ? { demoFraming } : {}), ...(sourceFraming ? { sourceFraming } : {}), ...(editing ? { editing } : {}), ...(composition ? { composition } : {}) };
+          ...(demoFraming ? { demoFraming } : {}), ...(sourceFraming ? { sourceFraming } : {}), ...(editing ? { editing } : {}), ...(composition ? { composition } : {}),
+          ...(normalizedBlocks ? { blocks: normalizedBlocks } : {}),
+          ...(normalizedOverlays && !captionPreview ? { imageOverlays: normalizedOverlays } : {}) };
         deps().assertActive();
         const entry: SavedFinish = { version: 1, ownerId, kind, requestKey: crypto.randomUUID(), draft, ...(musicSelection !== undefined ? { musicSelection } : {}) };
         // A storage failure must happen before dispatch, never after a paid request.
@@ -195,7 +212,7 @@ export function useWorkflowFinishing({ ownerId, enabled, kind, source, demo, dem
   const recoveredDemoAudioMatches = demoAudioSource || demoAudioAssetId || scope?.startsWith("format-demo:")
     ? (demoAudioSource?.id ?? demoAudioAssetId ?? null) === savedEntry?.draft.demoAudioAssetId && (!(demoAudioSource || demoAudioAssetId) || playback === savedEntry?.draft.demoAudioPlayback)
     : true;
-  const recoveredMatches = completedSignature === null && savedEntry && savedMusicMatches && JSON.stringify(composition) === JSON.stringify(savedEntry.draft.composition) && JSON.stringify(sourceFraming ?? undefined) === JSON.stringify(savedEntry.draft.sourceFraming) && (!source || source.id === savedEntry.draft.sourceAssetId) && !demo && !demoAudio && recoveredDemoAudioMatches && (demoSource ? demoSource.id === savedEntry.draft.demoAssetId : !savedEntry.draft.demoAssetId || !scope?.startsWith("format-demo:")) && (demoSource ? JSON.stringify(demoFraming ?? undefined) === JSON.stringify(savedEntry.draft.demoFraming) : !demoFraming) && (editing ? JSON.stringify(editing) === JSON.stringify(savedEntry.draft.editing) && (backgroundSource?.id ?? null) === savedEntry.draft.backgroundAssetId && (!backgroundSource || formatBackgroundPlayback === savedEntry.draft.backgroundPlayback) :
+  const recoveredMatches = completedSignature === null && savedEntry && savedMusicMatches && JSON.stringify(composition) === JSON.stringify(savedEntry.draft.composition) && JSON.stringify(normalizedBlocks) === JSON.stringify(savedEntry.draft.blocks) && (captionPreview || JSON.stringify(normalizedOverlays) === JSON.stringify(savedEntry.draft.imageOverlays)) && JSON.stringify(sourceFraming ?? undefined) === JSON.stringify(savedEntry.draft.sourceFraming) && (!source || source.id === savedEntry.draft.sourceAssetId) && !demo && !demoAudio && recoveredDemoAudioMatches && (demoSource ? demoSource.id === savedEntry.draft.demoAssetId : !savedEntry.draft.demoAssetId || !scope?.startsWith("format-demo:")) && (demoSource ? JSON.stringify(demoFraming ?? undefined) === JSON.stringify(savedEntry.draft.demoFraming) : !demoFraming) && (editing ? JSON.stringify(editing) === JSON.stringify(savedEntry.draft.editing) && (backgroundSource?.id ?? null) === savedEntry.draft.backgroundAssetId && (!backgroundSource || formatBackgroundPlayback === savedEntry.draft.backgroundPlayback) :
     (backgroundSource ? backgroundSource.id === savedEntry.draft.backgroundAssetId && formatBackgroundPlayback === savedEntry.draft.backgroundPlayback : !!options.backgroundMusic === !!savedEntry.draft.backgroundAssetId) &&
     (options.backgroundVolume ?? .2) === (savedEntry.draft.backgroundVolume ?? .2) &&
     (options.backgroundScope ?? "whole") === (savedEntry.draft.backgroundScope ?? "whole") &&

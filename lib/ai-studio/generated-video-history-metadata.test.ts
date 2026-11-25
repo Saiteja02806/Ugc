@@ -61,3 +61,23 @@ test("retains Kling Motion Control model identity when restoring Hook video hist
     },
   );
 });
+
+test("retains Avatar 6 model and talkingHeadAvatarMode for Talking Head review and History", () => {
+  assert.deepEqual(
+    getGeneratedVideoHistoryMetadata({
+      exploreFormat: "hook",
+      workflow: "talking_head",
+      model: "heygen_avatar_6",
+      resolution: "1080p",
+      hookIdea: "Taking AP exams this year?",
+      talkingHeadAvatar: { mode: "sandwich" },
+    }),
+    {
+      model: "heygen_avatar_6",
+      prompt: "Taking AP exams this year?",
+      resolution: "1080p",
+      workflow: "talking_head",
+      talkingHeadAvatarMode: "sandwich",
+    },
+  );
+});

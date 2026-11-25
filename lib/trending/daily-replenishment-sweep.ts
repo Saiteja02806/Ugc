@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isAutomaticTrendingGenerationPaused } from "@/lib/carousel/generation-hold";
 import { listBusinessProfilesForDailyReplenishment } from "@/lib/business-profiles/db";
 import { FreeTrialAccessError } from "@/lib/billing/free-trial";
 import { areTrendingHookVideosEnabled } from "@/lib/trending/hook-video-feature";
@@ -15,6 +16,18 @@ export async function replenishTrendingCarouselFeedCyclePage(params: {
   limit: number;
   requestedCycleId: string;
 }) {
+  if (isAutomaticTrendingGenerationPaused()) {
+    return {
+      cycleId: params.requestedCycleId,
+      cycleStatus: "paused" as const,
+      hasMore: false,
+      nextCursor: null,
+      pageCursor: null,
+      processedCount: 0,
+      results: [],
+    };
+  }
+
   const checkpoint = await claimDailyCarouselReplenishmentCycle(
     params.requestedCycleId,
   );
@@ -71,6 +84,14 @@ export async function replenishTrendingCarouselFeedPage(params: {
   });
   const results = await Promise.all(profiles.map(async (profile) => {
     try {
+      if (isAutomaticTrendingGenerationPaused(undefined, profile.userId)) {
+        return {
+          status: "skipped" as const,
+          reason: "trending_generation_paused",
+          userId: profile.userId,
+        };
+      }
+
       if (!profile.trendingTimezone) {
         throw new Error("Trending timezone has not been initialized.");
       }

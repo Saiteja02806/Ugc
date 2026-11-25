@@ -13,12 +13,20 @@ import type { BackgroundJobRow } from "../types.js";
 import type { WorkerJobContext } from "./index.js";
 import { configuredScribeProvider, type ScribeTranscriptionProvider } from "../subtitles/elevenlabs-provider.js";
 import { parsePlacement, parseStyle } from "../subtitles/contracts.js";
-import { getAssetReferenceSoundtrack, getExplorePairedReference, referenceAudioBaseStorageKey } from "../lib/explore-reference-soundtrack.js";
+import {
+  getAssetReferenceSoundtrack,
+  getExplorePairedReference,
+  lookupExploreReferenceSoundtrackFromDb,
+  referenceAudioBaseStorageKey,
+  resolveDbAssetReferenceSoundtrack,
+  toDbExplorePairedReference,
+  type DbExplorePairedReference,
+} from "../lib/explore-reference-soundtrack.js";
 import { verifyReferenceAudioFile } from "../lib/explore-reference-audio-render.js";
 import { finalizeExploreVideoSchedule } from "../lib/schedule-finalization.js";
 
 export type ExploreFinishingDependencies = {
-  store: Pick<ExploreFinishingStore,"read"|"asset"|"claimSpeech"|"saveSpeech"|"finalize"> & Partial<Pick<ExploreFinishingStore,"hasPendingSchedule">>;
+  store: Pick<ExploreFinishingStore,"read"|"asset"|"claimSpeech"|"saveSpeech"|"finalize"> & Partial<Pick<ExploreFinishingStore,"hasPendingSchedule"|"readExploreReferenceAudio"|"readBackgroundJobInput">>;
   storage: Pick<ExploreFinishingStorage,"existing"|"download"|"upload">;
   finish: typeof finishExploreVideo;
   /** Explicitly chosen/configured provider; never fall back to another paid API. */
@@ -79,19 +87,120 @@ export async function runFinishExploreVideoJob(job: BackgroundJobRow, context: P
   const subtitleStyle = draft.subtitles ? parseStyle(draft.subtitles.style) : null;
   const subtitlePlacement = draft.subtitles ? parsePlacement(draft.subtitles.placement) : null;
   // Verify ALL selected sources before downloading or making provider claims.
+  const extraSelections: Array<{ id: string; collection: "video" | "image"; max: number; key: string }> = [];
+  const seenExtra = new Set<string>();
+  for (const block of draft.blocks ?? []) {
+    if (block.kind === "video") {
+      const key = `video:${block.assetId}`;
+      if (!seenExtra.has(key)) { seenExtra.add(key); extraSelections.push({ id: block.assetId, collection: "video", max: 250 * 1024 * 1024, key }); }
+    } else if (block.kind === "image") {
+      const key = `image:${block.assetId}`;
+      if (!seenExtra.has(key)) { seenExtra.add(key); extraSelections.push({ id: block.assetId, collection: "image", max: 25 * 1024 * 1024, key }); }
+    }
+  }
+  for (const overlay of draft.imageOverlays ?? []) {
+    const collection = overlay.mediaKind === "video" ? "video" : "image";
+    const max = collection === "video" ? 250 * 1024 * 1024 : 25 * 1024 * 1024;
+    const key = `${collection}:${overlay.assetId}`;
+    if (!seenExtra.has(key)) { seenExtra.add(key); extraSelections.push({ id: overlay.assetId, collection, max, key }); }
+  }
   const selections = [
     { id:draft.sourceAssetId,collection:"video" as const,max:250*1024*1024 },
     ...(draft.demoAssetId ? [{ id:draft.demoAssetId,collection:"video" as const,max:250*1024*1024 }] : []),
     ...(draft.demoAudioAssetId ? [{ id:draft.demoAudioAssetId,collection:"audio" as const,max:50*1024*1024 }] : []),
     ...(draft.backgroundAssetId ? [{ id:draft.backgroundAssetId,collection:"audio" as const,max:50*1024*1024 }] : []),
     ...(draft.composition?.sourceAudioAssetId ? [{ id:draft.composition.sourceAudioAssetId,collection:"audio" as const,max:50*1024*1024 }] : []),
+    ...extraSelections.map(({ id, collection, max }) => ({ id, collection, max })),
   ];
   const assets = await Promise.all(selections.map(selection => deps.store.asset(job.user_id!,selection.id,selection.collection)));
-  const referenceSoundtrack = getAssetReferenceSoundtrack(assets[0].metadata);
-  const reference = referenceSoundtrack ? getExplorePairedReference(referenceSoundtrack.referenceId) : null;
+  let referenceSoundtrack = getAssetReferenceSoundtrack(assets[0].metadata);
+  let reference: { id: string; audioStorageKey: string; audioSha256: string } | null =
+    referenceSoundtrack ? getExplorePairedReference(referenceSoundtrack.referenceId) : null;
+  let dbFallbackReference: DbExplorePairedReference | null = null;
+  if (!reference) {
+    const rawMeta = assets[0].metadata && typeof assets[0].metadata === "object" && !Array.isArray(assets[0].metadata)
+      ? (assets[0].metadata as Record<string, unknown>)
+      : {};
+    const exploreGeneration = rawMeta.exploreGeneration && typeof rawMeta.exploreGeneration === "object" && !Array.isArray(rawMeta.exploreGeneration)
+      ? (rawMeta.exploreGeneration as Record<string, unknown>)
+      : {};
+    const savedRender = rawMeta.render && typeof rawMeta.render === "object" && !Array.isArray(rawMeta.render)
+      ? (rawMeta.render as Record<string, unknown>)
+      : {};
+    const savedRef = savedRender.referenceSoundtrack && typeof savedRender.referenceSoundtrack === "object" && !Array.isArray(savedRender.referenceSoundtrack)
+      ? (savedRender.referenceSoundtrack as Record<string, unknown>)
+      : {};
+    const explicitSoundOn =
+      exploreGeneration.sound === "on" ||
+      rawMeta.generateAudio === true ||
+      rawMeta.soundOn === true ||
+      savedRender.generateAudio === true;
+    const explicitSoundMeta =
+      typeof rawMeta.generateAudio === "boolean" || typeof savedRender.generateAudio === "boolean";
+    const musicEnabled =
+      draft.kind === "hook" &&
+      !draft.backgroundAssetId &&
+      !draft.captionPreview &&
+      draft.backgroundVolume !== 0 &&
+      draft.editing?.musicVolume !== 0 &&
+      draft.composition?.sourceEditing?.musicVolume !== 0;
+    let candidateRefId: string | null =
+      typeof savedRef.referenceId === "string" && !explicitSoundMeta
+        ? savedRef.referenceId
+        : typeof rawMeta.exploreReferenceId === "string" && !explicitSoundOn && !explicitSoundMeta
+          ? rawMeta.exploreReferenceId
+          : null;
+    let resolvedFromJob = false;
+    if (!candidateRefId && musicEnabled && !explicitSoundOn && !draft.editing) {
+      const bgJobId =
+        typeof rawMeta.backgroundJobId === "string" && rawMeta.backgroundJobId.trim()
+          ? rawMeta.backgroundJobId.trim()
+          : typeof (assets[0] as { source_record_id?: unknown }).source_record_id === "string"
+            ? String((assets[0] as { source_record_id?: unknown }).source_record_id).trim()
+            : null;
+      if (bgJobId && deps.store.readBackgroundJobInput) {
+        const jobInput = await deps.store.readBackgroundJobInput(job.user_id!, bgJobId);
+        const isHookJob =
+          jobInput &&
+          (jobInput.exploreFormat === "hook" || jobInput.referenceType === "hook") &&
+          jobInput.workflow !== "talking_head" &&
+          !jobInput.talkingHeadAvatar;
+        if (
+          isHookJob &&
+          jobInput.generateAudio !== true &&
+          typeof jobInput.referenceId === "string" &&
+          jobInput.referenceId.trim()
+        ) {
+          candidateRefId = jobInput.referenceId.trim();
+          resolvedFromJob = true;
+        }
+      }
+    }
+    const allowDbLookup = Boolean(
+      candidateRefId &&
+      !getExplorePairedReference(candidateRefId) &&
+      (typeof savedRef.referenceId === "string" || (musicEnabled && !explicitSoundOn)),
+    );
+    if (allowDbLookup && candidateRefId) {
+      dbFallbackReference = deps.store.readExploreReferenceAudio
+        ? toDbExplorePairedReference(await deps.store.readExploreReferenceAudio(candidateRefId))
+        : !dependencies
+          ? await lookupExploreReferenceSoundtrackFromDb(candidateRefId)
+          : null;
+      if (dbFallbackReference) {
+        const metaForResolve = resolvedFromJob
+          ? { ...rawMeta, generateAudio: undefined, exploreReferenceId: candidateRefId }
+          : assets[0].metadata;
+        referenceSoundtrack = resolveDbAssetReferenceSoundtrack(metaForResolve, dbFallbackReference);
+        reference = referenceSoundtrack ? dbFallbackReference : null;
+      }
+    }
+  }
+  const resolveAssetSoundtrack = (metadata: unknown) =>
+    getAssetReferenceSoundtrack(metadata) ?? resolveDbAssetReferenceSoundtrack(metadata, dbFallbackReference);
   // An applied soundtrack must never be reused as the clean speech layer.
   const cleanKey = (asset: typeof assets[number]) => {
-    const soundtrack = getAssetReferenceSoundtrack(asset.metadata);
+    const soundtrack = resolveAssetSoundtrack(asset.metadata);
     if (!soundtrack?.cleanStorageKey) {
       if (soundtrack && asset.source_type !== "generated_video") throw new ExploreFinishError("This reference video is missing its saved audio base.", 409);
       return null;
@@ -100,7 +209,7 @@ export async function runFinishExploreVideoJob(job: BackgroundJobRow, context: P
     return soundtrack.cleanStorageKey;
   };
   const sourceCleanKey = reference ? cleanKey(assets[0]) : null;
-  const demoHasReferenceMusic = reference && draft.demoAssetId && getAssetReferenceSoundtrack(assets[1]?.metadata) && !cleanKey(assets[1]);
+  const demoHasReferenceMusic = reference && draft.demoAssetId && resolveAssetSoundtrack(assets[1]?.metadata) && !cleanKey(assets[1]);
   const directory = await mkdtemp(join(tmpdir(),"ugc-explore-finish-"));
   const controller = new AbortController();
   let checkpointFailure: unknown;
@@ -150,6 +259,30 @@ export async function runFinishExploreVideoJob(job: BackgroundJobRow, context: P
     const demoAudioPath = draft.demoAudioAssetId ? join(directory,`source-${i++}`) : undefined;
     const backgroundMusicPath = draft.backgroundAssetId ? join(directory,`source-${i++}`) : undefined;
     const sourceAudioPath = draft.composition?.sourceAudioAssetId ? join(directory,`source-${i++}`) : undefined;
+    const extraPaths = new Map<string, string>();
+    for (const extra of extraSelections) {
+      extraPaths.set(extra.key, join(directory, `source-${i++}`));
+    }
+    const timelineBlocks = draft.blocks?.map(block => {
+      if (block.kind === "opening") return { kind: "opening" as const };
+      if (block.kind === "demo") return { kind: "demo" as const };
+      if (block.kind === "video") return { kind: "video" as const, path: extraPaths.get(`video:${block.assetId}`)!, ...(block.muteOriginalAudio ? { muteOriginalAudio: true } : {}) };
+      return { kind: "image" as const, path: extraPaths.get(`image:${block.assetId}`)!, durationMs: block.durationMs, ...(block.motion ? { motion: block.motion } : {}) };
+    });
+    const imageOverlays = draft.imageOverlays?.map(overlay => {
+      const mediaKind = overlay.mediaKind === "video" ? ("video" as const) : ("image" as const);
+      return {
+        path: extraPaths.get(`${mediaKind}:${overlay.assetId}`)!,
+        ...(mediaKind === "video" ? { mediaKind: "video" as const } : {}),
+        startMs: overlay.startMs,
+        endMs: overlay.endMs,
+        placement: overlay.placement,
+        widthFraction: overlay.widthFraction,
+        ...(overlay.x !== undefined ? { x: overlay.x } : {}),
+        ...(overlay.y !== undefined ? { y: overlay.y } : {}),
+        ...(overlay.roundedCorners === false ? { roundedCorners: false } : {}),
+      };
+    });
     // Single-clip edit drafts only contain explicitly selected owned audio;
     // automatic default music is added by non-editing composition requests.
     // Keep that clip audio in the clean base before applying its paired track.
@@ -167,6 +300,8 @@ export async function runFinishExploreVideoJob(job: BackgroundJobRow, context: P
         ...(draft.sourceFraming ? { sourceFraming: draft.sourceFraming } : {}),
         ...(draft.editing ? { editing: draft.editing } : {}),
         ...(draft.composition ? { clipComposition: { ...draft.composition, sourceAudioPath } } : {}),
+        ...(timelineBlocks?.length ? { timelineBlocks } : {}),
+        ...(imageOverlays?.length ? { imageOverlays } : {}),
       ...(demoAudioPath ? { demoAudioPlayback:draft.demoAudioPlayback } : {}),
       ...(clipBackgroundMusicPath ? { backgroundMusicPlayback:draft.backgroundPlayback } : {}),musicVolume:draft.backgroundVolume ?? .2,backgroundMusicScope:draft.backgroundScope ?? "whole",workDir:join(directory,"render"),tools,
       ...(draft.subtitles && subtitleStyle && subtitlePlacement ? { subtitles:{ ...draft.subtitles,style:subtitleStyle,placement:subtitlePlacement,loadTranscript:async (speech) => {

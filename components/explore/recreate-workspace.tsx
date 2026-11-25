@@ -7,7 +7,7 @@ import { useStartingFramePreload } from "./use-starting-frame-preload";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Filter, Layers3, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCoverPlayback } from "@/components/explore/use-cover-playback";
 import { useCreatorVideoPreview } from "@/components/explore/use-creator-video-preview";
 
@@ -16,7 +16,7 @@ import { RecreateSplitPane } from "@/components/explore/recreate-split-pane";
 import { ReferenceVideoPlayer } from "@/components/explore/reference-video-player";
 import { useAIStudioAccess } from "@/components/generation/use-ai-studio-access";
 import { useBillingSubscription } from "@/components/billing/use-billing-subscription";
-import { canOpenReferenceSource } from "@/lib/explore/reference-source-access";
+import { canOpenReferenceSource, isReferenceSourceAccessChecking } from "@/lib/explore/reference-source-access";
 import studio from "@/components/explore/workflow-studio.module.css";
 import layout from "@/components/explore/recreate-layout.module.css";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ export { fetchRecreateReferences } from "@/lib/explore/reference-catalog-client"
 import { imagePickerThumbnailUrl } from "@/lib/media/image-picker";
 import { cn } from "@/lib/utils";
 import { getReferenceSource, referenceSourceLabel } from "@/lib/explore/reference-source-link";
-import { filterReferenceViews, formatReferenceViews, referenceViewCount, sortReferenceViews, videoReferencePreview, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
+import { filterReferenceViews, formatReferenceViews, FREE_VIDEO_REFERENCE_LIMIT, getForYourAppLabel, isReferenceFeedLocked, referenceViewCount, sortReferenceViews, videoReferencePreview, type DetectedProductFit, type ExploreFeedFocus, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
 import { ReferenceFeedUpgrade, useFullVideoReferenceFeed } from "./reference-feed-upgrade";
 
 const GALLERY_GRID = layout.galleryGrid;
@@ -55,6 +55,18 @@ export function RecreateWorkspace({ previewReferences, initialGenerationMode = "
     staleTime: 30 * 60 * 1_000,
   });
   const [format, setFormat] = useState<RecreateFormat>("slideshow");
+  const hasStaleFreeReferenceCache = Boolean(
+    feedAccess.unlimited &&
+    referencesQuery.isSuccess &&
+    !referencesQuery.isFetching &&
+    (isReferenceFeedLocked(user?.uid, format) ||
+      referencesQuery.data.some((item) => item.sourceLocked)),
+  );
+  useEffect(() => {
+    if (hasStaleFreeReferenceCache) {
+      void referencesQuery.refetch();
+    }
+  }, [hasStaleFreeReferenceCache, referencesQuery]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedReference, setSelectedReference] = useState<RecreateReference | null>(null);
   const [previewReference, setPreviewReference] = useState<RecreateReference | null>(null);
@@ -64,7 +76,7 @@ export function RecreateWorkspace({ previewReferences, initialGenerationMode = "
   const references = useMemo(() => referenceData.filter(item => !isRemovedWallTextReference(item.id)), [referenceData]);
   const categories = useMemo(() => referenceCategories(references, format), [format, references]);
   const filtered = useMemo(() => {
-    const gallery = format === "hook" ? videoReferencePreview(filterReferences(references, format, []), feedAccess.unlimited) : references;
+    const gallery = videoReferencePreview(filterReferences(references, format, []), feedAccess.unlimited, format);
     const matching = filterReferences(gallery, format, selectedCategories);
     const ordered = orderReferenceGallery(matching, format);
     return format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
@@ -159,20 +171,74 @@ export function RecreateWorkspace({ previewReferences, initialGenerationMode = "
                 <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedCategories([])}>Clear filters</Button>
               </div> : null}
               <div className={GALLERY_GRID}>
-                {filtered.map((reference) => <ReferenceCard key={reference.id} canOpenSource={!localPreview && sourceAccess === "pro"} isSelected={selectedReference?.id === reference.id} onPreview={() => openPreview(reference)} onRecreate={() => selectReference(reference)} reference={reference} />)}
+                {filtered.map((reference) => <ReferenceCard key={reference.id} canOpenSource={!localPreview && sourceAccess !== "locked"} paidSourceVerified={feedAccess.unlimited} isSelected={selectedReference?.id === reference.id} onPreview={() => openPreview(reference)} onRecreate={() => selectReference(reference)} reference={reference} />)}
               </div>
             </> : null}
-            {ready && format === "hook" && !feedAccess.unlimited && filterReferences(references, "hook", []).length > 10 ? <ReferenceFeedUpgrade {...feedAccess} /> : null}
+            {ready && !feedAccess.unlimited && (isReferenceFeedLocked(user?.uid, format) || filterReferences(references, format, []).length > FREE_VIDEO_REFERENCE_LIMIT) ? <ReferenceFeedUpgrade {...feedAccess} /> : null}
           </div>
         </section>
       </RecreateSplitPane>
 
-      <ReferencePreviewDialog key={previewReference?.id ?? "empty"} open={previewOpen} reference={previewReference} onOpenChange={setPreviewOpen} canOpenSource={!localPreview && sourceAccess === "pro"} />
+      <ReferencePreviewDialog key={previewReference?.id ?? "empty"} open={previewOpen} reference={previewReference} onOpenChange={setPreviewOpen} canOpenSource={!localPreview && sourceAccess !== "locked"} paidSourceVerified={feedAccess.unlimited} />
     </section>
   );
 }
 
-export function FilterMenu({ activeCategories, categories, disabled, onClear, onToggle, views }: {
+export function ProductFitFocusToggle({
+  detected,
+  focus,
+  hasTargetedItems,
+  disabled = false,
+  onFocusChange,
+}: {
+  detected: DetectedProductFit | null;
+  focus: ExploreFeedFocus;
+  hasTargetedItems: boolean;
+  disabled?: boolean;
+  onFocusChange: (focus: ExploreFeedFocus) => void;
+}) {
+  if (!detected || !hasTargetedItems) return null;
+  const targetLabel = getForYourAppLabel(detected);
+  return (
+    <div
+      role="group"
+      aria-label="Feed relevance"
+      data-product-fit-toggle
+      className="inline-flex items-center rounded-full border border-border/70 bg-card-muted/70 p-0.5 text-xs"
+    >
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={focus === "all"}
+        onClick={() => onFocusChange("all")}
+        className={cn(
+          "h-7 rounded-full px-2.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50",
+          focus === "all"
+            ? "bg-card text-foreground-strong shadow-sm"
+            : "text-muted hover:text-foreground",
+        )}
+      >
+        All
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={focus === "for_your_app"}
+        onClick={() => onFocusChange("for_your_app")}
+        className={cn(
+          "h-7 rounded-full px-2.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50",
+          focus === "for_your_app"
+            ? "bg-card text-foreground-strong shadow-sm"
+            : "text-muted hover:text-foreground",
+        )}
+      >
+        {targetLabel}
+      </button>
+    </div>
+  );
+}
+
+export function FilterMenu({ activeCategories, categories, disabled, onClear, onToggle, views, productFit }: {
   activeCategories: readonly string[];
   categories: Array<{ id: string; label: string; count: number }>;
   count: number;
@@ -180,13 +246,29 @@ export function FilterMenu({ activeCategories, categories, disabled, onClear, on
   onClear: () => void;
   onToggle: (category: string, checked: boolean) => void;
   views?: { sort: ReferenceViewSort; filter: ReferenceViewFilter; onSort: (sort: ReferenceViewSort) => void; onFilter: (filter: ReferenceViewFilter) => void };
+  productFit?: { detected: DetectedProductFit | null; focus: ExploreFeedFocus; onFocusChange: (focus: ExploreFeedFocus) => void; hasTargetedItems: boolean };
 }) {
+  const hasProductFitOption = Boolean(productFit?.detected && productFit.hasTargetedItems);
   return <Popover>
     <PopoverTrigger render={<Button type="button" variant="outline" size="sm" className={cn("px-3", activeCategories.length > 0 && "border-white/80 text-foreground-strong")} disabled={disabled} />}>
       <SlidersHorizontal data-icon="inline-start" aria-hidden="true" /> Filter
     </PopoverTrigger>
     <PopoverContent align="end" className={cn(studio.floating, "max-h-[min(var(--available-height),32rem)] w-64 gap-3 overflow-y-auto overscroll-contain rounded-[24px] border-border/60 p-4")}>
       <PopoverTitle>Filter references</PopoverTitle>
+      {hasProductFitOption && productFit ? <div className="space-y-2 border-b border-border pb-3">
+        <fieldset>
+          <legend className="mb-1 text-xs text-muted">Feed focus</legend>
+          {([
+            ["all", "All references (best match first)"],
+            ["for_your_app", getForYourAppLabel(productFit.detected)],
+          ] as const).map(([value, label]) => (
+            <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+              <input type="radio" name="reference-product-fit" value={value} checked={productFit.focus === value} onChange={() => productFit.onFocusChange(value)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      </div> : null}
       {views ? <div className="space-y-3 border-b border-border pb-3">
         <fieldset><legend className="mb-1 text-xs text-muted">Sort by views</legend>{([["highest", "Highest first"], ["lowest", "Lowest first"]] as const).map(([value, label]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input type="radio" name="reference-view-sort" value={value} checked={views.sort === value} onChange={() => views.onSort(value)} />{label}</label>)}</fieldset>
         <fieldset><legend className="mb-1 text-xs text-muted">View counts</legend>{([["all", "All references"], ["available", "Views available"], ["unavailable", "Views unavailable"]] as const).map(([value, label]) => <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm"><input type="radio" name="reference-view-filter" value={value} checked={views.filter === value} onChange={() => views.onFilter(value)} />{label}</label>)}</fieldset>
@@ -196,12 +278,12 @@ export function FilterMenu({ activeCategories, categories, disabled, onClear, on
           <span className="flex min-w-0 items-center gap-2"><Checkbox checked={activeCategories.includes(category.id)} onCheckedChange={(checked) => onToggle(category.id, checked === true)} /><span className="truncate">{category.label}</span></span>
         </label>)}
       </div>
-      {activeCategories.length || views && (views.sort !== "highest" || views.filter !== "all") ? <Button type="button" variant="link" size="sm" onClick={onClear} className="w-fit">Clear filters</Button> : null}
+      {activeCategories.length || views && (views.sort !== "highest" || views.filter !== "all") || hasProductFitOption && productFit?.focus !== "all" ? <Button type="button" variant="link" size="sm" onClick={onClear} className="w-fit">Clear filters</Button> : null}
     </PopoverContent>
   </Popover>;
 }
 
-export function ReferenceCard({ isSelected, onPreview, onRecreate, reference, compact = false, hideCaption = false, overlayActions = false, canOpenSource = false, hideRecreate = false, guestSignInHref, preloadStartingFrame = true }: { isSelected: boolean; onPreview: () => void; onRecreate: () => void; reference: RecreateReference; compact?: boolean; hideCaption?: boolean; showActionLabel?: boolean; overlayActions?: boolean; canOpenSource?: boolean; hideRecreate?: boolean; guestSignInHref?: string; preloadStartingFrame?: boolean }) {
+export function ReferenceCard({ isSelected, onPreview, onRecreate, reference, compact = false, hideCaption = false, overlayActions = false, canOpenSource = false, paidSourceVerified = false, hideRecreate = false, guestSignInHref, preloadStartingFrame = true, formatBadge }: { isSelected: boolean; onPreview: () => void; onRecreate: () => void; reference: RecreateReference; compact?: boolean; hideCaption?: boolean; showActionLabel?: boolean; overlayActions?: boolean; canOpenSource?: boolean; paidSourceVerified?: boolean; hideRecreate?: boolean; guestSignInHref?: string; preloadStartingFrame?: boolean; formatBadge?: string }) {
   const preloadFrame = useStartingFramePreload();
   const warmFrame = () => { if (preloadStartingFrame) preloadFrame(reference); };
   const source = getReferenceSource(reference);
@@ -213,29 +295,43 @@ export function ReferenceCard({ isSelected, onPreview, onRecreate, reference, co
   return <article data-reference-id={reference.id} className="group min-w-0">
     <div className={cn(studio.mediaFrame, "relative overflow-hidden bg-card-muted ring-offset-background hover:shadow-card", isSelected && "ring-2 ring-primary ring-offset-2")}>
       <ReferenceMedia reference={reference} onPreview={onPreview} />
-      {reference.isNew ? <span data-reference-new className={studio.referenceNewBadge}><span aria-hidden="true" className={studio.referenceNewDot} />New</span> : null}
+      {formatBadge ? <span data-reference-format-badge data-reference-new={reference.isNew || undefined} className={studio.referenceFormatBadge} title={reference.isNew ? `New · ${formatBadge}` : formatBadge}>{reference.isNew ? <span aria-hidden="true" className={studio.referenceNewDot} /> : null}<span className={studio.referenceFormatBadgeText}>{formatBadge}</span></span> : reference.isNew ? <span data-reference-new className={studio.referenceNewBadge}><span aria-hidden="true" className={studio.referenceNewDot} />New</span> : null}
       {viewLabel ? <span data-reference-views className={studio.referenceViewsBadge} title={viewDescription} aria-label={viewDescription}><EyeIcon className={studio.referenceViewsIcon} /><span>{viewLabel}</span></span> : null}
-      {overlay && source ? <ReferenceSourceAction source={source} label={`${sourceLabel}: ${reference.title}`} canOpen={canOpenSource} guestSignInHref={guestSignInHref} overlay /> : null}
+      {overlay && source ? <ReferenceSourceAction source={source} label={`${sourceLabel}: ${reference.title}`} canOpen={canOpenSource} paidSourceVerified={paidSourceVerified} guestSignInHref={guestSignInHref} overlay /> : null}
       {!hideRecreate ? <button type="button" onPointerEnter={warmFrame} onFocus={warmFrame} onPointerDown={warmFrame} onClick={() => { warmFrame(); onRecreate(); }} aria-label={`Recreate ${reference.title}`} title="Recreate this reference" data-reference-recreate data-reference-recreate-overlay data-selected={isSelected || undefined} className={studio.referenceRecreateButton}>
         <RotateCcw className="size-4" aria-hidden="true" />
         <span>Recreate</span>
       </button> : null}
     </div>
-    {compact && !hideCaption && !overlay && (reference.format !== "slideshow" || source || isSelected) ? <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2"><div className="flex min-w-0 flex-wrap items-center gap-1.5">{reference.format !== "slideshow" ? <p className="truncate text-xs font-medium" title={reference.title}>{reference.title}</p> : null}{source ? <ReferenceSourceAction source={source} label={`${sourceLabel}: ${reference.title}`} canOpen={canOpenSource} guestSignInHref={guestSignInHref} showLabel={reference.format === "slideshow"} /> : null}</div>{isSelected ? <span className="shrink-0 text-[10px] font-medium text-foreground-strong">Selected</span> : null}</div> : null}
-    {!compact && reference.format === "slideshow" && source ? <div className="mt-2"><ReferenceSourceAction source={source} label={`${sourceLabel}: ${reference.title}`} canOpen={canOpenSource} guestSignInHref={guestSignInHref} showLabel /></div> : null}
+    {compact && !hideCaption && !overlay && (reference.format !== "slideshow" || source || isSelected) ? <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2"><div className="flex min-w-0 flex-wrap items-center gap-1.5">{reference.format !== "slideshow" ? <p className="truncate text-xs font-medium" title={reference.title}>{reference.title}</p> : null}{source ? <ReferenceSourceAction source={source} label={`${sourceLabel}: ${reference.title}`} canOpen={canOpenSource} paidSourceVerified={paidSourceVerified} guestSignInHref={guestSignInHref} showLabel={reference.format === "slideshow"} /> : null}</div>{isSelected ? <span className="shrink-0 text-[10px] font-medium text-foreground-strong">Selected</span> : null}</div> : null}
+    {!compact && reference.format === "slideshow" && source ? <div className="mt-2"><ReferenceSourceAction source={source} label={`${sourceLabel}: ${reference.title}`} canOpen={canOpenSource} paidSourceVerified={paidSourceVerified} guestSignInHref={guestSignInHref} showLabel /></div> : null}
   </article>;
 }
 
-export function ReferenceSourceAction({ source, label, canOpen, overlay = false, showLabel = false, guestSignInHref }: { source: { url: string; platform: "instagram" | "tiktok"; kind?: "post" | "profile" }; label: string; canOpen: boolean; overlay?: boolean; showLabel?: boolean; guestSignInHref?: string }) {
+export function ReferenceSourceAction({ source, label, canOpen, paidSourceVerified = false, overlay = false, showLabel = false, guestSignInHref }: { source: { url: string; platform: "instagram" | "tiktok"; kind?: "post" | "profile" }; label: string; canOpen: boolean; paidSourceVerified?: boolean; overlay?: boolean; showLabel?: boolean; guestSignInHref?: string }) {
   const subscription = useBillingSubscription();
-  const sourceAllowed = canOpen && canOpenReferenceSource(subscription);
+  const effectiveSubscription = {
+    data: subscription.data,
+    isSuccess: subscription.isSuccess,
+    isPending: subscription.isPending,
+    isFetching: subscription.isFetching,
+    isFetchedAfterMount: subscription.isFetchedAfterMount || paidSourceVerified,
+    isError: subscription.isError,
+  };
+  const isPaidPlan = canOpenReferenceSource(effectiveSubscription);
+  const isCheckingAccess =
+    !guestSignInHref &&
+    canOpen &&
+    (isReferenceSourceAccessChecking(effectiveSubscription) || (isPaidPlan && !source.url));
+  const sourceAllowed = canOpen && isPaidPlan && Boolean(source.url);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const className = overlay ? cn(studio.referenceSourceOverlay, "absolute bottom-3 left-3 inline-flex size-8 items-center justify-center rounded-lg text-white transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white") : cn("inline-flex shrink-0 items-center justify-center rounded text-muted transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus", showLabel ? "min-h-6 gap-1.5 px-1 text-xs" : "size-6");
   const icon = <SocialPlatformIcon platform={source.platform} className={cn(overlay ? "size-[18px] text-current drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" : "size-3.5 text-current", source.platform === "tiktok" && "fill-current")} />;
   const content = <>{icon}{showLabel ? <span>{source.kind === "profile" ? "Creator profile" : "Original post"}</span> : null}</>;
   return <>{guestSignInHref ? <Link href={guestSignInHref} title="Sign in to view reference sources" aria-label={`${label} — Sign in`} data-reference-source-overlay={overlay || undefined} className={className}>{content}</Link> : sourceAllowed ? <a href={source.url} target="_blank" rel="noopener noreferrer" title={referenceSourceLabel(source)} aria-label={label} data-reference-source-overlay={overlay || undefined} className={className}>{content}</a>
+    : isCheckingAccess ? <button type="button" disabled aria-busy="true" title="Checking source link…" aria-label={`${label} — Checking access`} data-reference-source-overlay={overlay || undefined} className={cn(className, "cursor-wait opacity-70")}>{content}</button>
     : <button type="button" title={source.kind === "profile" ? "Upgrade to Pro to view the creator profile" : "Upgrade to Pro to view the original post"} aria-label={`${label} — Upgrade to Pro`} data-reference-source-overlay={overlay || undefined} className={className} onClick={() => setUpgradeOpen(true)}>{content}</button>}
-    {upgradeOpen && !sourceAllowed ? <Dialog open onOpenChange={setUpgradeOpen}><DialogContent className="max-w-sm"><DialogHeader><DialogTitle>Upgrade to Pro</DialogTitle><DialogDescription>View reference sources on Instagram and TikTok with Pro.</DialogDescription></DialogHeader><Button nativeButton={false} render={<Link href="/pricing" />}>Upgrade to Pro</Button></DialogContent></Dialog> : null}
+    {upgradeOpen && !sourceAllowed && !isCheckingAccess ? <Dialog open onOpenChange={setUpgradeOpen}><DialogContent className="max-w-sm"><DialogHeader><DialogTitle>Upgrade to Pro</DialogTitle><DialogDescription>View reference sources on Instagram and TikTok with Pro.</DialogDescription></DialogHeader><Button nativeButton={false} render={<Link href="/pricing" />}>Upgrade to Pro</Button></DialogContent></Dialog> : null}
   </>;
 }
 
@@ -262,7 +358,7 @@ function ReferenceMedia({ reference, onPreview }: { reference: RecreateReference
   </button>;
 }
 
-export function ReferencePreviewDialog({ initialSlide = 0, onOpenChange, open, reference, canOpenSource = false, guestSignInHref }: { initialSlide?: number; onOpenChange: (open: boolean) => void; open: boolean; reference: RecreateReference | null; canOpenSource?: boolean; guestSignInHref?: string }) {
+export function ReferencePreviewDialog({ initialSlide = 0, onOpenChange, open, reference, canOpenSource = false, paidSourceVerified = false, guestSignInHref }: { initialSlide?: number; onOpenChange: (open: boolean) => void; open: boolean; reference: RecreateReference | null; canOpenSource?: boolean; paidSourceVerified?: boolean; guestSignInHref?: string }) {
   const [activeSlide, setActiveSlide] = useState(() => Math.max(0, Math.min(initialSlide, (reference?.slides.length ?? 1) - 1)));
   const slideshowReference = reference?.format === "slideshow" ? reference : null;
   const activeSlideData = slideshowReference?.slides[activeSlide] ?? null;
@@ -271,7 +367,7 @@ export function ReferencePreviewDialog({ initialSlide = 0, onOpenChange, open, r
   return <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(isOpen) => { if (!isOpen) setActiveSlide(0); }}>
     <DialogContent className={cn(studio.dialog, "max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-[28px] border-border/60 p-0 sm:max-w-[850px]")} overlayClassName={cn(studio.overlay, "bg-overlay/88")}>
       {reference ? <>
-        <DialogHeader className="p-4 pr-12 sm:px-5"><div className="flex flex-wrap items-center justify-between gap-2"><DialogTitle>{slideshowReference ? "Slideshow preview" : "Video preview"}</DialogTitle>{source ? <ReferenceSourceAction source={source} label={`${referenceSourceLabel(source)}: ${reference.title}`} canOpen={canOpenSource} guestSignInHref={guestSignInHref} showLabel /> : null}</div><DialogDescription className="sr-only">{slideshowReference ? "Browse the complete slideshow using Previous, Next or the thumbnails." : "Watch the reference using the video controls."}</DialogDescription></DialogHeader>
+        <DialogHeader className="p-4 pr-12 sm:px-5"><div className="flex flex-wrap items-center justify-between gap-2"><DialogTitle>{slideshowReference ? "Slideshow preview" : "Video preview"}</DialogTitle>{source ? <ReferenceSourceAction source={source} label={`${referenceSourceLabel(source)}: ${reference.title}`} canOpen={canOpenSource} paidSourceVerified={paidSourceVerified} guestSignInHref={guestSignInHref} showLabel /> : null}</div><DialogDescription className="sr-only">{slideshowReference ? "Browse the complete slideshow using Previous, Next or the thumbnails." : "Watch the reference using the video controls."}</DialogDescription></DialogHeader>
         <div className="min-h-0 overflow-y-auto bg-card-muted/45 p-4 sm:p-5">
           {slideshowReference && activeSlideData ? <div className="mx-auto max-w-[520px]"><img src={activeSlideData.url} width={activeSlideData.width} height={activeSlideData.height} alt={`${slideshowReference.title}, slide ${activeSlide + 1}`} className="mx-auto h-auto max-h-[62dvh] w-auto max-w-full rounded-2xl object-contain shadow-card" />
             <div className="mt-3 flex items-center justify-between gap-2"><Button type="button" variant="outline" size="sm" className="rounded-full" disabled={activeSlide === 0} onClick={() => setActiveSlide((current) => current - 1)}><ArrowLeft data-icon="inline-start" aria-hidden="true" /> Previous</Button><span aria-live="polite" className="text-[11px] font-medium tabular-nums text-muted">{activeSlide + 1} / {slideshowReference.slides.length}</span><Button type="button" variant="outline" size="sm" className="rounded-full" disabled={activeSlide === slideshowReference.slides.length - 1} onClick={() => setActiveSlide((current) => current + 1)}>Next <ArrowRight data-icon="inline-end" aria-hidden="true" /></Button></div>

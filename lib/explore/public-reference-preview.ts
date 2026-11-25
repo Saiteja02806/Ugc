@@ -28,6 +28,8 @@ export function publicReferencePreview(items: readonly RecreateReference[], work
     posterUrl: item.posterUrl, videoUrl: item.videoUrl, previewVideoUrl: item.previewVideoUrl,
     ...(item.hookPreviewVideoUrl ? { hookPreviewVideoUrl: item.hookPreviewVideoUrl } : {}),
     durationSeconds: item.durationSeconds, isNew: item.isNew,
+    ...(item.workflowRecipe ? { workflowRecipe: item.workflowRecipe } : {}),
+    ...(item.silentDemo ? { silentDemo: true as const } : {}),
     sourceUrl: item.sourceUrl, instagramUrl: item.instagramUrl, sourcePlatform: item.sourcePlatform, sourceKind: item.sourceKind,
     viewCount: item.viewCount, formattedViews: item.formattedViews, viewsRetrievedAt: item.viewsRetrievedAt,
     viewsSource: item.viewsSource, viewsApproximate: item.viewsApproximate,

@@ -35,6 +35,10 @@
     "node_modules",
     "worker/dist",
     "worker/node_modules",
+    ".release-worktrees",
+    "artifacts",
+    "output",
+    "outputs",
     "tmp",
     ".tmp",
     "tmp-logs"

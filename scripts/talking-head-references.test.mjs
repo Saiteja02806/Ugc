@@ -9,6 +9,7 @@ import * as sessions from "../lib/explore/workflow-session.ts";
 
 import * as recreateTypes from "../lib/explore/recreate-types.ts";
 import * as videoFeed from "../lib/explore/video-reference-feed.ts";
+import * as workflowRecipes from "../lib/explore/workflow-recipes.ts";
 
 const catalogue = JSON.parse(readFileSync("lib/explore/talking-head-reference-catalog.json", "utf8"));
 function load(file, imports, globals = {}) {
@@ -33,6 +34,9 @@ function harness({ saved = {}, loadFile = async reference => ({ name: reference.
   const query = { data: items, isPending: false, isError: false, refetch() {} };
   const mod = load("components/explore/use-talking-head-reference.ts", { react,
     "@tanstack/react-query": { useQuery: () => query }, "./use-local-workflow-media": { useLocalWorkflowMedia: () => media },
+    "@/components/billing/use-billing-subscription": { useBillingSubscription: () => ({ isSuccess: true, isError: false, data: { isActive: true, planKey: "starter" } }) },
+    "@/lib/billing/policy": { isPaidBillingPlan: (plan) => plan === "starter" || plan === "growth" || plan === "startup" },
+    "@/lib/explore/video-reference-feed": { isReferenceFeedLocked: () => false },
     "@/lib/explore/talking-head-reference": { talkingHeadReferenceSettings },
     "@/lib/ai-studio/video-reference-policy": { getVideoReferencePolicy },
     "@/lib/explore/talking-head-reference-client": { fetchTalkingHeadReferences() {}, loadTalkingHeadReferenceFile: async reference => { downloads.push(reference.id); return loadFile(reference); } },
@@ -44,20 +48,22 @@ const tick = () => new Promise(setImmediate);
 
 test("retired Talking Head cards are hidden in both modes while archived saved references restore", async () => {
   const retired = ["talking-outdoor-discovery", "talking-outdoor-reaction", "talking-surprised-story"];
-  const expected = ["talking-car-story-full", "talking-warm-story", "talking-room-explainer-full", "talking-car-explainer", "talking-discovery-full", "talking-mug-story", "talking-sophia-designsthings", "talking-emmgr4c3", "talking-tessam-bible", "talking-websites-explainer", "talking-katiemeidt8", "talking-studyfetchlauren", "talking-sidghst", "talking-studywithsab", "talking-bittenbyaturtle", "talking-studywithsawyer", "talking-mumtipswithginny", "talking-carla-eatsss", "talking-taliameals"];
+  const expected = ["talking-warm-story", "talking-room-explainer-full", "talking-car-explainer", "talking-discovery-full", "talking-mug-story", "talking-emmgr4c3", "talking-tessam-bible", "talking-katiemeidt8", "talking-studyfetchlauren", "talking-studywithsab", "talking-bittenbyaturtle", "talking-studywithsawyer", "talking-carla-eatsss", "talking-taliameals"];
   const replaced = new Set(["talking-discovery-full", "talking-bittenbyaturtle", "talking-carla-eatsss", "talking-taliameals", "talking-studywithsab"]);
   const currentExpected = expected.filter(id => !replaced.has(id)).concat(["talking-discovery-hook-v2", "talking-bittenbyaturtle-hook-v2", "talking-kamile-kitchen-discovery", "talking-nicki-kitchen-reaction"]);
   const jsx = (type, props) => ({ type, props });
   let warmed = 0, chosen = 0;
   const { TalkingHeadReferences } = load("components/explore/talking-head-references.tsx", {
-    react: { useState: value => [value, () => {}] },
+    react: { useState: value => [value, () => {}], useEffect: () => {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "lucide-react": { RotateCcw: "rotate" },
     "@/components/generation/use-ai-studio-access": { useAIStudioAccess: () => "pro" },
     "./reference-feed-upgrade": { useFullVideoReferenceFeed: () => ({ unlimited: true }), ReferenceFeedUpgrade: "upgrade" },
     "@/lib/explore/recreate-types": recreateTypes,
     "@/lib/explore/video-reference-feed": videoFeed,
-    "./recreate-workspace": { FilterMenu: "filter", ReferenceCard: "reference", ReferencePreviewDialog: "preview", ReferenceGridSkeleton: "loading", LoadError: "error" },
+    "@/lib/explore/workflow-recipes": workflowRecipes,
+    "@/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
+    "./recreate-workspace": { FilterMenu: "filter", ProductFitFocusToggle: "productFit", ReferenceCard: "reference", ReferencePreviewDialog: "preview", ReferenceGridSkeleton: "loading", LoadError: "error" },
     "@/lib/explore/talking-head-reference": { visibleTalkingHeadReferences },
     "./talking-head-references.module.css": { default: {} },
     "./workflow-studio.module.css": { default: { referenceRecreateButton: "referenceRecreateButton" } },
@@ -71,7 +77,10 @@ test("retired Talking Head cards are hidden in both modes while archived saved r
   }
   for (const startingFrameEnabled of [false, true]) {
     const tree = TalkingHeadReferences({ items: catalogue.items.map(item => ({ ...item, format: "hook", category: null, categoryLabel: null, slides: [] })), startingFrameEnabled, loading: false, failed: false, disabled: false, selectedId: retired[0], onChoose() { chosen++; }, onRetry() {} });
-    assert.deepEqual(nodes(tree).filter(node => node.type === "reference").map(node => node.props.reference.id), currentExpected);
+    const refs = nodes(tree).filter(node => node.type === "reference");
+    assert.deepEqual(refs.map(node => node.props.reference.id), currentExpected);
+    assert.ok(refs.every(node => node.props.formatBadge === "Talking Head"), "Every static Talking Head card displays its format badge");
+    assert.equal(nodes(tree).some(node => node.props?.["data-talking-head-format-filter"] !== undefined), false, "Format filter pills stay hidden when only 1 format is present");
     const action = nodes(tree).find(node => node.type === "button" && node.props.onPointerEnter);
     assert.match(action.props["aria-label"], /^(Recreate|Preview) /);
     assert.equal(action.props.children[0]?.type, "rotate");
@@ -94,7 +103,7 @@ test("retired Talking Head cards are hidden in both modes while archived saved r
 
 test("catalogue preserves archival clips and supplied additions, including full-length previews", () => {
   assert.equal(catalogue.items.length, 35);
-  assert.equal(catalogue.items.filter(item => item.durationSeconds > 30).length, 14);
+  assert.equal(catalogue.items.filter(item => item.durationSeconds > 30).length, 15);
   assert.equal(new Set(catalogue.items.map(item => item.id)).size, catalogue.items.length);
   for (const item of catalogue.items) {
     assert.match(item.id, /^talking-[a-z0-9-]+$/);
@@ -104,7 +113,10 @@ test("catalogue preserves archival clips and supplied additions, including full-
     const sourcePath = item.videoUrl.startsWith("/") ? "public"+item.videoUrl : localBase+".mp4";
     assert.ok(existsSync(sourcePath));
     assert.ok(existsSync(item.posterUrl.startsWith("/") ? "public"+item.posterUrl : localBase+".jpg"));
-    if (existsSync(sourcePath) && statSync(sourcePath).size > 10 * 1024 ** 2) {
+    if (item.id === "talking-mug-story") {
+      assert.equal(item.previewVideoUrl, "/explore/talking-head-references/v1/previews/talking-mug-story-full.mp4");
+      assert.ok(existsSync("public" + item.previewVideoUrl));
+    } else if (existsSync(sourcePath) && statSync(sourcePath).size > 10 * 1024 ** 2) {
       assert.match(item.previewVideoUrl ?? "", /^\/explore\/talking-head-references\/v1\/previews\/talking-[a-z0-9-]+\.mp4$/);
       const previewPath = "public"+item.previewVideoUrl;
       assert.ok(existsSync(previewPath));
@@ -115,19 +127,14 @@ test("catalogue preserves archival clips and supplied additions, including full-
   }
 });
 
-test("long Talking Head discovery plays its reviewed hook cut without a full-source fallback", () => {
+test("all visible Talking Head discovery cards play without hook-only preview trims", () => {
   const long = visibleTalkingHeadReferences(catalogue.items).filter(item => item.durationSeconds > 4);
-  assert.equal(long.length, 15);
+  assert.equal(long.length, 10);
   for (const item of long) {
     const playback = recreateTypes.referencePlayback(item);
-    if (item.id === "talking-mug-story") {
-      assert.equal(playback.url, item.videoUrl, "the full mug story is already a self-contained hook");
-      continue;
-    }
-    const clipUrl = `/explore/talking-head-references/v1/previews/hook-only/${item.id}.mp4`;
-    assert.deepEqual(playback, { url: clipUrl, fallbackUrl: undefined });
-    assert.ok(statSync("public" + clipUrl).size > 0);
-    assert.notEqual(playback.url, item.videoUrl);
+    assert.equal(item.hookPreviewVideoUrl, undefined, `${item.id} must play without hook-only trim`);
+    assert.equal(playback.url, item.previewVideoUrl ?? item.videoUrl);
+    assert.ok(statSync("public" + playback.url).size > 0);
   }
   for (const item of catalogue.items.filter(item => item.durationSeconds <= 4)) {
     assert.equal(item.hookPreviewVideoUrl, undefined);
@@ -174,7 +181,7 @@ test("long previews cannot replace a usable attachment or be submitted as a shor
   assert.equal(h.render().selectedId, catalogue.items[0].id);
   assert.match(h.render().videoReference.error, /Preview only/);
   assert.deepEqual(h.downloads, [catalogue.items[0].id]);
-  assert.equal(await h.render().choose("talking-mug-story"), true);
+  assert.equal(await h.render().choose("talking-tessam-bible"), true);
   assert.equal(h.limits.at(-1).maxDuration, 30);
 });
 
@@ -247,15 +254,31 @@ test("catalogue ID and edited directions persist in verified sessions; malformed
   for (const patch of [{ talkingReferenceId: "https://untrusted.test/video" }, { referenceInstructions: "x".repeat(8001) }]) assert.throws(() => sessions.serializeWorkflowSession({ ...session, ...patch }));
 });
 
-test("catalogue access requires authentication before reading items", async () => {
-  let allowed = false, reads = 0;
+test("catalogue access requires authentication and enforces free 6-card cap + sourceUrl stripping while paid sees all", async () => {
+  let allowed = false, reads = 0, paid = false;
   class AuthError extends Error { status = 401; }
+  const videoFeed = await import("../lib/explore/video-reference-feed.ts");
+  const { isPaidBillingPlan } = await import("../lib/billing/policy.ts");
   const route = load("app/api/explore/talking-head-references/route.ts", {
+    "@/lib/billing/policy": { isPaidBillingPlan },
+    "@/lib/billing/subscription-db": { getUserSubscription: async () => (paid ? { isActive: true, planKey: "starter" } : { isActive: false, planKey: "free" }) },
     "@/lib/explore/talking-head-reference-catalog": { getTalkingHeadReferences() { reads++; return catalogue.items; } },
-    "@/lib/firebase/server-auth": { FirebaseAuthRequestError: AuthError, requireFirebaseUser: async () => { if (!allowed) throw new AuthError(); } },
+    "@/lib/explore/talking-head-reference": { visibleTalkingHeadReferences: (items) => items.filter((item) => !item.archived) },
+    "@/lib/explore/video-reference-feed": videoFeed,
+    "@/lib/firebase/server-auth": { FirebaseAuthRequestError: AuthError, requireFirebaseUser: async () => { if (!allowed) throw new AuthError(); return { uid: "owner" }; } },
   }, { Response });
   assert.equal((await route.GET(new Request("https://app.test/api"))).status, 401); assert.equal(reads, 0);
   allowed = true;
-  const response = await route.GET(new Request("https://app.test/api"));
-  assert.equal(response.status, 200); assert.equal((await response.json()).items.length, catalogue.items.length);
+  const freeResponse = await route.GET(new Request("https://app.test/api"));
+  assert.equal(freeResponse.status, 200);
+  const freeBody = await freeResponse.json();
+  assert.equal(freeBody.items.length, videoFeed.FREE_VIDEO_REFERENCE_LIMIT);
+  assert.equal(freeBody.hasLockedReferences, true);
+  assert.equal(freeBody.items.every((item) => item.sourceUrl === undefined && item.instagramUrl === undefined), true);
+  paid = true;
+  const paidResponse = await route.GET(new Request("https://app.test/api"));
+  assert.equal(paidResponse.status, 200);
+  const paidBody = await paidResponse.json();
+  assert.equal(paidBody.items.length, catalogue.items.length);
+  assert.equal(paidBody.hasLockedReferences, false);
 });

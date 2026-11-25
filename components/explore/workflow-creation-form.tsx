@@ -32,7 +32,7 @@ import sections from "@/components/explore/workflow-section-layout.module.css";
 import imagePreview from "@/components/explore/workflow-reference-preview.module.css";
 import photoPicker from "@/components/explore/format-person-image-picker.module.css";
 
-const OUTPUTS = AI_STUDIO_GENERATION_QUANTITIES.map((count) => ({ value: String(count), label: `${count} video${count > 1 ? "s" : ""}` }));
+const OUTPUTS = AI_STUDIO_GENERATION_QUANTITIES.map((count) => ({ value: String(count), label: `${count} version${count > 1 ? "s" : ""}` }));
 const RATIOS = AI_STUDIO_VIDEO_ASPECT_RATIOS.map((ratio) => ({ value: ratio, label: ratio }));
 
 export type WorkflowCreationFormProps = WorkflowAudioReferenceProps & {
@@ -44,8 +44,6 @@ export type WorkflowCreationFormProps = WorkflowAudioReferenceProps & {
   imageReferences?: WorkflowImageAttachment;
   videoReference: WorkflowAttachment;
   generationSettings: WorkflowGenerationSettings;
-  directIdentityFrame?: boolean;
-  onDirectIdentityFrameChange?: (enabled: boolean) => void;
   onGenerationSettingsChange: (patch: Partial<WorkflowGenerationSettings>) => void;
   startingFrameControl?: ReactNode;
   onStartingFrameSelect?: (frame: StartingFrameSelection) => boolean | void;
@@ -58,7 +56,7 @@ export type WorkflowCreationFormProps = WorkflowAudioReferenceProps & {
 };
 
 /** One mounted form at every size. Only the user can change instructions. */
-export function WorkflowCreationForm({ kind, promptInvitation, referenceInstructions, instructions, onInstructionsChange, creator, imageReferences, videoReference, audio, audioLabel, audioMode, onAudioModeChange, ownerId, appScreenControl, generationSettings, directIdentityFrame, onDirectIdentityFrameChange, onGenerationSettingsChange, startingFrameControl, onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMode = false, startingFrameSoundControl, spokenScriptMode = false, spokenScriptReview }: WorkflowCreationFormProps & {
+export function WorkflowCreationForm({ kind, promptInvitation, referenceInstructions, instructions, onInstructionsChange, creator, imageReferences, videoReference, audio, audioLabel, audioMode, onAudioModeChange, ownerId, appScreenControl, generationSettings, onGenerationSettingsChange, startingFrameControl, onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMode = false, startingFrameSoundControl, spokenScriptMode = false, spokenScriptReview }: WorkflowCreationFormProps & {
   kind: "hook" | "phone";
   appScreenControl?: ReactNode;
 }) {
@@ -72,7 +70,7 @@ export function WorkflowCreationForm({ kind, promptInvitation, referenceInstruct
   const prefix = kind === "hook" ? "Hook" : "Phone video";
   const referenceCount = (imageReferences?.assets.length ?? Number(Boolean(creator.asset))) + [videoReference.asset, audio.asset].filter(Boolean).length;
   const qualityField = <SettingField label="Quality"><AiStudioSettingSelect fieldLayout="classic" ariaLabel={`${prefix} quality`} value={resolution} onChange={(value) => onGenerationSettingsChange({ resolution: parseAIStudioVideoResolution(value) })} options={qualities} /></SettingField>;
-  const quantityField = <SettingField label="Videos"><AiStudioSettingSelect fieldLayout="classic" ariaLabel={kind === "hook" ? "Number of hook videos" : "Number of phone videos"} value={String(quantity)} onChange={(value) => onGenerationSettingsChange({ quantity: parseAIStudioGenerationQuantity(Number(value)) })} options={OUTPUTS} /></SettingField>;
+  const quantityField = <SettingField label="Versions"><AiStudioSettingSelect fieldLayout="classic" ariaLabel={kind === "hook" ? "Number of hook videos" : "Number of phone videos"} value={String(quantity)} onChange={(value) => onGenerationSettingsChange({ quantity: parseAIStudioGenerationQuantity(Number(value)) })} options={OUTPUTS} /></SettingField>;
   const ratioField = <SettingField label="Ratio"><AiStudioSettingSelect fieldLayout="classic" ariaLabel={`${prefix} aspect ratio`} value={aspectRatio} onChange={(value) => onGenerationSettingsChange({ aspectRatio: parseAIStudioVideoAspectRatio(value) })} options={startingFrameMode ? RATIOS.filter(option => option.value === aspectRatio) : RATIOS} /></SettingField>;
 
   return <section aria-label={kind === "hook" ? "Hook composer" : "Phone video composer"} className={creation.composer}>
@@ -145,7 +143,7 @@ export function WorkflowCreationForm({ kind, promptInvitation, referenceInstruct
 
     <section aria-label="Video settings" className={kind === "hook" ? "space-y-3" : "mt-4 border-t border-border pt-4"}>
     <div role="group" aria-label={`${prefix} generation settings`} className={creation.settingsGrid}>
-      <SettingField label="Model"><AiStudioSettingSelect fieldLayout="classic" ariaLabel={`${prefix} model`} value={directIdentityFrame ? "google_omni_direct" : model} onChange={(value) => { onDirectIdentityFrameChange?.(value === "google_omni_direct"); onGenerationSettingsChange({ model: parseAIStudioVideoModel(value === "google_omni_direct" ? "google_omni" : value) }); }} options={[...(startingFrameMode && onDirectIdentityFrameChange ? [{ value: "google_omni_direct", label: "Gemini Omni" }] : []), ...models]} /></SettingField>
+      <SettingField label="Model"><AiStudioSettingSelect fieldLayout="classic" ariaLabel={`${prefix} model`} value={model} onChange={(value) => { onGenerationSettingsChange({ model: parseAIStudioVideoModel(value) }); }} options={models} /></SettingField>
       <SettingField label="Duration">{startingFrameMode ? <AiStudioSettingSelect fieldLayout="classic" ariaLabel={`${prefix} duration`} value={String(duration)} onChange={value => onGenerationSettingsChange({ duration: Number(value) as AIStudioVideoDuration })} options={hookStartingFrameVideoDurations(model).map(value => ({ value: String(value), label: `${value} seconds` }))} /> : <WorkflowDurationControl fieldLayout="classic" key={model} ariaLabel={`${prefix} duration`} model={model} value={duration} onChange={(duration) => onGenerationSettingsChange({ duration })} />}</SettingField>
       {qualityField}{quantityField}
       {ratioField}
@@ -158,8 +156,8 @@ function SettingField({ label, children }: { label: string; children: ReactNode 
   return <div className={creation.settingField}><span className="text-sm font-medium">{label}</span>{children}</div>;
 }
 
-export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, tile = false, onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes }: {
-  creator: WorkflowAttachment; imageReferences?: WorkflowImageAttachment; ownerId?: string | null; tile?: boolean;
+export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, tile = false, layout = "tile", onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes }: {
+  creator: WorkflowAttachment; imageReferences?: WorkflowImageAttachment; ownerId?: string | null; tile?: boolean; layout?: "tile" | "row";
   onStartingFrameSelect?: (frame: StartingFrameSelection) => boolean | void;
   onStartingFramePendingChange?: (pending: boolean) => void; startingFrameMaxBytes: number;
   onStartingFrameErrorChange?: (error: string | null) => void;
@@ -172,13 +170,45 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
   const full = Boolean(imageReferences && images.length >= imageReferences.maxImages);
   const selected = CREATOR_REFERENCES.find((reference) => reference.src === creator.asset?.url);
   const label = selected ? `Creator ${CREATOR_REFERENCES.indexOf(selected) + 1}` : creator.asset ? "Custom creator" : "Creator";
-  return <div className={imagePreview.picker}>
-    {images.length ? <><div className={imagePreview.images} data-count={images.length}>{images.map(image => <WorkflowReferencePreview key={image.url} url={image.url} name={image.name} disabled={creator.loading} onRemove={imageReferences ? () => imageReferences.removeImage(image.url) : creator.remove} />)}</div>{images.length > 1 ? <span className={imagePreview.count}>{images.length} images</span> : null}</> : null}
+  const isRow = layout === "row";
+  return <div className={isRow ? "w-full" : imagePreview.picker}>
+    {!isRow && images.length ? <><div className={imagePreview.images} data-count={images.length}>{images.map(image => <WorkflowReferencePreview key={image.url} url={image.url} name={image.name} disabled={creator.loading} onRemove={imageReferences ? () => imageReferences.removeImage(image.url) : creator.remove} />)}</div>{images.length > 1 ? <span className={imagePreview.count}>{images.length} images</span> : null}</> : null}
     {imageReferences ? <input ref={uploadInput} type="file" multiple accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Add reference images" disabled={creator.loading || full} onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void imageReferences.chooseFiles(files); }} /> : null}
     <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger render={<Button type="button" variant="outline" className={cn(creation.referenceButton, imagePreview.action)} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} title={creator.asset?.name ?? "Choose an optional creator image"} aria-label={`Choose image, currently ${creator.asset ? label : "none selected"}`} />}>
-      {!creator.asset ? <>{tile ? <UserRound aria-hidden="true" /> : null}<span className={creation.referenceLabel}>Choose image</span></> : null}<Plus className={imagePreview.add} aria-hidden="true" />
-    </DialogTrigger>
+    {isRow ? (
+      <DialogTrigger render={<button type="button" disabled={creator.loading} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} title={creator.asset?.name ?? "Choose an influencer photo"} aria-label={`Choose image, currently ${creator.asset ? label : "none selected"}`} className="flex h-11 w-full items-center gap-2.5 rounded-xl border border-border bg-card px-2.5 text-left transition-colors hover:bg-card-muted/60 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50" />}>
+        {images.length ? (
+          <>
+            <span className="flex shrink-0 items-center -space-x-1.5">
+              {images.slice(0, 4).map((image) => (
+                <img
+                  key={image.url}
+                  src={imagePickerThumbnailUrl(image.url)}
+                  alt=""
+                  className="size-7 rounded-lg border border-background object-cover"
+                />
+              ))}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground-strong">
+              {images.length === 1 ? images[0]!.name : `${images.length} influencer photos`}
+            </span>
+            <span className="shrink-0 text-xs text-muted">Change</span>
+          </>
+        ) : (
+          <>
+            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card-muted/60 text-muted">
+              <UserRound className="size-3.5" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted">Choose influencer photo</span>
+            <Plus className="size-4 shrink-0 text-muted" aria-hidden="true" />
+          </>
+        )}
+      </DialogTrigger>
+    ) : (
+      <DialogTrigger render={<Button type="button" variant="outline" className={cn(creation.referenceButton, imagePreview.action)} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} title={creator.asset?.name ?? "Choose an optional creator image"} aria-label={`Choose image, currently ${creator.asset ? label : "none selected"}`} />}>
+        {!creator.asset ? <>{tile ? <UserRound aria-hidden="true" /> : null}<span className={creation.referenceLabel}>Choose image</span></> : null}<Plus className={imagePreview.add} aria-hidden="true" />
+      </DialogTrigger>
+    )}
     <DialogContent className={photoPicker.dialog}>
       <header className={photoPicker.header}>
       <DialogTitle className={photoPicker.title}>Choose person photos</DialogTitle>

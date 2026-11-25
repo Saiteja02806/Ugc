@@ -268,7 +268,7 @@ export function BusinessProfileOnboarding() {
             getBusinessProfileGateQueryKey(currentUserId),
             { onboardingComplete: true },
           );
-          router.replace("/dashboard");
+          router.replace("/explore");
           router.refresh();
           return;
         }
@@ -606,7 +606,7 @@ export function BusinessProfileOnboarding() {
         getBusinessProfileGateQueryKey(user.uid),
         { onboardingComplete: true },
       );
-      router.replace("/dashboard");
+      router.replace("/explore");
       router.refresh();
     } catch (completeError) {
       setError(

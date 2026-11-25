@@ -54,7 +54,7 @@ export type WorkflowClipEditState = { sourceId: string; editing: ExploreFormatEd
   draftBusy?: boolean; draftError?: string | null; retryLoad?: () => void };
 
 export type FormatOpeningPreview = { segment: SequencePreviewSegment; referenceAudio: SequencePreviewAudio | null; disabledReason?: string | null; warning?: string | null };
-export function FormatVideoEditor({ format, video, active, controlsTarget, resultsTarget, actionsTarget, enabled, onDirty, onSaved, onContinue, pendingSource = false, editingActive = true, onEdit, previewActions, prepareRequest = 0, onPreparationChange, onBackToPreview, draftScope, videoLabel, continueLabel = "Continue to Demo", onClipStateChange, onPreviewChange, remixReference, remixReferences, previewText, localPreview = false, allowRemix = true, showSoundControls = true, prepareInSequence = false, backLabel = format === "wall_text" ? "Back to Create" : "Back to videos", remixScopeLabel, fullDurationHookText = false, textStyleLayout = "compact" }: {
+export function FormatVideoEditor({ format, video, active, controlsTarget, resultsTarget, actionsTarget, enabled, onDirty, onSaved, onContinue, pendingSource = false, editingActive = true, onEdit, previewActions, prepareRequest = 0, onPreparationChange, onBackToPreview, draftScope, videoLabel, continueLabel = "Continue to Demo", onClipStateChange, onPreviewChange, remixReference, remixReferences, previewText, localPreview = false, allowRemix = true, showSoundControls = true, prepareInSequence = false, backLabel = format === "wall_text" ? "Back to Create" : "Back to videos", remixScopeLabel, fullDurationHookText = false, textStyleLayout = "compact", pairedAudioPreviewUrl = null }: {
   format: "hook" | "wall_text"; video: FormatVideoSource; active: boolean; controlsTarget: HTMLElement | null; resultsTarget: HTMLElement | null; enabled: boolean;
   pendingSource?: boolean;
   onDirty: () => void; onSaved: (output: { id: string; kind: "media_asset"; url: string; title: string }) => void; onContinue: () => void;
@@ -71,6 +71,8 @@ export function FormatVideoEditor({ format, video, active, controlsTarget, resul
   fullDurationHookText?: boolean;
   /** Hook demo/opening editors use the wider text-style column; Talking Head keeps its compact inspector. */
   textStyleLayout?: "compact" | "wide";
+  /** Optional workflow-level paired reference audio URL for live Hook Demo/Edit playback only. */
+  pairedAudioPreviewUrl?: string | null;
 }) {
   const { user } = useAuth();
   const saveStatusId = useId();
@@ -290,10 +292,15 @@ export function FormatVideoEditor({ format, video, active, controlsTarget, resul
   }
   const attachment = { ...localAudio, choose: (file: File) => chooseAudio(file), chooseRemote: (...args: Parameters<typeof localAudio.chooseRemote>) => { onDirty(); return localAudio.chooseRemote(...args); }, loading: uploading || localAudio.loading, remove: () => { localAudio.remove(); setBackgroundId(null); setUploadError(null); persistDraft(editing, null); onDirty(); } };
   const background = backgroundQuery.data;
-  const previewAudioUrl = referenceAudio?.audioUrl ?? background?.url ?? localAudio.asset?.url;
+  const clipAudioUrl = referenceAudio?.audioUrl ?? background?.url ?? localAudio.asset?.url;
+  const usesPairedPreviewAudio = format === "hook" && !clipAudioUrl && Boolean(pairedAudioPreviewUrl);
+  const previewAudioUrl = clipAudioUrl ?? (usesPairedPreviewAudio ? pairedAudioPreviewUrl ?? undefined : undefined);
   const previewVideoUrl = referenceAudio?.cleanVideoUrl ?? sourceQuery.data?.url ?? video.url;
   const previewOriginalVolume = referenceAudio && !referenceAudio.cleanVideoUrl ? 0 : editing.originalVolume;
-  const previewPlayback = referenceAudio ? "repeat" : playback;
+  const previewPlayback = referenceAudio || usesPairedPreviewAudio ? "repeat" : playback;
+  useEffect(() => {
+    if (!previewAudioUrl) stopSoundtrackPlayback();
+  }, [previewAudioUrl]);
   useEffect(() => {
     if (player.current) player.current.volume = previewOriginalVolume;
     if (soundtrack.current) soundtrack.current.volume = editing.musicVolume;
@@ -301,12 +308,12 @@ export function FormatVideoEditor({ format, video, active, controlsTarget, resul
   const sequencePreview = JSON.stringify({
     segment: { id: video.mediaAssetId ?? video.id, label: format === "wall_text" ? "Text on screen" : "Hook", url: previewVideoUrl,
       durationSeconds: duration, width, height, editing: { ...exportEditing, originalVolume: previewOriginalVolume },
-      addedAudio: !referenceAudio && previewAudioUrl ? { url: previewAudioUrl, volume: editing.musicVolume, playback: previewPlayback,
+      addedAudio: !referenceAudio && clipAudioUrl ? { url: clipAudioUrl, volume: editing.musicVolume, playback,
         timelineOffsetMs: exportEditing.trimStartMs, mixDurationMs: duration * 1000 } : null },
     referenceAudio: referenceAudio ? { url: referenceAudio.audioUrl, volume: editing.musicVolume, playback: "repeat" } : null,
     warning: validation,
     disabledReason: previewValidation ?? (video.mediaAssetId && !localPreview && !sourceQuery.data ? sourceQuery.isError ? "The hook source could not load. Return to Edit to choose it again." : !owner ? "Sign in to preview this saved hook." : "Loading your hook settings…"
-      : backgroundId && !previewAudioUrl ? backgroundQuery.isError ? "Hook audio could not load. Return to Edit and choose another track." : !owner ? "Sign in to preview your selected hook audio." : "Loading hook audio…" : null),
+      : backgroundId && !clipAudioUrl ? backgroundQuery.isError ? "Hook audio could not load. Return to Edit and choose another track." : !owner ? "Sign in to preview your selected hook audio." : "Loading hook audio…" : null),
   } satisfies FormatOpeningPreview);
   useEffect(() => { onPreviewChange?.(JSON.parse(sequencePreview) as FormatOpeningPreview); }, [onPreviewChange, sequencePreview]);
   function synchronizeSound() {
@@ -315,7 +322,7 @@ export function FormatVideoEditor({ format, video, active, controlsTarget, resul
     if (playingSoundtrack.current !== audio) { playingSoundtrack.current?.pause(); playingSoundtrack.current = audio; }
     audio.muted = videoPlayer.muted;
     const length = audio.duration;
-    const state = formatPreviewAudioPosition(length * 1000, duration * 1000, editing, videoPlayer.currentTime * 1000, previewPlayback, !!referenceAudio);
+    const state = formatPreviewAudioPosition(length * 1000, duration * 1000, editing, videoPlayer.currentTime * 1000, previewPlayback, Boolean(referenceAudio || usesPairedPreviewAudio));
     audio.volume = editing.musicVolume * state.gain;
     if (!state.audible) { audio.pause(); return; }
     const expected = state.positionMs / 1000;
@@ -379,12 +386,12 @@ export function FormatVideoEditor({ format, video, active, controlsTarget, resul
     <fieldset id={format === "wall_text" ? wallToolsId : undefined} className={`${styles.clipControlsGrid} ${editorStyles.controlGrid}`} disabled={uploading || pendingSource}>
     {referenceFirst ? <>{remixControls}{!simpleWall ? trimControls : null}{manualTextControls}</> : !simpleWall ? trimControls : null}
     {referenceFirst ? null : textControls}
-    {!simpleWall ? <div className={`${styles.clipUtilityControls} ${editorStyles.utilityControlSection}`}><div ref={setTextStyleTarget} className={editorStyles.styleDock} />{showSoundControls ? <details className={styles.demoOptions} open><summary>Sound <span>{previewAudioUrl ? "Audio added" : `${Math.round(editing.originalVolume * 100)}% original`}</span></summary><section className="mt-3 space-y-3" aria-label="Audio">
+    {!simpleWall ? <div className={`${styles.clipUtilityControls} ${editorStyles.utilityControlSection}`}><div ref={setTextStyleTarget} className={editorStyles.styleDock} />{showSoundControls ? <details className={styles.demoOptions} open><summary>Sound <span>{clipAudioUrl ? "Audio added" : `${Math.round(editing.originalVolume * 100)}% original`}</span></summary><section className="mt-3 space-y-3" aria-label="Audio">
       {referenceAudio ? <><p className="text-xs leading-5 text-muted">Reference audio: {referenceAudio.title}. It plays across the complete video, including your demo, and repeats to fit.</p><label className="block space-y-2 text-xs text-muted">Music volume · {Math.round(editing.musicVolume * 100)}%<input aria-label="Reference music volume" type="range" min={0} max={100} value={editing.musicVolume * 100} onChange={event => change({ ...editing, musicVolume: Number(event.target.value) / 100 })} className="w-full accent-primary" /></label></> : null}
       {!referenceAudio || referenceAudio.cleanVideoUrl ? <label className="block space-y-2 text-xs text-muted">Original volume · {Math.round(editing.originalVolume * 100)}%<input aria-label="Original volume" type="range" min={0} max={100} value={editing.originalVolume * 100} onChange={event => change({ ...editing, originalVolume: Number(event.target.value) / 100 })} className="w-full accent-primary" /></label> : null}
       {!referenceAudio ? <>
       <div className="flex flex-wrap gap-2"><WorkflowFilePicker attachment={attachment} kind="audio" label="Upload background audio" buttonLabel="Upload audio" disabled={!enabled} /><WorkflowBackgroundAudioPicker ownerId={owner} attachment={attachment} onChoose={chooseAudio} disabled={!enabled || uploading || pendingSource} localPreview={localPreview} sources={format === "hook" ? HOOK_BACKGROUND_AUDIO_SOURCES : undefined} /></div>
-      {previewAudioUrl ? <><p className="break-words text-xs text-muted">{background?.title ?? localAudio.asset?.name}</p><Button type="button" size="sm" variant="ghost" onClick={attachment.remove}>Remove audio</Button><label className="block space-y-2 text-xs text-muted">Music volume · {Math.round(editing.musicVolume * 100)}%<input aria-label="Music volume" type="range" min={0} max={100} value={editing.musicVolume * 100} onChange={event => change({ ...editing, musicVolume: Number(event.target.value) / 100 })} className="w-full accent-primary" /></label><label className="block space-y-2 text-xs text-muted">Playback<select aria-label="Music playback" value={playback} onChange={event => { const mode = event.target.value as "once" | "repeat"; setPlayback(mode); persistDraft(editing, backgroundId, mode); onDirty(); }} className={field}><option value="once">Play once</option><option value="repeat">Repeat to fit</option></select></label></> : null}
+      {clipAudioUrl ? <><p className="break-words text-xs text-muted">{background?.title ?? localAudio.asset?.name}</p><Button type="button" size="sm" variant="ghost" onClick={attachment.remove}>Remove audio</Button><label className="block space-y-2 text-xs text-muted">Music volume · {Math.round(editing.musicVolume * 100)}%<input aria-label="Music volume" type="range" min={0} max={100} value={editing.musicVolume * 100} onChange={event => change({ ...editing, musicVolume: Number(event.target.value) / 100 })} className="w-full accent-primary" /></label><label className="block space-y-2 text-xs text-muted">Playback<select aria-label="Music playback" value={playback} onChange={event => { const mode = event.target.value as "once" | "repeat"; setPlayback(mode); persistDraft(editing, backgroundId, mode); onDirty(); }} className={field}><option value="once">Play once</option><option value="repeat">Repeat to fit</option></select></label></> : null}
       </> : null}
     </section></details> : null}</div> : null}
     </fieldset>

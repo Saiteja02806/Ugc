@@ -14,7 +14,7 @@ import { invalidateAccountSchedules, upsertAccountSchedule } from "@/lib/schedul
 import type { MediaAsset } from "@/lib/media/types";
 import { readScheduleReceipt, verifySavedSchedule, scheduleReceiptMessage, isScheduleTimeRejected, isScheduleSubmissionRejected, SCHEDULE_TIME_REJECTED_MESSAGE, type ScheduleReceipt } from "@/lib/explore/workflow-schedule-client";
 import { isScheduleAckMismatch, ScheduleAckMismatchError } from "@/lib/explore/schedule-ack";
-import type { DemoFraming, ExploreClipComposition } from "@/worker/src/lib/explore-finishing-contract";
+import type { DemoFraming, ExploreClipComposition, ExploreImageOverlay, ExploreTimelineBlock } from "@/worker/src/lib/explore-finishing-contract";
 import { trimmedDemoFraming } from "@/lib/explore/format-demo";
 import { useTalkingHeadPendingComposition } from "./talking-head-pending-composition";
 import type { ExploreScheduleComposition } from "@/lib/explore/pending-schedule-client";
@@ -35,7 +35,7 @@ export function workflowSpeechComposition(composition?: ExploreClipComposition):
   } : edit;
   return { ...composition, sourceEditing: speechEdit(composition.sourceEditing), demoEditing: speechEdit(composition.demoEditing) };
 }
-export function WorkflowFinishingBoundary({ enabled, ownerId, kind, source, demo, demoSource, demoAudio, demoAudioSource = null, playback, scheduleDraft, children, demoFraming, demoFramingError, fastStatus = false, scheduleTimezone, composition, backgroundScheduling = false, demoAudioAssetId = null, initialOptions, onOptionsChange, draftId, onScheduled }: {
+export function WorkflowFinishingBoundary({ enabled, ownerId, kind, source, demo, demoSource, demoAudio, demoAudioSource = null, playback, scheduleDraft, children, demoFraming, demoFramingError, fastStatus = false, scheduleTimezone, composition, blocks, imageOverlays, extraAssets, backgroundScheduling = false, demoAudioAssetId = null, initialOptions, onOptionsChange, draftId, onScheduled }: {
   enabled: boolean; ownerId: string | null; kind: "hook" | "phone"; source: MediaAsset | null; demo: LocalWorkflowMedia | null; demoAudio: LocalWorkflowMedia | null; playback: "once" | "repeat"; scheduleDraft: WorkflowScheduleDraft;
   children: (value: WorkflowFinishingView) => ReactNode;
   demoFraming?: DemoFraming | null;
@@ -48,7 +48,11 @@ export function WorkflowFinishingBoundary({ enabled, ownerId, kind, source, demo
   demoFramingError?: string | null;
   fastStatus?: boolean;
   scheduleTimezone?: string;
-  composition?: ExploreClipComposition; backgroundScheduling?: boolean; demoAudioAssetId?: string | null;
+  composition?: ExploreClipComposition;
+  blocks?: ExploreTimelineBlock[];
+  imageOverlays?: ExploreImageOverlay[];
+  extraAssets?: Readonly<Record<string, MediaAsset>>;
+  backgroundScheduling?: boolean; demoAudioAssetId?: string | null;
 }) {
   const queryClient = useQueryClient();
   const [options, setOptions] = useState(initialOptions ?? DEFAULT_FINISHING_OPTIONS);
@@ -59,13 +63,13 @@ export function WorkflowFinishingBoundary({ enabled, ownerId, kind, source, demo
   const effectiveDemoFraming = demoFraming && composition?.demoEditing ? trimmedDemoFraming(demoFraming, composition.demoEditing) : demoFraming;
   const workflowScope = draftId ? `workflow:${draftId}` : undefined;
   const speechComposition = workflowSpeechComposition(composition);
-  // Independent durable identity for speech review. Style and word edits never
-  // regenerate it; both requests share the owner's exact audio cache.
+  // Independent durable identity for speech review. Style, word edits, and visual
+  // screenshot overlays never regenerate speech; block timing DOES stay synced.
   const captionFinishing = useWorkflowFinishing({ enabled, ownerId, kind, source, demo, demoSource, demoAudio, demoAudioSource, playback,
     options: { subtitles: true, style: "clean", placement: "bottom", backgroundMusic: options.backgroundMusic, ...(options.backgroundAssetId !== undefined ? { backgroundAssetId: options.backgroundAssetId, backgroundPlayback: music.playback } : {}) }, backgroundSource, backgroundPlayback: music.playback, demoFraming: effectiveDemoFraming, demoFramingError: selectionError,
-    composition: speechComposition, demoAudioAssetId, captionPreview: true, scope: workflowScope ? `${workflowScope}:caption-preview` : "caption-preview", fastStatus: true });
-  const finishing = useWorkflowFinishing({ enabled, ownerId, kind, source, demo, demoSource, demoAudio, demoAudioSource, playback, options, onRestoreOptions: initialOptions ? undefined : setOptions, backgroundSource, backgroundPlayback: music.playback, demoFraming: effectiveDemoFraming, demoFramingError: selectionError, fastStatus, reuseUnchangedSource: true, captionDraft: captionFinishing.captionDraft, composition, demoAudioAssetId, scope: workflowScope });
-  const audioSelection = JSON.stringify([ownerId, source?.id, demo?.url, demoSource?.id, demoAudio?.url, demoAudioSource?.id, playback, speechComposition, demoAudioAssetId, options.backgroundMusic, backgroundSource?.id, music.playback]);
+    composition: speechComposition, blocks, extraAssets, demoAudioAssetId, captionPreview: true, scope: workflowScope ? `${workflowScope}:caption-preview` : "caption-preview", fastStatus: true });
+  const finishing = useWorkflowFinishing({ enabled, ownerId, kind, source, demo, demoSource, demoAudio, demoAudioSource, playback, options, onRestoreOptions: initialOptions ? undefined : setOptions, backgroundSource, backgroundPlayback: music.playback, demoFraming: effectiveDemoFraming, demoFramingError: selectionError, fastStatus, reuseUnchangedSource: true, captionDraft: captionFinishing.captionDraft, composition, blocks, imageOverlays, extraAssets, demoAudioAssetId, scope: workflowScope });
+  const audioSelection = JSON.stringify([ownerId, source?.id, demo?.url, demoSource?.id, demoAudio?.url, demoAudioSource?.id, playback, speechComposition, blocks, demoAudioAssetId, options.backgroundMusic, backgroundSource?.id, music.playback]);
   const priorAudioSelection = useRef(audioSelection);
   const audioSelectionReady = useRef(false);
   useEffect(() => {
@@ -87,7 +91,7 @@ export function WorkflowFinishingBoundary({ enabled, ownerId, kind, source, demo
     transcript: captionFinishing.transcript, corrections: options.corrections ?? [],
     onCorrectionsChange: corrections => setOptions(previous => ({ ...previous, corrections })) };
   const pendingComposition = useTalkingHeadPendingComposition({ owner: ownerId, kind, source, demo, demoSource, demoAudio, playback,
-    composition, demoAudioAssetId: demoAudioSource?.id ?? demoAudioAssetId, framing: demoFraming, options, backgroundSource, backgroundPlayback: music.playback, captionDraft: captionFinishing.captionDraft, captionsReady: Boolean(captions.transcript), selectionError });
+    composition, blocks, imageOverlays, demoAudioAssetId: demoAudioSource?.id ?? demoAudioAssetId, framing: demoFraming, options, backgroundSource, backgroundPlayback: music.playback, captionDraft: captionFinishing.captionDraft, captionsReady: Boolean(captions.transcript), selectionError });
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [message, setMessage] = useState("Apply edits before scheduling your finished video.");
   const [receipt, setReceipt] = useState<ScheduleReceipt | null>(null), [restored, setRestored] = useState(false);
   // Acknowledged "already scheduled (details differ)" receipt from the

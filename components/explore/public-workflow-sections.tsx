@@ -48,7 +48,7 @@ function VideoSettings() {
       value={settings.duration} onChange={duration => change({ duration })} /></SettingField>
     <AiStudioSettingSelect fieldLayout="classic" fieldLabel="Quality" ariaLabel="Quality" value={settings.resolution}
       options={getAIStudioVideoResolutions(settings.model).map(value => ({ value, label: value }))} onChange={resolution => change({ resolution: parseAIStudioVideoResolution(resolution) })} />
-    <Setting label="Videos" value={String(settings.quantity)} options={AI_STUDIO_GENERATION_QUANTITIES.map(String)}
+    <Setting label="Versions" value={String(settings.quantity)} options={AI_STUDIO_GENERATION_QUANTITIES.map(String)}
       onChange={value => change({ quantity: parseAIStudioGenerationQuantity(Number(value)) })} />
     <AiStudioRatioPicker fieldLayout="classic" fieldLabel="Ratio" allowedRatios={[...AI_STUDIO_VIDEO_ASPECT_RATIOS]}
       value={settings.aspectRatio} onChange={ratio => { if (ratio === "9:16" || ratio === "16:9") change({ aspectRatio: ratio }); }} />

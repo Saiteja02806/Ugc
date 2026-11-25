@@ -245,6 +245,8 @@
 }
 
 .topUploadRight {
+  position: relative;
+  z-index: 2;
   flex-shrink: 0;
   margin-left: 12px;
 }
@@ -1416,6 +1418,55 @@
 .creatorChipActive:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.savedInfluencerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.savedInfluencerTitle {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.savedInfluencerTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--dock-border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.savedInfluencerTab,
+.savedInfluencerTabActive {
+  border: 0;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.savedInfluencerTab {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.savedInfluencerTab:hover:not(:disabled) {
+  color: #FFFFFF;
+}
+
+.savedInfluencerTabActive {
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
 }
 
 .savedInfluencerStrip {

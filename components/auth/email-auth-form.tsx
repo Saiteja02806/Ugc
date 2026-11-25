@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   KeyRound,
@@ -12,6 +13,7 @@ import { useState, type FormEvent } from "react";
 
 import { buttonClassName } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
+import { resolvePostSignInPath } from "@/lib/business-profiles/profile-gate-query";
 import {
   getFirebaseAuthErrorMessage,
   requestPasswordReset,
@@ -31,6 +33,7 @@ export function EmailAuthForm({
   onAuthFlowStart?: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const queryClient = useQueryClient();
   const router = useRouter();
   const { refreshUser } = useAuth();
   const [mode, setMode] = useState<EmailAuthMode>("sign-in");
@@ -60,14 +63,24 @@ export function EmailAuthForm({
 
         const user = await signUpWithEmail(email, password, intent);
         await refreshUser();
-        router.replace(user.emailVerified ? successPath : getEmailVerificationPath(intent));
+        if (!user.emailVerified) {
+          router.replace(getEmailVerificationPath(intent));
+          return;
+        }
+        const nextPath = await resolvePostSignInPath(queryClient, user.uid, successPath);
+        router.replace(nextPath);
 
         return;
       }
 
       const user = await signInWithEmail(email, password);
       await refreshUser();
-      router.replace(user.emailVerified ? successPath : getEmailVerificationPath(intent));
+      if (!user.emailVerified) {
+        router.replace(getEmailVerificationPath(intent));
+        return;
+      }
+      const nextPath = await resolvePostSignInPath(queryClient, user.uid, successPath);
+      router.replace(nextPath);
     } catch (error) {
       if ((error as { code?: string })?.code === "auth/verification-send-failed") {
         const path = getEmailVerificationPath(intent);

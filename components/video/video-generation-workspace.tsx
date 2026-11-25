@@ -258,7 +258,7 @@ function extractInstagramShortcode(sourceUrl: string | null): string | null {
     const url = new URL(sourceUrl);
     const segments = url.pathname.split("/").filter(Boolean);
     if (
-      (segments[0] === "reel" || segments[0] === "p" || segments[0] === "tv") &&
+      (segments[0] === "reel" || segments[0] === "reels" || segments[0] === "p" || segments[0] === "tv") &&
       segments[1]
     ) {
       return segments[1];
@@ -268,6 +268,12 @@ function extractInstagramShortcode(sourceUrl: string | null): string | null {
     return null;
   }
 }
+
+type VideoRecreateGenerationView = Omit<RecreateGenerationView, "styleVideo"> & {
+  styleVideo?: NonNullable<RecreateGenerationView["styleVideo"]> & {
+    workflowRecipe?: string;
+  };
+};
 
 export function VideoGenerationStudioPanel({
   accessMessage,
@@ -283,7 +289,7 @@ export function VideoGenerationStudioPanel({
   creditsPerSecond?: number;
   creditsRemaining?: number | null;
   freeVideoPassAvailable?: boolean;
-  recreateView?: RecreateGenerationView;
+  recreateView?: VideoRecreateGenerationView;
 }) {
   const workflow = recreateView?.workflow;
   const workflowFormat = workflow?.format;
@@ -402,7 +408,6 @@ export function VideoGenerationStudioPanel({
     return isAIStudioVideoModelAvailable(requested) && !isHookOnlyVideoModel(requested) ? requested : "kling_3_0";
   });
   const [explicitModelChoice, setExplicitModelChoice] = useState(false);
-  const [directIdentityFrameId, setDirectIdentityFrameId] = useState<string | null>(null);
   const [durationSeconds, setDurationSeconds] =
     useState<AIStudioVideoDuration>(() => {
       if (
@@ -463,9 +468,9 @@ export function VideoGenerationStudioPanel({
       if (
         workflowFormat === "hook" &&
         !recreateView?.startingFrame &&
-        recreateView?.styleVideo?.motionControlDefault &&
-        !explicitModelChoice
+        recreateView?.styleVideo?.motionControlDefault
       ) {
+        setExplicitModelChoice(false);
         setModel("kling_motion_control");
         setResolution("720p");
         setImagePurpose("person");
@@ -615,7 +620,12 @@ export function VideoGenerationStudioPanel({
   const galleryVideoReference = workflow && !startingFrame && !startingFramePreparation ? recreateView?.styleVideo : undefined;
   const [automaticHookText, setAutomaticHookText] = useState(true);
   const automaticTextReferenceId = startingFrame ? startingFrame.referenceId : galleryVideoReference?.id ?? referenceContext?.id;
-  const automaticHookTextAvailable = Boolean(automaticTextReferenceId) && (workflowFormat === "hook" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_HOOK_TEXT_ENABLED === "true" && !automaticTextReferenceId!.startsWith("explore-hook-vocal-") ||
+  const isVocalHookReference = Boolean(
+    automaticTextReferenceId?.startsWith("explore-hook-vocal-") ||
+    galleryVideoReference?.workflowRecipe === "hook_vocal" ||
+    galleryVideoReference?.defaultSoundOn === true,
+  );
+  const automaticHookTextAvailable = Boolean(automaticTextReferenceId) && (workflowFormat === "hook" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_HOOK_TEXT_ENABLED === "true" && !isVocalHookReference ||
     workflowFormat === "wall_text" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_WALL_TEXT_ENABLED === "true" && Boolean(wallTextProfile(automaticTextReferenceId!)));
   const automaticTextReadiness = useQuery({ queryKey: ["automatic-hook-text-readiness", user?.uid, automaticTextReferenceId],
     enabled: automaticHookTextAvailable && automaticHookText && Boolean(user) && !recreateView?.preview,
@@ -730,20 +740,15 @@ export function VideoGenerationStudioPanel({
     : startingFrame?.jobId && (startingFrame.width / startingFrame.height < .54 || startingFrame.width / startingFrame.height > 1.82 || startingFrame.width === startingFrame.height) ? "Use a 9:16 or 16:9 starting image for this animation."
     : startingFrame && !hookStartingFrameVideoDurations(model).includes(durationSeconds) ? model === "google_omni" ? "Google Omni duration must be 4, 6, 8, or 10 seconds." : `Choose a starting-frame duration from ${hookStartingFrameVideoDurations(model)[0]} to ${hookStartingFrameVideoDurations(model).at(-1)} seconds.`
     : startingFrame && aspectRatio !== (startingFrame.width > startingFrame.height ? "16:9" : "9:16") ? "Keep the starting image’s ratio to preserve its composition." : null;
-  const startingFrameMode = startingFrame && model === "google_omni" &&
-    (referenceImages.length > 0 || directIdentityFrameId === startingFrame.assetId)
-    ? "first_frame_with_identity" as const : undefined;
-  // ReAPI's Kling, Seedance and WAN routes reject a literal first frame combined
   // ReAPI's Kling, Seedance and WAN routes separate strict frame roles from
   // reference images, so an approved frame plus identity photos runs as a
   // reference job with the frame first. Kling 3.0 exposes only first/last frame
   // slots, so it animates the approved frame alone.
   const identityPhotosAttached = Boolean(startingFrame && referenceImages.length > 0);
   const frameOnlyWithPhotos = identityPhotosAttached && (model === "kling_3_0" || model === "flux_3");
-  function selectVideoModel(nextModel: AIStudioVideoModel, directRoute: boolean) {
+  function selectVideoModel(nextModel: AIStudioVideoModel) {
     if (!isAIStudioVideoModelAvailable(nextModel) || (freePassModelRestricted && !isFreeVideoPassVideoModelAllowed(nextModel)) || (startingFrame || isWallTextAutoScene) && !isHookStartingFrameVideoModel(nextModel)) return false;
     setExplicitModelChoice(true);
-    setDirectIdentityFrameId(directRoute && startingFrame ? startingFrame.assetId : null);
     const durations = startingFrame || isWallTextAutoScene ? hookStartingFrameVideoDurations(nextModel) : getAIStudioVideoDurations(nextModel);
     if (startingFrame) {
       setDurationSeconds((workflowFormat === "hook" ? hookStartingFrameSourceDuration(nextModel, startingFrame.sourceDurationSeconds, startingFrame.durationSeconds) : startingFrame.durationSeconds === 6 ? 6 : hookStartingFrameDefaultDuration(nextModel)) as AIStudioVideoDuration);
@@ -758,7 +763,7 @@ export function VideoGenerationStudioPanel({
     return true;
   }
   /** Adding or clearing identity photos never changes the selected model. */
-  const startingFramePhotosError = startingFrame ? startingFrameFaceReferenceError(model, startingFrame, referenceImages, startingFrameMode) : null;
+  const startingFramePhotosError = startingFrame ? startingFrameFaceReferenceError(model, startingFrame, referenceImages) : null;
   const motionControlError = isMotionControl
     ? !hasVideoReference
       ? "Choose a Hook video from the gallery or upload a reference clip."
@@ -1249,7 +1254,7 @@ export function VideoGenerationStudioPanel({
           exploreFormat: workflow?.format,
           ...(automaticHookTextAvailable ? { automaticHookText } : {}),
           ...(supportsWorkflowSound ? { generateAudio } : {}),
-          ...(startingFrame ? startingFrameAnimationInput(startingFrame, referenceImages, startingFrameMode, model) : isWallTextAutoScene ? {
+          ...(startingFrame ? startingFrameAnimationInput(startingFrame, referenceImages, undefined, model) : isWallTextAutoScene ? {
             wallTextAutoReference: {
               referenceId: galleryVideoReference!.id!,
               ...(galleryVideoReference?.sourceSha256 ? { sourceSha256: galleryVideoReference.sourceSha256 } : {}),
@@ -1586,19 +1591,19 @@ export function VideoGenerationStudioPanel({
       fieldLayout={workflow ? "classic" : undefined}
       disabled={generationLocked && !recreateView?.preview || isGenerating || referenceFilesPending || creatorReferenceUploadPending}
       size="sm"
-      options={[...(startingFrame && workflow?.format !== "hook" ? [{ value: "google_omni_direct", label: "Gemini Omni" }] : []), ...AI_STUDIO_VIDEO_MODELS.filter((value) => (isAIStudioVideoModelAvailable(value) || value === model) && !(workflow?.format === "hook" && value === "google_omni") && (!isHookOnlyVideoModel(value) || (workflow?.format === "hook" && !startingFrame))).map((value) => {
+      options={AI_STUDIO_VIDEO_MODELS.filter((value) => (isAIStudioVideoModelAvailable(value) || value === model) && !(workflow?.format === "hook" && value === "google_omni") && (!isHookOnlyVideoModel(value) || (workflow?.format === "hook" && !startingFrame))).map((value) => {
         const restrictedByFreePass = freePassModelRestricted && !isFreeVideoPassVideoModelAllowed(value);
         return {
           label: restrictedByFreePass ? `${getAIStudioVideoModelLabel(value)} (Paid plan)` : getAIStudioVideoModelLabel(value),
           disabled: !isAIStudioVideoModelAvailable(value) || restrictedByFreePass || Boolean((startingFrame || isWallTextAutoScene) && !isHookStartingFrameVideoModel(value)),
           value,
         };
-      })]}
-      value={startingFrameMode ? "google_omni_direct" : model}
+      })}
+      value={model}
       onChange={(value) => {
         if (isGenerating || referenceFilesPending || creatorReferenceUploadPending) return;
         submissionKeyRef.current = null;
-        selectVideoModel((value === "google_omni_direct" ? "google_omni" : value) as AIStudioVideoModel, value === "google_omni_direct");
+        selectVideoModel(value as AIStudioVideoModel);
       }}
     />
   );
@@ -1606,14 +1611,14 @@ export function VideoGenerationStudioPanel({
   const quantitySelectControl = (
     <AiStudioSettingSelect
       ariaLabel="Number of videos"
-      fieldLabel={workflow ? "Videos" : undefined}
+      fieldLabel={workflow ? "Versions" : undefined}
       fieldLayout={workflow ? "classic" : undefined}
       disabled={generationLocked && !recreateView?.preview || isGenerating}
       size="sm"
       icon={<Video className="size-3.5" aria-hidden="true" />}
       options={AI_STUDIO_GENERATION_QUANTITIES.map((count) => ({
-        label: `${count} video${count === 1 ? "" : "s"}`,
-        triggerLabel: workflow ? `${count} video${count === 1 ? "" : "s"}` : String(count),
+        label: workflow ? `${count} version${count === 1 ? "" : "s"}` : `${count} video${count === 1 ? "" : "s"}`,
+        triggerLabel: workflow ? `${count} version${count === 1 ? "" : "s"}` : String(count),
         value: String(count),
       }))}
       value={String(quantity)}
@@ -1770,7 +1775,7 @@ export function VideoGenerationStudioPanel({
                   avatarLabel={uploadedReference?.asset.title ?? null}
                   prompt={activeVideoPrompt}
                   modelLabel={getVideoModelLabel(model)}
-                  durationSeconds={hasWorkflowVideoReference ? sourceDuration ?? 0 : durationSeconds}
+                  durationSeconds={isMotionControl ? sourceDuration ?? 0 : hasWorkflowVideoReference ? sourceDuration ?? 0 : durationSeconds}
                   resolution={resolution}
                 />
               ),

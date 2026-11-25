@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { configuredScribeProvider, createScribeTranscriptionProvider, normalizeScribeTranscript,
-  SCRIBE_MODEL, SCRIBE_PROVIDER_KEY, validateScribeAudio } from "./elevenlabs-provider.js";
+  resolveScribeElevenLabsApiKey, SCRIBE_MODEL, SCRIBE_PROVIDER_KEY, validateScribeAudio } from "./elevenlabs-provider.js";
 
 function wav(ms = 1000, silent = false) {
   const dataBytes = ms * 32, buffer = Buffer.alloc(44 + dataBytes);
@@ -28,12 +28,35 @@ async function input(t: TestContext, audio = wav()) {
   const path = join(dir, "speech.wav"); await writeFile(path, audio, { flag: "wx" }); return path;
 }
 
-test("production configuration is off by default and requires a server-only key", () => {
+test("production configuration is off by default and requires a server-only key", async t => {
   assert.equal(configuredScribeProvider({}), undefined);
   assert.equal(configuredScribeProvider({ EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED: "TRUE" }), undefined);
   assert.throws(() => configuredScribeProvider({ EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED: "true" }), /API key/);
   assert.throws(() => createScribeTranscriptionProvider("bad\nkey"), /API key/);
   assert.equal(configuredScribeProvider({ EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED: "true", ELEVENLABS_API_KEY: "offline-not-real" })?.id, SCRIBE_PROVIDER_KEY);
+
+  // Fallback order matches worker/src/lib/elevenlabs-audio.ts: ELEVENLABS_VOICE_API_KEY > ELEVENLABS_API_KEY > elevenlabs_api_key.
+  assert.equal(resolveScribeElevenLabsApiKey({ ELEVENLABS_VOICE_API_KEY: " voice-key ", ELEVENLABS_API_KEY: "std-key", elevenlabs_api_key: "lower-key" }), "voice-key");
+  assert.equal(resolveScribeElevenLabsApiKey({ ELEVENLABS_VOICE_API_KEY: "   ", ELEVENLABS_API_KEY: " std-key ", elevenlabs_api_key: "lower-key" }), "std-key");
+  assert.equal(resolveScribeElevenLabsApiKey({ elevenlabs_api_key: " lower-key " }), "lower-key");
+  assert.equal(resolveScribeElevenLabsApiKey({}), "");
+
+  const seenKeys: string[] = [];
+  const voiceProvider = configuredScribeProvider(
+    { EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED: "true", ELEVENLABS_VOICE_API_KEY: " voice-only-key " },
+    (async (_url, options) => {
+      seenKeys.push((options?.headers as Record<string, string>)["xi-api-key"] ?? "");
+      return Response.json(response());
+    }) as typeof fetch,
+  );
+  assert.equal(voiceProvider?.id, SCRIBE_PROVIDER_KEY);
+  const prepared = await voiceProvider!.prepare(await input(t), 1000);
+  await prepared.submit();
+  assert.deepEqual(seenKeys, ["voice-only-key"]);
+  assert.equal(
+    configuredScribeProvider({ EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED: "true", elevenlabs_api_key: "lower-only-key" })?.id,
+    SCRIBE_PROVIDER_KEY,
+  );
 });
 
 test("normalizes actual word timestamps, excluding spacing and audio events", () => {

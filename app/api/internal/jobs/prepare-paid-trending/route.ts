@@ -13,6 +13,7 @@ import {
   getMissingInternalFinalizationEnvVars,
   verifyInternalFinalizationRequest,
 } from "@/lib/scheduling/internal-finalization-auth";
+import { isAutomaticTrendingGenerationPaused } from "@/lib/carousel/generation-hold";
 import { areTrendingHookVideosEnabled } from "@/lib/trending/hook-video-feature";
 import { ensureUnifiedTrendingDailyFeed } from "@/lib/trending/unified-daily-feed";
 import { isWallTextEnabled } from "@/lib/trending/wall-text-access";
@@ -53,6 +54,10 @@ export async function POST(request: Request) {
 
   if (!input) {
     return json({ ok: false, error: "Invalid paid Trending prebuild input." }, 400);
+  }
+
+  if (isAutomaticTrendingGenerationPaused(undefined, input.userId)) {
+    return json({ ok: true, skipped: "trending_generation_paused" });
   }
 
   try {

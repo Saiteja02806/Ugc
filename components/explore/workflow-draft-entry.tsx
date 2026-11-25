@@ -6,12 +6,20 @@ import { History } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { Button } from "@/components/ui/button";
 import { draftEntryIntent, isWorkflowDraftId, listWorkflowDrafts, type WorkflowDraftEntry } from "@/lib/explore/workflow-draft-lifecycle";
+import type { WorkflowSessionScope } from "@/lib/explore/workflow-session";
 import styles from "./workflow-draft-entry.module.css";
 
-const ACTIVE = "ugc-explore:active-talking-head-draft:v1";
+const ACTIVE_KEYS: Record<WorkflowSessionScope, string> = {
+  hook: "ugc-explore:active-talking-head-draft:v1",
+  cutout: "ugc-explore:active-cutout-draft:v1",
+};
 type EntryView = { mode: "active"; entry: WorkflowDraftEntry } | { mode: "ask"; id: string } | { mode: "list" } | null;
 /** Only this boundary decides new-versus-resume. Prefetching cannot create work. */
-export function WorkflowDraftEntryBoundary({ children }: { children: (entry: WorkflowDraftEntry) => ReactNode }) {
+export function WorkflowDraftEntryBoundary({ children, scope = "hook" }: { children: (entry: WorkflowDraftEntry) => ReactNode; scope?: WorkflowSessionScope }) {
+  const activeKey = ACTIVE_KEYS[scope];
+  const basePath = scope === "cutout" ? "/explore/cutout" : "/explore/create-hook";
+  const shortLabel = scope === "cutout" ? "Cutout explainer" : "Talking Head";
+  const fullLabel = scope === "cutout" ? "Cutout explainer" : "Talking Head + Demo";
   const params = useSearchParams(), { user, loading } = useAuth();
   const ownerId = user?.uid ?? null;
   const [view, setView] = useState<EntryView>(null), current = useRef<EntryView>(null);
@@ -35,7 +43,7 @@ export function WorkflowDraftEntryBoundary({ children }: { children: (entry: Wor
         if (isWorkflowDraftId(work) && current.current?.mode === "active" && current.current.entry.id === work) return;
         const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
         const intent = draftEntryIntent({ id: work, explicitResume: resume === "1", navigationType: firstEntry.current ? navigation?.type ?? "navigate" : "navigate",
-          discarded: (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true, activeId: sessionStorage.getItem(ACTIVE) });
+          discarded: (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true, activeId: sessionStorage.getItem(activeKey) });
         firstEntry.current = false;
         const url = new URL(window.location.href);
         url.searchParams.delete("resume");
@@ -43,16 +51,16 @@ export function WorkflowDraftEntryBoundary({ children }: { children: (entry: Wor
           const id = crypto.randomUUID();
           url.searchParams.set("work", id); url.searchParams.delete("section"); url.searchParams.delete("hookJob");
           window.history.replaceState(window.history.state, "", url);
-          sessionStorage.setItem(ACTIVE, id); apply({ mode: "active", entry: { id, createNew: true } });
+          sessionStorage.setItem(activeKey, id); apply({ mode: "active", entry: { id, createNew: true } });
         } else if (intent === "ask") apply({ mode: "ask", id: work! });
         else {
           window.history.replaceState(window.history.state, "", url);
-          sessionStorage.setItem(ACTIVE, work!); apply({ mode: "active", entry: { id: work!, createNew: false } });
+          sessionStorage.setItem(activeKey, work!); apply({ mode: "active", entry: { id: work!, createNew: false } });
         }
       } catch { setError("This browser could not open a recoverable workflow. Your saved media and accepted requests are kept."); }
     });
     return () => { stopped = true; };
-  }, [work, resume, showDrafts]);
+  }, [work, resume, showDrafts, activeKey]);
   useEffect(() => {
     const restored = (event: PageTransitionEvent) => {
       const id = new URL(window.location.href).searchParams.get("work");
@@ -66,11 +74,11 @@ export function WorkflowDraftEntryBoundary({ children }: { children: (entry: Wor
     let stopped = false;
     void Promise.resolve().then(() => {
       if (stopped) return;
-      try { setDraftList({ owner: ownerId, drafts: listWorkflowDrafts(localStorage, ownerId) }); }
+      try { setDraftList({ owner: ownerId, drafts: listWorkflowDrafts(localStorage, ownerId, scope) }); }
       catch { setError("Saved drafts could not be read in this browser. Your media remains in Creative Assets."); }
     });
     return () => { stopped = true; };
-  }, [view, loading, ownerId]);
+  }, [view, loading, ownerId, scope]);
   if (error) return <section className="space-y-3 p-6"><p role="alert">{error}</p><a href="/explore">Back to Explore</a></section>;
   if (!view) return <section className="p-6" role="status">Opening your workflow…</section>;
   if (view.mode === "active") return children(view.entry);
@@ -78,23 +86,23 @@ export function WorkflowDraftEntryBoundary({ children }: { children: (entry: Wor
     <div className={styles.card}>
       <div className={styles.icon}><History aria-hidden="true" /></div>
       <h1 id="resume-work-title" className={styles.title}>Resume previous work?</h1>
-      <p id="resume-work-description" className={styles.description}>This link opens an earlier Talking Head video. Continue where you left off, or start a new video.</p>
+      <p id="resume-work-description" className={styles.description}>This link opens an earlier {shortLabel} video. Continue where you left off, or start a new video.</p>
       <div className={styles.actions}>
-        <Button type="button" className={styles.primaryAction} onClick={() => openWorkflow(`/explore/create-hook?work=${view.id}&resume=1`)}>Resume previous work</Button>
-        <Button type="button" variant="outline" className={styles.secondaryAction} onClick={() => openWorkflow("/explore/create-hook")}>Start new video</Button>
+        <Button type="button" className={styles.primaryAction} onClick={() => openWorkflow(`${basePath}?work=${view.id}&resume=1`)}>Resume previous work</Button>
+        <Button type="button" variant="outline" className={styles.secondaryAction} onClick={() => openWorkflow(basePath)}>Start new video</Button>
       </div>
       <a className={styles.backLink} href="/explore">Back to Explore</a>
     </div>
   </section>;
-  return <section className="space-y-4 p-6" aria-label="Saved Talking Head drafts">
-    <h1 className="text-lg font-semibold">Saved Talking Head drafts</h1>
+  return <section className="space-y-4 p-6" aria-label={`Saved ${shortLabel} drafts`}>
+    <h1 className="text-lg font-semibold">Saved {shortLabel} drafts</h1>
     <p className="text-sm text-muted">Drafts saved on this browser. Videos and confirmed schedules remain in Creative Assets and Scheduling.</p>
     <div className="flex flex-wrap gap-3">
-      <Button type="button" variant="outline" onClick={() => openWorkflow("/explore/create-hook")}>Start new video</Button>
+      <Button type="button" variant="outline" onClick={() => openWorkflow(basePath)}>Start new video</Button>
       <a href="/explore">Back to Explore</a>
     </div>
     {loading ? <p role="status">Checking your account…</p> : !user ? <p>Sign in to view your drafts.</p> : drafts.length ? <ul className="space-y-3">{drafts.map(draft => <li key={draft.id}>
-      <a className="text-primary underline" href={`/explore/create-hook?work=${draft.id}&resume=1`}>{draft.session.instructions.trim().slice(0, 80) || "Talking Head + Demo"}</a>
+      <a className="text-primary underline" href={`${basePath}?work=${draft.id}&resume=1`}>{draft.session.instructions.trim().slice(0, 80) || fullLabel}</a>
       <p className="text-xs text-muted">{draft.state === "scheduled" ? "Scheduled" : "Draft"} · {new Date(draft.updatedAt).toLocaleString()}</p>
     </li>)}</ul> : <p>No saved drafts on this browser yet.</p>}
   </section>;

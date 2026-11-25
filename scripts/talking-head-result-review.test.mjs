@@ -111,3 +111,33 @@ test("Talking Head wires review to Demo once; other media modes and Phone keep e
   assert.match(source,/library="generation_history" workflow="talking_head"/);
   assert.match(read("components/explore/phone-workflow-preview.tsx"),/<WorkflowPreviewCanvas kind="phone"/);
 });
+
+test("stitched Talk + Demo review offers Schedule video primary CTA and Edit secondary CTA",()=>{
+  const h=harness([asset("stitched",{metadata:{model:"heygen_avatar_6",talkingHeadAvatarMode:"sandwich",resolution:"1080p",prompt:"Stitched prompt"}})]);
+  const tree=TalkingHeadResultReview({
+    generation:h.generation,
+    onContinue:()=>h.calls.push(`edit:${h.generation.selected?.id}`),
+    includesDemo:false,
+    onSchedule:()=>h.calls.push(`schedule:${h.generation.selected?.id}`),
+  });
+  assert.match(text(tree),/Your video with demo is ready/);
+  assert.match(text(tree),/Avatar 6/);
+  assert.equal(button(tree,"Schedule video").props.disabled,false);
+  assert.equal(button(tree,"Edit / add captions or music").props.disabled,false);
+  assert.ok(!button(tree,"Continue to Demo"));
+  button(tree,"Schedule video").props.onClick();
+  button(tree,"Edit / add captions or music").props.onClick();
+  assert.deepEqual(h.calls,["schedule:stitched","edit:stitched"]);
+
+  // Switching left composer mode must NOT mislabel an older single-clip WAN video as already including a demo
+  const legacy=harness([asset("old-wan",{metadata:{model:"wan_3_0",resolution:"720p"}})]);
+  const legacyTree=TalkingHeadResultReview({
+    generation:legacy.generation,
+    onContinue:()=>legacy.calls.push("edit"),
+    includesDemo:true,
+    onSchedule:()=>legacy.calls.push("schedule"),
+  });
+  assert.match(text(legacyTree),/Your video is ready/);
+  assert.ok(button(legacyTree,"Continue to Demo"));
+  assert.ok(!button(legacyTree,"Schedule video"));
+});

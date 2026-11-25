@@ -26,9 +26,9 @@ import {
 } from "@/components/icons/sidebar-icon";
 import { ProductLogoMark, ProductWordmark } from "@/components/brand/product-logo";
 import { useAuth } from "@/contexts/auth-context";
-import { canViewTrendingScreen } from "@/lib/trending/screen-access";
 import { cn } from "@/lib/utils";
 import { useBillingSubscription } from "@/components/billing/use-billing-subscription";
+import { isPaidBillingPlan } from "@/lib/billing/policy";
 
 export type AppSidebarActiveKey =
   | "trending"
@@ -362,10 +362,7 @@ function SidebarNavigation({
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
-  const { user } = useAuth();
-  const visiblePrimaryNavigationItems: SidebarItem[] = canViewTrendingScreen(user)
-    ? [{ key: "trending", label: "Trending", href: "/dashboard", icon: "trending" }, ...primaryNavigationItems]
-    : primaryNavigationItems;
+  const visiblePrimaryNavigationItems: SidebarItem[] = primaryNavigationItems;
 
   return (
     <nav
@@ -537,13 +534,12 @@ function SidebarPlanCreditsWidget() {
   const subscriptionQuery = useBillingSubscription();
   const subscription = subscriptionQuery.data;
 
-  // Only display this card for Free users; hide completely when user is on Starter or Growth
-  const isFreeUser =
+  // Wait until billing resolves so paid users never see a Free Plan / Upgrade flash,
+  // and hide completely when the user is on an active Starter, Growth, or Startup plan.
+  if (
     !subscription ||
-    subscription.status === "free" ||
-    subscription.planKey === "free";
-
-  if (!isFreeUser) {
+    (subscription.isActive && isPaidBillingPlan(subscription.planKey))
+  ) {
     return null;
   }
 

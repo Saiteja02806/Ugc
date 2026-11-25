@@ -96,6 +96,16 @@ export function proxy(request: NextRequest) {
     return response;
   }
 
+  if (!mcpHost && (request.method === "GET" || request.method === "HEAD") && (pathname === "/dashboard" || pathname === "/dashboard/")) {
+    // Trending (/dashboard) is hidden for all users. Redirect immediately at the
+    // proxy layer to /explore without mounting Trending or flashing a loader,
+    // while keeping sibling routes like /dashboard/billing intact.
+    const target = new URL(`/explore${request.nextUrl.search || ""}`, request.url);
+    const response = NextResponse.redirect(target, 307);
+    response.headers.set("X-Robots-Tag", "noindex");
+    return response;
+  }
+
   // Authenticated pages/API rollout guards own Explore/Audio availability.
   // Keep the separate MCP deployment boundary above, not a blanket UI 404.
   const response = NextResponse.next();

@@ -300,3 +300,68 @@ test("a library track longer than the video input cap is fitted, while the video
   await assert.rejects(composeExploreVideo({ sourcePath: overlong, workDir, tools }), { code: "COMPOSITION_DURATION_INVALID" });
   await assert.rejects(stat(workDir), { code: "ENOENT" });
 });
+
+test("video pop-up overlays (floating rounded card and full-screen cutaway) composite in sync while keeping presenter audio intact", async (t) => {
+  const dir = await workspace(t);
+  const sourcePath = join(dir, "presenter.mp4");
+  const floatingPopup = join(dir, "floating-popup.mp4");
+  const cutawayPopup = join(dir, "cutaway-popup.mp4");
+  // Blue 3s presenter video with 440Hz speech tone
+  video(sourcePath, { seconds: 3, color: "blue", size: "128x192", audio: true });
+  // Red 0.6s video pop-up (shorter than 1.0s window -> proves smooth loop + mute)
+  video(floatingPopup, { seconds: 0.6, color: "red", size: "128x128", audio: true });
+  // Green 1.0s landscape cutaway video (opposite aspect ratio -> proves smart-fit)
+  video(cutawayPopup, { seconds: 1.0, color: "green", size: "192x128", audio: false });
+
+  const result = await composeExploreVideo({
+    sourcePath,
+    imageOverlays: [
+      {
+        path: floatingPopup,
+        mediaKind: "video",
+        startMs: 500,
+        endMs: 1500,
+        placement: "center",
+        widthFraction: 0.88,
+        roundedCorners: true,
+      },
+      {
+        path: cutawayPopup,
+        mediaKind: "video",
+        startMs: 1800,
+        endMs: 2600,
+        placement: "fullscreen_cutaway",
+        widthFraction: 1,
+      },
+    ],
+    workDir: join(dir, "render-video-popups"),
+    tools,
+  });
+
+  assert.equal(result.width, 128);
+  assert.equal(result.height, 192);
+  assert.ok(Math.abs(result.durationMs - 3000) < 200);
+
+  // Sample exact center pixel (64, 96) before, during floating card, during cutaway, and after
+  const centerPixel = (sec) =>
+    execFileSync(
+      ffmpeg,
+      ["-v", "error", "-ss", String(sec), "-i", result.outputPath, "-frames:v", "1", "-vf", "crop=4:4:62:94,scale=1:1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1"],
+      { windowsHide: true, timeout: 30_000 },
+    );
+  const before = centerPixel(0.2);
+  const duringFloating = centerPixel(1.2); // after 0.6s clip loops inside [0.5s, 1.5s]
+  const between = centerPixel(1.65);
+  const duringCutaway = centerPixel(2.2);
+  const after = centerPixel(2.85);
+
+  assert.ok(before[2] > 180 && before[0] < 40, `Expected blue base before pop-up, got rgb(${before[0]},${before[1]},${before[2]})`);
+  assert.ok(duringFloating[0] > 180 && duringFloating[2] < 40, `Expected red floating video pop-up at 1.2s, got rgb(${duringFloating[0]},${duringFloating[1]},${duringFloating[2]})`);
+  assert.ok(between[2] > 180 && between[0] < 40, `Expected blue base between pop-ups, got rgb(${between[0]},${between[1]},${between[2]})`);
+  assert.ok(duringCutaway[1] > 100 && duringCutaway[0] < 40, `Expected green cutaway video at 2.2s, got rgb(${duringCutaway[0]},${duringCutaway[1]},${duringCutaway[2]})`);
+  assert.ok(after[2] > 180 && after[0] < 40, `Expected blue base after cutaway, got rgb(${after[0]},${after[1]},${after[2]})`);
+
+  // Presenter 440Hz voice stays intact across the entire timeline
+  assert.ok(tonePower(samples(result.outputPath, 1.0, 0.2), 440) > 1e-4);
+  assert.ok(tonePower(samples(result.outputPath, 2.0, 0.2), 440) > 1e-4);
+});

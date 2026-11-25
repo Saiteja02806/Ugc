@@ -314,7 +314,7 @@ export function CarouselLibraryTab({
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           {!showSkeleton && items.length > 0 ? (
             <Link
-              href="/dashboard"
+              href="/explore"
               className={compactSecondaryActionClassName}
             >
               Find carousel ideas
@@ -441,9 +441,9 @@ function LibraryContentEmptyState({
             No saved carousels yet
           </h3>
           <p className="mt-2 text-sm leading-6 text-muted">
-            Save a carousel from Trending and it will appear here.
+            Save a carousel from Explore and it will appear here.
           </p>
-          <Link href="/dashboard" className={`${primaryActionClassName} mt-5`}>
+          <Link href="/explore" className={`${primaryActionClassName} mt-5`}>
             Explore carousel ideas
             <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
@@ -462,13 +462,13 @@ function LibraryContentEmptyState({
           Build your carousel library
         </h3>
         <p className="mt-2 max-w-md text-sm leading-6 text-muted">
-          Save carousel ideas from Trending. Each complete slide set
+          Save carousel ideas from Explore. Each complete slide set
           stays here for review and scheduling.
         </p>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <Link
-            href="/dashboard"
+            href="/explore"
             className={primaryActionClassName}
           >
             Explore carousel ideas

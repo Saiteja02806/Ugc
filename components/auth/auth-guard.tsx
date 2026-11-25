@@ -43,7 +43,6 @@ export function AuthGuard({
     getServerPreviewBypassSnapshot,
   );
   const profileGateEnabled =
-    requireAuthentication &&
     !isDevPreviewBypass &&
     requireBusinessProfile &&
     !loading &&
@@ -81,7 +80,28 @@ export function AuthGuard({
     }
   }, [profileGateEnabled, profileGateQuery.data, router]);
 
+  const profileGateFailed =
+    profileGateEnabled &&
+    profileGateQuery.isError &&
+    !canRetainBusinessProfileGate(profileGateQuery.data, profileGateQuery.error);
+
   if (!requireAuthentication) {
+    if (profileGateEnabled) {
+      if (profileGateQuery.isPending) {
+        return <GuardLoadingState label="Opening your workspace..." />;
+      }
+      if (profileGateQuery.data?.onboardingComplete === false) {
+        return <GuardLoadingState label="Finishing your business setup..." />;
+      }
+      if (profileGateFailed) {
+        return (
+          <ProfileGateErrorState
+            error={profileGateQuery.error}
+            onRetry={() => void profileGateQuery.refetch()}
+          />
+        );
+      }
+    }
     return children;
   }
 
@@ -105,38 +125,52 @@ export function AuthGuard({
       return <GuardLoadingState label="Finishing your business setup..." />;
     }
 
-    if (profileGateEnabled && profileGateQuery.isError && !canRetainBusinessProfileGate(profileGateQuery.data, profileGateQuery.error)) {
+    if (profileGateFailed) {
       return (
-        <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6">
-          <Alert
-            variant="destructive"
-            className="w-full max-w-lg bg-card shadow-card"
-          >
-            <AlertCircle aria-hidden="true" />
-            <AlertTitle>We could not verify your business setup</AlertTitle>
-            <AlertDescription>
-              {profileGateQuery.error instanceof Error &&
-              profileGateQuery.error.message.trim()
-                ? profileGateQuery.error.message
-                : "Check your connection, then try opening the workspace again."}
-            </AlertDescription>
-            <Button
-              type="button"
-              variant="outline"
-              size="lg"
-              onClick={() => void profileGateQuery.refetch()}
-              className="mt-2 w-fit"
-            >
-              <RefreshCw data-icon="inline-start" aria-hidden="true" />
-              Try again
-            </Button>
-          </Alert>
-        </main>
+        <ProfileGateErrorState
+          error={profileGateQuery.error}
+          onRetry={() => void profileGateQuery.refetch()}
+        />
       );
     }
   }
 
   return children;
+}
+
+function ProfileGateErrorState({
+  error,
+  onRetry,
+}: {
+  error: unknown;
+  onRetry: () => void;
+}) {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6">
+      <Alert
+        variant="destructive"
+        className="w-full max-w-lg bg-card shadow-card"
+      >
+        <AlertCircle aria-hidden="true" />
+        <AlertTitle>We could not verify your business setup</AlertTitle>
+        <AlertDescription>
+          {error instanceof Error && error.message.trim()
+            ? error.message
+            : "Check your connection, then try opening the workspace again."}
+        </AlertDescription>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          onClick={onRetry}
+          className="mt-2 w-fit"
+        >
+          <RefreshCw data-icon="inline-start" aria-hidden="true" />
+          Try again
+        </Button>
+      </Alert>
+    </main>
+  );
 }
 
 function GuardLoadingState({ label }: { label: string }) {

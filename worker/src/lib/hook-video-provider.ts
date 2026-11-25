@@ -2,9 +2,15 @@ import { assertProviderOperationCanContinue, ProviderRequestNotSubmittedError } 
 import { DEFAULT_HOOK_VIDEO_PROVIDER, type HookVideoProvider } from "./ugc-video-prompt.js";
 
 export function resolveHookVideoProvider(input: {
-  model?: "seedance_2_5" | "google_omni" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "wan_3_0" | "flux_3";
+  model?: "seedance_2_5" | "google_omni" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "heygen_avatar_6" | "wan_3_0" | "flux_3";
   provider?: HookVideoProvider;
 }, legacyOperation: { provider_operation_id: string | null; status: string } | null) {
+  if (input.model === "heygen_avatar_6") {
+    if (input.provider && input.provider !== "openrouter") {
+      throw new ProviderRequestNotSubmittedError("Avatar 6 video generation requires the OpenRouter provider.");
+    }
+    return "openrouter" as const;
+  }
   if (input.provider === "reapi") {
     if (input.model !== "seedance_2_5" && input.model !== "wan_3_0" && input.model !== "google_omni" && input.model !== "kling_3_0" && input.model !== "kling_4_0" && input.model !== "kling_motion_control" && input.model !== "flux_3") {
       throw new ProviderRequestNotSubmittedError("ReAPI video generation requires Omni Flash, Kling, Seedance 2.5, WAN 3.0, or FLUX 3.");

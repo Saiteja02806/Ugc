@@ -310,7 +310,7 @@ test("video composer keeps compact controls in the requested order", () => {
   assert.match(composer, /triggerLabel\?: string/);
   assert.match(composer, /triggerLabel: "9:16"/);
   assert.match(videoSettings, /ariaLabel="Video model"[\s\S]*?workflow \? durationSetting : qualitySetting[\s\S]*?workflow \? qualitySetting : durationSetting[\s\S]*?<CreatorReferencePicker[\s\S]*?ariaLabel="Number of videos"[\s\S]*?<AiStudioRatioPicker/);
-  assert.match(videoSettings, /label: `\$\{count\} video\$\{count === 1 \? "" : "s"\}`,[\s\S]*?triggerLabel: workflow \? `\$\{count\} video\$\{count === 1 \? "" : "s"\}` : String\(count\)/);
+  assert.match(videoSettings, /label: workflow \? `\$\{count\} version\$\{count === 1 \? "" : "s"\}` : `\$\{count\} video\$\{count === 1 \? "" : "s"\}`,[\s\S]*?triggerLabel: workflow \? `\$\{count\} version\$\{count === 1 \? "" : "s"\}` : String\(count\)/);
 });
 
 test("image and video use one compact leading attachment control", () => {

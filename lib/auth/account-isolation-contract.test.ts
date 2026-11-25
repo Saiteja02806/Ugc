@@ -141,7 +141,11 @@ test("profile access checks are reused only inside the active Firebase account",
   );
   assert.match(
     workspaceRouteBoundary,
-    /requireBusinessProfile=\{!guestPreview && route\.access === "profile"\}/,
+    /requiresSignedInOnboarding =[\s\S]*route\.access === "profile"[\s\S]*route\.activeKey === "explore"[\s\S]*route\.activeKey === "avatars"[\s\S]*route\.activeKey === "audio-generation"/,
+  );
+  assert.match(
+    workspaceRouteBoundary,
+    /requireBusinessProfile=\{requiresSignedInOnboarding\}/,
   );
   assert.match(authGuard, /if \(!requireAuthentication\)/);
   assert.match(authGuard, /getBusinessProfileGateQueryKey\(user\?\.uid/);

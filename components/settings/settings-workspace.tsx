@@ -170,7 +170,7 @@ export function SettingsWorkspace() {
   }
 
   function handleCloseSettings() {
-    router.push("/dashboard");
+    router.push("/explore");
   }
 
   async function handleSignOut() {

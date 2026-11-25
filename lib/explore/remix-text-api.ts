@@ -5,10 +5,19 @@ import OpenAI from "openai";
 import { z } from "zod";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { createClient } from "@supabase/supabase-js";
-import { requireAIStudioProUser } from "@/lib/ai-studio/server-access";
+import { requireAIStudioProUser, requirePaidExploreRemixUser } from "@/lib/ai-studio/server-access";
 import { FirebaseAuthRequestError } from "@/lib/firebase/server-auth";
 import { getBusinessProfileForUser } from "@/lib/business-profiles/db";
-import { getReferenceText } from "./reference-text-store";
+import * as referenceTextStore from "./reference-text-store";
+
+async function resolveReferenceText(
+  ...args: Parameters<typeof referenceTextStore.getReferenceText>
+) {
+  if (typeof referenceTextStore.getUnifiedReferenceText === "function") {
+    return referenceTextStore.getUnifiedReferenceText(...args);
+  }
+  return referenceTextStore.getReferenceText(...args);
+}
 import { ReferenceTextSchema, RemixRequestSchema, RemixOutputSchema, WallHeadingBodyRemixOutputSchema, isWallHeadingBodySource, validateRemixOutput } from "./reference-text";
 import { REMIX_TEXT_PROMPT_VERSION, WALL_REMIX_TEXT_PROMPT_VERSION, remixTextSystemPrompt, remixTextPrompt } from "./remix-text-prompt";
 import { HOOK_BRAND_REMIX_PROMPT_VERSION, hookBrandRemixSystemPrompt } from "./hook-remix-brand-prompt";
@@ -38,7 +47,7 @@ export async function handleReferenceText(request: Request) {
     const format = url.searchParams.get("format");
     if (referenceId && referenceId.length > 160 || slideId && slideId.length > 160 || !referenceId && !["hook", "wall_text", "slideshow"].includes(format ?? "")) return json({ ok: false, message: "Choose a valid workflow or reference." }, 400);
     let source = null;
-    try { if (referenceId) source = getReferenceText(referenceId, slideId, undefined, user); } catch { return json({ ok: false, message: "This reference text is unavailable. Choose another source." }, 400); }
+    try { if (referenceId) source = await resolveReferenceText(referenceId, slideId, undefined, user); } catch { return json({ ok: false, message: "This reference text is unavailable. Choose another source." }, 400); }
     const profile = await getBusinessProfileForUser(user.uid);
     const enabled = process.env.EXPLORE_TEXT_REMIX_ENABLED === "true"
       && Boolean(process.env.OPENAI_API_KEY?.trim())
@@ -60,7 +69,7 @@ export async function handleReferenceText(request: Request) {
 /** A saved claim precedes every paid call. Pending/uncertain requests never resubmit. */
 export async function handleTextRemix(request: Request) {
   try {
-    const user = await requireAIStudioProUser(request);
+    const user = await requirePaidExploreRemixUser(request, { allowFreeVideoPass: true });
     if (process.env.EXPLORE_TEXT_REMIX_ENABLED !== "true") return json({ ok: false, message: "Remix Text is not enabled yet." }, 503);
     const raw = await request.text();
     if (Buffer.byteLength(raw) > 32768) return json({ ok: false, message: "The remix request is too large." }, 413);
@@ -92,7 +101,7 @@ export async function remixTextForOwner(userId: string, value: unknown, actor?: 
       return receiptResponse(previous.status, previous.output_json, previous.input_json?.source);
     }
     let original = null;
-    try { if (body.referenceId) original = getReferenceText(body.referenceId, body.slideId, body.format, actor); } catch { return json({ ok: false, message: "Choose an available reference or slide." }, 400); }
+    try { if (body.referenceId) original = await resolveReferenceText(body.referenceId, body.slideId, body.format, actor); } catch { return json({ ok: false, message: "Choose an available reference or slide." }, 400); }
     if (body.referenceId && !body.referenceBlocks && (!original || original.status !== "ready")) return json({ ok: false, message: "This reference text has not been prepared for remixing yet." }, 409);
     let source;
     try { source = remixInputSource(body, original); } catch (error) { return json({ ok: false, message: error instanceof Error ? error.message : "Enter valid starting text." }, 400); }

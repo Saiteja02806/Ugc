@@ -14,10 +14,12 @@ export type TalkingHeadAutoBusinessContext = {
   businessName?: string;
   productSummary?: string;
   primaryAudience?: string;
+  brandTone?: string;
 };
 
 export type ResolveTalkingHeadAutoPromptInput = {
   referenceId?: string | null;
+  referenceScenePrompt?: string | null;
   script: string;
   durationSeconds: number;
   generateAudio: boolean;
@@ -189,7 +191,13 @@ export function buildTalkingHeadAutoStage2Prompt(
   performanceDirection?: string | null,
 ): string {
   const cleanScript = input.script.trim();
+  const hasKnownProfile =
+    typeof input.referenceId === "string" && input.referenceId in TALKING_HEAD_AUTO_SCENE_PROFILES;
   const profile = getTalkingHeadAutoSceneProfile(input.referenceId);
+  const customScenePrompt =
+    typeof input.referenceScenePrompt === "string" && input.referenceScenePrompt.trim()
+      ? input.referenceScenePrompt.replace(/\s+/gu, " ").trim().slice(0, 420)
+      : "";
   const customStyle =
     typeof input.deliveryStyle === "string" && input.deliveryStyle.trim()
       ? input.deliveryStyle.replace(/\s+/gu, " ").trim()
@@ -213,7 +221,9 @@ export function buildTalkingHeadAutoStage2Prompt(
   const actingBlock = customDirection
     ? customDirection
     : [
-        `CAMERA & SCENE: ${profile.cameraStyle} ${profile.propsLocked}`,
+        !hasKnownProfile && customScenePrompt
+          ? `CAMERA & SCENE: ${customScenePrompt}`
+          : `CAMERA & SCENE: ${profile.cameraStyle} ${profile.propsLocked}`,
         `PERFORMANCE: ${customStyle ? `${customStyle}. ` : ""}${profile.defaultEnergy}`,
         "Finish the complete script cleanly at a natural pace, then hold relaxed eye contact and expression softly if any time remains without rushing or adding extra words.",
       ].join(" ");
@@ -269,12 +279,18 @@ export function validatePersonalizedPerformanceDirection(raw: unknown): string |
 export function buildTalkingHeadPersonalizerUserPrompt(
   input: ResolveTalkingHeadAutoPromptInput,
 ): string {
+  const hasKnownProfile =
+    typeof input.referenceId === "string" && input.referenceId in TALKING_HEAD_AUTO_SCENE_PROFILES;
   const profile = getTalkingHeadAutoSceneProfile(input.referenceId);
+  const customScenePrompt =
+    typeof input.referenceScenePrompt === "string" && input.referenceScenePrompt.trim()
+      ? input.referenceScenePrompt.replace(/\s+/gu, " ").trim().slice(0, 420)
+      : "";
   const wordCount = input.script.trim().split(/\s+/u).filter(Boolean).length;
   const lines = [
     `DURATION: ${input.durationSeconds}s`,
     `SCRIPT WORD COUNT: ${wordCount} words`,
-    `SCENE: ${profile.sceneSummary}`,
+    `SCENE: ${!hasKnownProfile && customScenePrompt ? customScenePrompt : profile.sceneSummary}`,
     `CAMERA STYLE: ${profile.cameraStyle}`,
     `PROPS PRESENT: ${profile.propsLocked}`,
     `REFERENCE ENERGY: ${profile.defaultEnergy}`,
@@ -292,6 +308,9 @@ export function buildTalkingHeadPersonalizerUserPrompt(
       : []),
     ...(input.businessContext?.primaryAudience
       ? [`AUDIENCE: ${input.businessContext.primaryAudience.slice(0, 140)}`]
+      : []),
+    ...(input.businessContext?.brandTone
+      ? [`BRAND TONE: ${input.businessContext.brandTone.slice(0, 120)}`]
       : []),
     `FINAL SPOKEN SCRIPT TO PERFORM:\n${JSON.stringify(input.script.trim())}`,
   ];

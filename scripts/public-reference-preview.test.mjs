@@ -10,7 +10,11 @@ import * as query from "@tanstack/react-query";
 import * as publicFeed from "../lib/explore/public-reference-preview.ts";
 import * as feed from "../lib/explore/video-reference-feed.ts";
 import * as types from "../lib/explore/recreate-types.ts";
+import * as workflowRecipes from "../lib/explore/workflow-recipes.ts";
 import { GET } from "../app/api/explore/public-reference-preview/route.ts";
+
+process.env.GCP_STORAGE_BUCKET ||= "ugcsaas-media";
+process.env.GCP_STORAGE_PUBLIC_BASE_URL ||= "https://storage.googleapis.com/ugcsaas-media";
 
 const jsx = (type, props) => ({ type, props });
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree === "object" ? [tree, ...nodes(tree.props?.children)] : [];
@@ -39,12 +43,19 @@ test("public endpoint returns twelve fixed published references per workflow and
     assert.equal(body.items.length, 12, workflow);
     if (workflow === "talking_head") {
       assert.ok(!body.items.some(item => item.id === "talking-studywithsab"));
-      const long = body.items.filter(item => item.durationSeconds > 4 && item.id !== "talking-mug-story");
-      assert.ok(long.length > 0);
-      for (const item of long) {
+      for (const removedId of ["talking-mumtipswithginny", "talking-sidghst", "talking-car-story-full", "talking-sophia-designsthings", "talking-websites-explainer"]) {
+        assert.ok(!body.items.some(item => item.id === removedId), `${removedId} must not appear in public talking_head preview`);
+      }
+      const fullCards = body.items.filter(item => item.durationSeconds > 5);
+      assert.ok(fullCards.length > 0);
+      for (const item of fullCards) {
         const playback = types.referencePlayback(item);
-        assert.ok(playback.url?.includes("/previews/hook-only/"), item.id);
-        assert.equal(playback.fallbackUrl, undefined);
+        assert.ok(playback.url && !playback.url.includes("/previews/hook-only/"), `${item.id} plays full video`);
+      }
+      const kamile = body.items.find(item => item.id === "talking-kamile-kitchen-discovery");
+      if (kamile) {
+        const playback = types.referencePlayback(kamile);
+        assert.ok(playback.url && !playback.url.includes("/previews/hook-only/"), `${kamile.id} must not use hook-only trim`);
       }
     } else {
       assert.ok(body.items.every(item => !item.hookPreviewVideoUrl));
@@ -79,9 +90,14 @@ test("existing full catalogs still reject anonymous requests before catalog acce
   for (const file of ["recreate-references", "talking-head-references"]) {
     const loaded = load(`app/api/explore/${file}/route.ts`, {
       "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
+      "@/lib/billing/policy": { isPaidBillingPlan: () => false },
+      "@/lib/billing/subscription-db": { getUserSubscription: forbidden },
       "@/lib/firebase/server-auth": deny,
       "@/lib/explore/recreate-catalog": { getRecreateReferences: forbidden, getArchivedHookReferences: forbidden },
+      "@/lib/explore/recreate-types": types,
+      "@/lib/explore/talking-head-reference": { visibleTalkingHeadReferences: forbidden },
       "@/lib/explore/talking-head-reference-catalog": { getTalkingHeadReferences: forbidden },
+      "@/lib/explore/video-reference-feed": feed,
     });
     const response = await loaded.GET(new Request(`https://app.test/api/explore/${file}`));
     assert.equal(response.status, 401);
@@ -144,7 +160,7 @@ test("private guard withholds children through restoration, sign-out and the nex
       const data = profiles.get(config.queryKey[1]);
       return { data, isPending: !data };
     } },
-    "lucide-react": {}, "@/components/ui/blocks-spinner": {}, "@/components/ui/button": {}, "@/components/ui/alert": {},
+    "lucide-react": {}, "@/components/ui/blocks-spinner": {}, "@/components/ui/spinner": { Spinner: "Spinner" }, "@/components/ui/button": {}, "@/components/ui/alert": {},
   });
   const render = () => AuthGuard({ children: "PRIVATE" });
   assert.notEqual(render(), "PRIVATE");
@@ -214,6 +230,7 @@ function galleryFixture(workflow, queryOverrides = {}) {
     "@tanstack/react-query": { useQuery: value => { options = value; return { data: queryOverrides.data ?? [], isPending: false, isError: false, refetch: () => retry++, ...queryOverrides }; } },
     "./recreate-workspace": Object.fromEntries(["ReferenceCard", "ReferencePreviewDialog", "ReferenceGridSkeleton", "LoadError", "FilterMenu"].map(name => [name, name])),
     "@/lib/explore/recreate-types": types, "@/lib/explore/video-reference-feed": feed, "@/lib/explore/public-reference-preview": publicFeed,
+    "@/lib/explore/workflow-recipes": workflowRecipes,
     "@/lib/http/read-deadline": { withReadDeadline: async (callback, signal) => callback(signal) },
     "@/lib/utils": { cn: (...values) => values.filter(Boolean).join(" ") },
     "@/components/layout/workflow-navigation": { WorkflowNavigationButton: "WorkflowNavigationButton" },

@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -8,6 +9,7 @@ import { AuthMethodPicker } from "@/components/auth/auth-method-picker";
 import { ProductLogoMark, ProductWordmark } from "@/components/brand/product-logo";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/contexts/auth-context";
+import { resolvePostSignInPath } from "@/lib/business-profiles/profile-gate-query";
 import { getPostSignInDestination } from "@/lib/billing/purchase-intent";
 import { getEmailVerificationPath } from "@/lib/auth/email-policy";
 import { formatPricingAmount, getPlanPricing, parseBillingInterval, pricingPlans } from "@/lib/pricing/plans";
@@ -72,19 +74,35 @@ export default function SignInPage() {
 }
 
 function SignInPostAuthRedirect({ skipRedirect }: { skipRedirect: boolean }) {
+  const queryClient = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, loading } = useAuth();
 
   useEffect(() => {
-    if (!skipRedirect && !loading && user) {
-      router.replace(
-        user.emailVerified
-          ? getPostSignInDestination(searchParams)
-          : getEmailVerificationPath({ plan: searchParams.get("plan") ?? undefined, billing: searchParams.get("billing") ?? undefined }),
-      );
+    if (skipRedirect || loading || !user) {
+      return;
     }
-  }, [loading, router, searchParams, skipRedirect, user]);
+    if (!user.emailVerified) {
+      router.replace(
+        getEmailVerificationPath({
+          plan: searchParams.get("plan") ?? undefined,
+          billing: searchParams.get("billing") ?? undefined,
+        }),
+      );
+      return;
+    }
+    let cancelled = false;
+    const destination = getPostSignInDestination(searchParams);
+    void resolvePostSignInPath(queryClient, user.uid, destination).then((nextPath) => {
+      if (!cancelled) {
+        router.replace(nextPath);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, queryClient, router, searchParams, skipRedirect, user]);
 
   return null;
 }

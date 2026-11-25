@@ -1,9 +1,9 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
   MailCheck,
-  RefreshCw,
   Send,
 } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,6 +15,7 @@ import { Suspense, useEffect, useState } from "react";
 import { ProductLogoMark, ProductWordmark } from "@/components/brand/product-logo";
 import { buttonClassName } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
+import { resolvePostSignInPath } from "@/lib/business-profiles/profile-gate-query";
 import {
   getFirebaseAuthErrorMessage,
   resendVerificationEmail,
@@ -27,6 +28,7 @@ export default function VerifyEmailPage() {
 }
 
 function VerifyEmailContent() {
+  const queryClient = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
   const intent = { plan: searchParams.get("plan") ?? undefined, billing: searchParams.get("billing") ?? undefined };
@@ -61,9 +63,17 @@ function VerifyEmailContent() {
     }
 
     if (user.emailVerified) {
-      router.replace(successPath);
+      let cancelled = false;
+      void resolvePostSignInPath(queryClient, user.uid, successPath).then((nextPath) => {
+        if (!cancelled) {
+          router.replace(nextPath);
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [loading, router, signInPath, successPath, user]);
+  }, [loading, queryClient, router, signInPath, successPath, user]);
 
   async function handleRefreshVerification() {
     setIsRefreshing(true);
@@ -75,7 +85,8 @@ function VerifyEmailContent() {
 
       if (refreshedUser?.emailVerified) {
         setStatusMessage("Email verified. Opening your workspace…");
-        router.replace(successPath);
+        const nextPath = await resolvePostSignInPath(queryClient, refreshedUser.uid, successPath);
+        router.replace(nextPath);
         return;
       }
 

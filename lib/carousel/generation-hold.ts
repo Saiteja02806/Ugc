@@ -1,11 +1,15 @@
-// Temporary product hold. App and worker copies must stay in sync.
-// One verified pilot owner is enabled; all other owners retain the product hold.
+// Global Trending/Carousel automatic background generation hold.
+// App and worker copies must stay in sync.
+// 24 November 2026, explicit user request: pause ALL accounts including the
+// former pilot owner (`vtu19403@veltech.edu.in` / `oPQhLloYHKQFCysJ4cznV2dv8v02`)
+// so zero Trending background workers run.
 export const CAROUSEL_GENERATION_PILOT_USER_ID = "oPQhLloYHKQFCysJ4cznV2dv8v02";
 export function isAutomaticCarouselGenerationPaused(
   value = process.env.AUTOMATIC_CAROUSEL_GENERATION_PAUSED,
-  userId?: string | null,
+  _userId?: string | null,
 ) {
-  return userId !== CAROUSEL_GENERATION_PILOT_USER_ID && value?.trim().toLowerCase() !== "false";
+  void _userId;
+  return value?.trim().toLowerCase() !== "false";
 }
 
 export function assertAutomaticCarouselGenerationEnabled(userId?: string | null) {

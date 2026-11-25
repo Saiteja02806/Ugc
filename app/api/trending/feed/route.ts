@@ -142,7 +142,7 @@ export async function GET(request: Request) {
           })
       : null;
 
-    if (requiresPreparation) {
+    if (requiresPreparation && !isAutomaticTrendingGenerationPaused(undefined, userId)) {
       after(() =>
         prepareUnifiedTrendingDailyFeed(preparationParams).catch((error) => {
           console.error("Could not prepare the Trending daily pack:", error);

@@ -378,7 +378,7 @@ test("Talking Head image plus owned voice reaches real admission in reference mo
 });
 
 
-test("direct Gemini opt-in freezes ordered owned identity references through real client and API", async () => {
+test("retired direct Gemini Omni identity mode is rejected by client and API while regular ReAPI Omni frame-only remains admitted", async () => {
   const previous = process.env.ENABLE_HOOK_STARTING_FRAME_PREPARATION;
   process.env.ENABLE_HOOK_STARTING_FRAME_PREPARATION = "true";
   const frame = { assetId: "00000000-0000-4000-8000-000000000001", jobId: "00000000-0000-4000-8000-000000000002", referenceId: "talking-car-story", url: "https://storage.example.com/opening.png", width: 720, height: 1280, durationSeconds: 4, motionInstructions: "Keep the source camera.", generateAudio: false };
@@ -387,19 +387,23 @@ test("direct Gemini opt-in freezes ordered owned identity references through rea
   for (const photo of photos) ownedAssets.set(photo.assetId, { id: photo.assetId, url: photo.url, user_id: "owner-a", collection: "image", status: "ready", deleted_at: null, mime_type: "image/png", file_size_bytes: 1024 });
   try {
     const input = draft({ startingFrame: frame, startingFramePhotos: photos, startingFrameMode: "first_frame_with_identity", settings: normalizeWorkflowGenerationSettings({ model: "google_omni", duration: 4, quantity: 1 }, true) });
-    await client({ uploadImage: async image => ({ url: image.url }) }).generate(input);
-    const job = [...jobs.values()][0];
-    assert.equal(job.input.provider, "gemini");
-    assert.equal(job.input.startingFrameMode, "first_frame_with_identity");
-    assert.equal(job.input.startingFrameImageUrl, frame.url);
-    assert.deepEqual(job.input.referenceImageUrls, photos.map(p => p.url));
-    assert.deepEqual(job.input.personReference, {version: 1, mainImageUrl: photos[0].url, supportingImageUrls: photos.slice(1).map(p => p.url)});
-    assert.deepEqual(job.input.ownedImageReferences.images.map(p => p.assetId), [frame.assetId, ...photos.map(p => p.assetId)]);
-    jobs.clear(); reservations.clear();
-    ownedAssets.delete(photos[0].assetId);
-    await assert.rejects(client({ uploadImage: async image => ({ url: image.url }) }).generate(input), /own ready/);
+    await assert.rejects(client({ uploadImage: async image => ({ url: image.url }) }).generate(input), /Direct Gemini Omni identity mode has been retired/);
+    assert.equal(jobs.size, 0); assert.equal(reservations.size, 0);
+    const directApi = await handleAIStudioVideoGeneration(new Request("https://www.getugcpilot.com/api/ai-studio/videos/generate", {
+      method: "POST",
+      headers: { Authorization: "Bearer fake-owner-token", "content-type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ prompt: "Keep the source camera.", model: "google_omni", durationSeconds: 4, quantity: 1, resolution: "720p", aspectRatio: "9:16", exploreFormat: "hook", workflow: "talking_head", generateAudio: false, startingFrameMode: "first_frame_with_identity", startingFrameAssetId: frame.assetId, startingFrameJobId: frame.jobId, referenceId: frame.referenceId, referenceImageUrls: photos.map(p => p.url), imageReferencePurpose: "person" }),
+    }));
+    assert.equal(directApi.status, 400);
+    assert.match((await directApi.json()).error, /Direct Gemini Omni identity mode has been retired/);
     assert.equal(jobs.size, 0); assert.equal(reservations.size, 0);
     await assert.rejects(client({ uploadImage: async image => ({ url: image.url }) }).generate({...input, startingFrameMode: undefined}), /Identity photos can't be attached/);
-    await assert.rejects(client({ uploadImage: async image => ({ url: image.url }) }).generate({...input, settings: {...input.settings, model: "wan_3_0"}}), /direct Gemini Omni/);
+    const frameOnlyInput = draft({ startingFrame: frame, startingFramePhotos: [], settings: normalizeWorkflowGenerationSettings({ model: "google_omni", duration: 4, quantity: 1 }, true) });
+    await client({ uploadImage: async image => ({ url: image.url }) }).generate(frameOnlyInput);
+    const job = [...jobs.values()][0];
+    assert.equal(job.input.provider, "reapi");
+    assert.equal(job.input.startingFrameMode, undefined);
+    assert.equal(job.input.startingFrameImageUrl, frame.url);
+    assert.deepEqual(job.input.referenceImageUrls, []);
   } finally { approvedFrame = null; if(previous === undefined) delete process.env.ENABLE_HOOK_STARTING_FRAME_PREPARATION; else process.env.ENABLE_HOOK_STARTING_FRAME_PREPARATION = previous; }
 });

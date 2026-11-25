@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchAIStudioMediaAsset } from "@/lib/ai-studio/media-client";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { createWorkflowSession, parseWorkflowSession, readWorkflowSession, restoreWorkflowSessionAssets, serializeWorkflowSession, workflowSessionAssetError, workflowSessionStorageKey,
-  type WorkflowSession, type WorkflowSessionAssets, type WorkflowSessionMediaRole, type WorkflowSessionProblems } from "@/lib/explore/workflow-session";
+  type WorkflowSession, type WorkflowSessionAssets, type WorkflowSessionMediaRole, type WorkflowSessionProblems, type WorkflowSessionScope } from "@/lib/explore/workflow-session";
 import type { WorkflowGenerationSettings } from "@/lib/explore/workflow-generation-settings";
 import type { MediaAsset } from "@/lib/media/types";
 import { withReadDeadline } from "@/lib/http/read-deadline";
@@ -13,7 +13,7 @@ import { workflowDraftStorage, markWorkflowDraftScheduled, type WorkflowDraftEnt
 
 const emptyAssets = (): WorkflowSessionAssets => ({ source: null, demo: null, demoAudio: null });
 /** Only owned IDs and serializable drafts are stored. Recovery cannot upload or submit work. */
-export function useWorkflowSession({ ownerId, enabled, defaults, draftEntry }: { ownerId: string | null; enabled: boolean; defaults: WorkflowGenerationSettings; draftEntry?: WorkflowDraftEntry }) {
+export function useWorkflowSession({ ownerId, enabled, defaults, draftEntry, scope = "hook" }: { ownerId: string | null; enabled: boolean; defaults: WorkflowGenerationSettings; draftEntry?: WorkflowDraftEntry; scope?: WorkflowSessionScope }) {
   const [session, setSession] = useState(() => createWorkflowSession(ownerId ?? "preview", defaults));
   const current = useRef(session);
   const [assets, setAssets] = useState<WorkflowSessionAssets>(emptyAssets);
@@ -22,7 +22,7 @@ export function useWorkflowSession({ ownerId, enabled, defaults, draftEntry }: {
   const [sessionRevision, setSessionRevision] = useState(0);
   const active = useRef(true), revision = useRef(0), loadedRef = useRef(!enabled);
   const previousLockRequest = useRef<Promise<unknown>>(Promise.resolve());
-  const key = ownerId ? workflowSessionStorageKey(ownerId) : null;
+  const key = ownerId ? workflowSessionStorageKey(ownerId, scope) : null;
   const defaultsRef = useRef(defaults);
   const draftId = draftEntry?.id, createNew = draftEntry?.createNew;
   const storage = useCallback(() => draftId ? workflowDraftStorage(localStorage, draftId) : workflowVisitStorage(sessionStorage), [draftId]);
@@ -120,20 +120,19 @@ export function useWorkflowSession({ ownerId, enabled, defaults, draftEntry }: {
   }, [update]);
   const reset = useCallback(() => {
     // A hard transition releases this draft's lock and all of its pending UI callbacks.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    if (draftId) { window.location.href = "/explore/create-hook"; return; }
+    if (draftId) { window.location.href = scope === "cutout" ? "/explore/cutout" : "/explore/create-hook"; return; }
     revision.current++;
     try {
       const next = createWorkflowSession(ownerId ?? "preview", defaultsRef.current);
       if (enabled && key) storage().setItem(key, serializeWorkflowSession(next));
       current.current = next; setSession(next); setAssets(emptyAssets()); setProblems({}); setError(null); loadedRef.current = true; setLoaded(true); setSessionRevision(value => value + 1);
     } catch { setError("Browser storage could not reset the saved workflow. Its accepted generation and schedule requests are kept."); }
-  }, [enabled, key, ownerId, draftId, storage]);
+  }, [enabled, key, ownerId, draftId, scope, storage]);
   const complete = useCallback(() => {
     if (!enabled || !ownerId || !draftId || !active.current || !loadedRef.current) return;
-    try { markWorkflowDraftScheduled(localStorage, ownerId, draftId); }
+    try { markWorkflowDraftScheduled(localStorage, ownerId, draftId, scope); }
     catch { setError("Your schedule is saved, but this browser could not update the draft's status. Review Scheduling."); }
-  }, [enabled, ownerId, draftId]);
+  }, [enabled, ownerId, draftId, scope]);
   return { session, assets, problems, loaded, error, update, acceptAsset, clearMedia, clearProblem, markPending, reset, complete,
     recoveryRevision: sessionRevision, retry: () => { loadedRef.current = false; setLoaded(false); setAttempt(value => value + 1); } };
 }

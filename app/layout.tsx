@@ -219,8 +219,8 @@ export default function RootLayout({
         </Suspense>
         <ThemeProvider>
           <AuthProvider>
-            <GoogleAuthRedirectHandler />
             <JobQueryProvider>
+              <GoogleAuthRedirectHandler />
               <WorkspaceRouteBoundary>{children}</WorkspaceRouteBoundary>
             </JobQueryProvider>
           </AuthProvider>

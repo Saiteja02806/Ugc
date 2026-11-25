@@ -8,8 +8,8 @@ export const CHARACTER_SHEET_STYLES = ["turnaround_sheet", "angle_pack"] as cons
 export type CharacterSheetStyle = (typeof CHARACTER_SHEET_STYLES)[number];
 
 export const CHARACTER_CREATOR_MODELS: readonly CharacterImageModel[] = [
-  "gemini_3_pro",
   "seedream_5_5",
+  "gemini_3_pro",
   "gpt_image_2_6",
   "nano_banana_2",
   "seedream_5_pro",

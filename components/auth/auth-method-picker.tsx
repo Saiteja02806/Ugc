@@ -31,7 +31,7 @@ export function AuthMethodPicker({
   return (
     <div className="space-y-3">
       <GoogleSignInButton label="Sign in with Google" successPath={successPath}
-        verificationPath={getEmailVerificationPath(intent)} />
+        verificationPath={getEmailVerificationPath(intent)} onAuthFlowStart={onAuthFlowStart} />
       <Button type="button" variant="outline" size="auth" className="w-full gap-3 font-semibold"
         onClick={() => setShowEmail(true)}>
         <Mail className="size-5" aria-hidden="true" /> Continue with email

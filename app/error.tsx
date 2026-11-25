@@ -38,7 +38,7 @@ export default function ErrorPage({
             Try again
           </Button>
           <Link
-            href="/dashboard"
+            href="/explore"
             className="inline-flex h-9 items-center justify-center rounded-lg border border-border-strong bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-card"
           >
             Back to workspace

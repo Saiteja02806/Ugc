@@ -4,19 +4,16 @@ type TrendingScreenIdentity = {
 };
 
 /**
- * Trending is available to every signed-in account.
+ * Trending screen is disabled for all accounts (including existing users and
+ * `vtu19403@veltech.edu.in`).
  *
- * 20 November 2026, explicit user request: this supersedes the temporary
- * single-owner pilot allowlist recorded in EXPLORE_CONTEXT.md on the same date.
- * Only the screen gate is opened here.
- * Automatic content generation stays governed by
- * `lib/carousel/generation-hold.ts` (app) and
- * `worker/src/lib/trending-format-policy.ts` (worker), and daily volume stays
- * governed by the account's Trending entitlement. This function must never be
- * used as a generation, quota or billing authorization.
+ * 24 November 2026, explicit user request: hide Trending in navigation and
+ * redirect `/dashboard` to `/explore` without mounting `TrendingWorkspace` or
+ * running any Trending background workers.
  */
 export function canViewTrendingScreen(
-  identity: TrendingScreenIdentity | null | undefined,
+  _identity: TrendingScreenIdentity | null | undefined,
 ) {
-  return Boolean(identity?.email?.trim());
+  void _identity;
+  return false;
 }

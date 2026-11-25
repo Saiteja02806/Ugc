@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import OpenAI from "openai";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { createClient } from "@supabase/supabase-js";
-import { requireAIStudioProUser } from "@/lib/ai-studio/server-access";
+import { requirePaidExploreRemixUser } from "@/lib/ai-studio/server-access";
 import { FirebaseAuthRequestError } from "@/lib/firebase/server-auth";
 import { SlideshowPromptInputSchema, SlideshowPromptOutputSchema, SLIDESHOW_PROMPT_IMPROVER_SYSTEM,
   slideshowPromptImproverMessage, validateSlideshowPromptOutput } from "./slideshow-prompt-plan";
@@ -20,7 +20,7 @@ function database() {
 /** Private durable claim precedes every paid text request. Replays only read saved state. */
 export async function handleSlideshowPromptImprovement(request: Request) {
   try {
-    const owner = await requireAIStudioProUser(request);
+    const owner = await requirePaidExploreRemixUser(request, { allowFreeVideoPass: true });
     if (process.env.EXPLORE_SLIDESHOW_PROMPT_IMPROVER_ENABLED !== "true" || !process.env.OPENAI_API_KEY?.trim()) return json({ ok: false, message: "Improve instructions is not available yet. Your original instructions can still be used." }, 503);
     const requestKey = request.headers.get("Idempotency-Key") ?? "";
     if (!uuid.test(requestKey)) return json({ ok: false, message: "Choose a valid improvement request." }, 400);

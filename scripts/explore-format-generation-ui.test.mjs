@@ -47,7 +47,7 @@ function load(file, imports = {}, globals = {}) {
   }, ...globals });
   return exports;
 }
-function harness(format, { reference = true, referenceUrls, slideshowSources, slideshowSlideCount, slideshowFaceSwap, generationResponse, regenerationTarget, access = "pro", preview = false, captureRequests = false, completedJob = null, completedJobs = null, persistedJobId = completedJob?.id ?? null, wanEnabled = false, seedanceEnabled = false, initialStorage = [], recoveredBatch = null, startingFrameRequired = false, sourceInstructions = "The source creator looks toward the camera and smiles.", allowInstructionsAlone = true, freeVideoPassAvailable = false, creditsRemaining = 1000 } = {}) {
+function harness(format, { reference = true, referenceUrls, slideshowSources, slideshowSlideCount, slideshowFaceSwap, generationResponse, regenerationTarget, access = "pro", preview = false, captureRequests = false, completedJob = null, completedJobs = null, persistedJobId = completedJob?.id ?? null, wanEnabled = false, seedanceEnabled = false, initialStorage = [], recoveredBatch = null, startingFrameRequired = false, sourceInstructions = "The source creator looks toward the camera and smiles.", allowInstructionsAlone = true, freeVideoPassAvailable = false, creditsRemaining = 1000, automaticHookTextEnabled = false } = {}) {
   const events = [], controls = {}, results = {};
   const requests = [], states = [], errors = [];
   let responseQuestions = null;
@@ -111,7 +111,7 @@ function harness(format, { reference = true, referenceUrls, slideshowSources, sl
   const file = format === "slideshow" ? "components/workspace/ugc-chat-workspace.tsx" : "components/video/video-generation-workspace.tsx";
   const stored = new Map(initialStorage);
   const storage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) };
-  const panelModule = load(file, imports, { URLSearchParams, AbortSignal, localStorage: storage, navigator: { locks: { request: async (_key, _options, callback) => callback({}) } }, setTimeout: () => 1, clearTimeout() {}, window: { addEventListener() {}, removeEventListener() {}, setTimeout: () => 1, clearTimeout() {}, localStorage: storage }, console: { error: (...values) => errors.push(values.map(String).join(" ")) }, crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000001" }, fetch: async (url, options) => {
+  const panelModule = load(file, imports, { ...(automaticHookTextEnabled ? { process: { env: { NEXT_PUBLIC_EXPLORE_AUTOMATIC_HOOK_TEXT_ENABLED: "true" } } } : {}), URLSearchParams, AbortSignal, localStorage: storage, navigator: { locks: { request: async (_key, _options, callback) => callback({}) } }, setTimeout: () => 1, clearTimeout() {}, window: { addEventListener() {}, removeEventListener() {}, setTimeout: () => 1, clearTimeout() {}, localStorage: storage }, console: { error: (...values) => errors.push(values.map(String).join(" ")) }, crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000001" }, fetch: async (url, options) => {
     assert.equal(captureRequests, true, "No network requests are allowed");
     if (url.startsWith("/api/ai-studio/generation-requests?")) {
       events.push("recover-request-check");
@@ -1266,35 +1266,32 @@ test("old missing-face clarification disappears when the dedicated selection or 
 });
 
 
-test("Hook and Text on screen use direct Gemini with Omni and retain ordered face photos", async () => {
+test("Text on screen hides retired direct Gemini Omni, blocks attached face photos on ReAPI Omni, and submits frame-only ReAPI Omni when cleared", async () => {
   for (const format of ["wall_text"]) {
     const h = harness(format, { seedanceEnabled: true, reference: false, captureRequests: true });
     const frame = { ownerId: "test-owner", draftId: "draft", referenceId: "hook-15", sourceSha256: "a".repeat(64), assetId: "scene", jobId: "scene-job", url: "https://owned.test/scene.png", width: 720, height: 1280, durationSeconds: 4, motionInstructions: "Raise the same hand.", generateAudio: false };
     let composer = h.selectStartingFrame(frame).composer;
     const picker = () => h.render().composer.props.settings.props.children.find(node => node?.props?.ariaLabel === "Video model");
+    assert.equal(picker().props.options.some(option => option.value === "google_omni_direct"), false);
     picker().props.onChange("google_omni");
     composer = h.render().composer;
     const photos = ["main", "support"].map(id => ({ kind: "image", asset: { id, url: `https://owned.test/${id}.png` } }));
     composer.props.referenceControls.props.onPhotosChange(photos);
     composer = h.render().composer;
-    assert.equal(composer.props.generateDisabled, false);
-    assert.equal(picker().props.value, "google_omni_direct");
-    assert.ok(picker().props.options.some(option => option.value === "google_omni_direct"));
-    picker().props.onChange("google_omni_direct");
-    composer = h.render().composer;
-    assert.equal(composer.props.generateDisabled, false);
-    assert.equal(picker().props.value, "google_omni_direct");
+    assert.equal(picker().props.value, "google_omni");
+    assert.equal(composer.props.generateDisabled, true);
     assert.equal(h.requests.length, 0);
     picker().props.onChange("seedance_2_5");
     assert.equal(h.render().composer.props.generateDisabled, false);
     assert.deepEqual(Array.from(h.render().composer.props.referenceControls.props.photos, p => p.asset.id), ["main", "support"]);
     picker().props.onChange("google_omni");
+    h.render().composer.props.referenceControls.props.onPhotosChange([]);
     await h.render().composer.props.onSubmit({ preventDefault() {} });
     assert.equal(h.requests.length, 1);
-    assert.equal(h.requests[0].body.startingFrameMode, "first_frame_with_identity");
+    assert.equal(h.requests[0].body.startingFrameMode, undefined);
     assert.equal(h.requests[0].body.model, "google_omni");
     assert.equal(h.requests[0].body.startingFrameAssetId, frame.assetId);
-    assert.deepEqual(h.requests[0].body.referenceImageUrls, photos.map(p => p.asset.url));
+    assert.equal(h.requests[0].body.referenceImageUrls, undefined);
   }
 });
 
@@ -1527,4 +1524,88 @@ test("Public Wall of Text with wallTextAutoDefault defaults to Kling 3.0, requir
   });
   composer = h.render().composer;
   assert.equal(setting("Video duration").props.value, "10");
+});
+
+test("Hook Recreate resets sticky explicitModelChoice to re-engage 1-click Motion Control while preserving model switches on the same card", () => {
+  const h = harness("hook", { reference: false, captureRequests: true, seedanceEnabled: true });
+  h.selectGallery({
+    id: "hook-card-a",
+    selectionRevision: 1,
+    url: "https://owned.test/hook-a.mp4",
+    name: "Hook A",
+    duration: 7.17,
+    motionControlDefault: true,
+  });
+  let composer = h.render().composer;
+  assert.equal(composer.props.settings.type, "details");
+  const advancedModel = resultNodes(composer.props.settings).find(node => node.props?.ariaLabel === "Video model");
+  assert.equal(advancedModel.props.value, "kling_motion_control");
+
+  // Explicitly switching to Kling 4.0 while staying on Hook A is preserved across edits/rerenders.
+  advancedModel.props.onChange("kling_4_0");
+  composer = h.render().composer;
+  assert.equal(composer.props.settings.type, "Fragment");
+  const flatModel = resultNodes(composer.props.settings).find(node => node.props?.ariaLabel === "Video model");
+  assert.equal(flatModel.props.value, "kling_4_0");
+  composer.props.onPromptChange("Tweak lighting slightly");
+  composer = h.render().composer;
+  assert.equal(resultNodes(composer.props.settings).find(node => node.props?.ariaLabel === "Video model").props.value, "kling_4_0");
+
+  // Clicking Recreate on Hook B with motionControlDefault resets explicitModelChoice and re-engages Motion Control.
+  h.selectGallery({
+    id: "hook-card-b",
+    selectionRevision: 2,
+    url: "https://owned.test/hook-b.mp4",
+    name: "Hook B",
+    duration: 6.4,
+    motionControlDefault: true,
+  });
+  composer = h.render().composer;
+  assert.equal(composer.props.settings.type, "details", "1-click Motion Control re-engages cleanly on next Hook Recreate");
+  assert.equal(resultNodes(composer.props.settings).find(node => node.props?.ariaLabel === "Video model").props.value, "kling_motion_control");
+});
+
+test("Motion Control pending OptimisticVideoCard shows sourceDuration instead of stale 5s default", () => {
+  const runningJob = { id: "mc-job-1", jobType: "video_generation", exploreFormat: "hook", status: "processing", output: null, updatedAt: new Date().toISOString() };
+  const h = harness("hook", { reference: false, completedJobs: [runningJob], persistedJobId: runningJob.id });
+  h.selectGallery({
+    id: "hook-closure-7s",
+    selectionRevision: 1,
+    url: "https://owned.test/hook-7s.mp4",
+    name: "Hook 7s",
+    duration: 7.17,
+    motionControlDefault: true,
+  });
+  const { output } = h.render();
+  const pendingCard = resultNodes(output).find(node => typeof node.type === "function" && node.type.name === "OptimisticVideoCard");
+  assert.ok(pendingCard, "Pending Motion Control generation renders OptimisticVideoCard");
+  assert.equal(pendingCard.props.durationSeconds, 7.17, "OptimisticVideoCard shows real sourceDuration rather than stale 5s");
+});
+
+test("DB vocal hooks with workflowRecipe === 'hook_vocal' gate Automatic Hook Text cleanly", () => {
+  const silent = harness("hook", { reference: false, automaticHookTextEnabled: true });
+  silent.selectGallery({
+    id: "hook-db-silent",
+    selectionRevision: 1,
+    url: "https://owned.test/hook-silent.mp4",
+    name: "Silent Hook",
+    duration: 5.5,
+    motionControlDefault: true,
+    workflowRecipe: "hook_action",
+  });
+  const silentCheckbox = resultNodes(silent.render().composer.props.contextBanner).find(node => node.type === "input" && node.props.type === "checkbox");
+  assert.ok(silentCheckbox, "Silent DB hook_action keeps Automatic Hook Text available");
+
+  const vocal = harness("hook", { reference: false, automaticHookTextEnabled: true });
+  vocal.selectGallery({
+    id: "hook-db-vocal",
+    selectionRevision: 1,
+    url: "https://owned.test/hook-vocal.mp4",
+    name: "Vocal Hook",
+    duration: 2.2,
+    motionControlDefault: true,
+    workflowRecipe: "hook_vocal",
+  });
+  const vocalCheckbox = resultNodes(vocal.render().composer.props.contextBanner).find(node => node.type === "input" && node.props.type === "checkbox");
+  assert.equal(vocalCheckbox, undefined, "DB hook_vocal gates Automatic Hook Text even without explore-hook-vocal- prefix");
 });

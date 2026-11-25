@@ -30,7 +30,10 @@ const db = {
 };
 mock.module("openai", { defaultExport: AI });
 mock.module("@supabase/supabase-js", { namedExports: { createClient: () => db } });
-mock.module(new URL("../lib/ai-studio/server-access.ts", import.meta.url), { namedExports: { requireAIStudioProUser: async () => { if (authFails) throw new AuthError("Pro access required"); return { uid: owner }; } } });
+mock.module(new URL("../lib/ai-studio/server-access.ts", import.meta.url), { namedExports: {
+  requireAIStudioProUser: async () => { if (authFails) throw new AuthError("Pro access required"); return { uid: owner }; },
+  requirePaidExploreRemixUser: async () => { if (authFails) throw new AuthError("Pro access required"); return { uid: owner }; },
+} });
 mock.module(new URL("../lib/firebase/server-auth.ts", import.meta.url), { namedExports: { FirebaseAuthRequestError: AuthError } });
 process.env.EXPLORE_SLIDESHOW_PROMPT_IMPROVER_ENABLED = "true";
 process.env.OPENAI_API_KEY = "fixture-only";

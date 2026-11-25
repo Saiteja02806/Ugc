@@ -4,9 +4,20 @@ import { createWorkflowGenerationSettings, normalizeWorkflowGenerationSettings }
 import { readFormatScheduleDraft } from "./format-schedule-draft.ts";
 import type { WorkflowScheduleDraft } from "./workflow-scheduling-draft.ts";
 import { workflowSourceVideoError, type WorkflowVideoMode } from "./workflow-source-video.ts";
-import { EXPLORE_FINISH_STYLES, isExploreUuid, parseDemoFraming, type DemoFraming, type ExploreFinishStyle } from "../../worker/src/lib/explore-finishing-contract.ts";
+import { EXPLORE_FINISH_STYLES, isExploreUuid, parseDemoFraming, parseExploreImageOverlays, parseExploreTimelineBlocks, type DemoFraming, type ExploreFinishStyle, type ExploreImageOverlay, type ExploreTimelineBlock } from "../../worker/src/lib/explore-finishing-contract.ts";
 import { parseSubtitleCorrections, type SubtitleCorrection } from "../../worker/src/subtitles/corrections.ts";
 
+export type WorkflowSessionBackgroundMediaItem = {
+  id?: string;
+  assetId: string;
+  url: string;
+  kind: "image" | "video";
+  name: string;
+  durationSeconds?: number;
+  trimStartSec?: number;
+  trimEndSec?: number;
+  scriptLine?: string;
+};
 export type WorkflowSessionOptions = { subtitles: boolean; style: ExploreFinishStyle; backgroundMusic: boolean; backgroundAssetId?: string | null; backgroundPlayback?: "once" | "repeat"; backgroundVolume?: number; backgroundScope?: "whole" | "demo"; placement?: "bottom" | "middle" | "top"; corrections?: SubtitleCorrection[] };
 export type WorkflowSession = {
   version: 1; ownerId: string; kind: "hook"; section: "create" | "edit" | "schedule";
@@ -19,10 +30,37 @@ export type WorkflowSession = {
   talkingHeadAutoReferenceId?: string | null;
   talkingHeadAutoSound?: boolean;
   talkingHeadDeliveryStyle?: string;
+  talkingHeadAvatarMode?: "full" | "talk_demo" | "sandwich" | "cutout";
+  talkingHeadVoiceId?: string;
+  talkingHeadCutoutLayout?: "bottom_right_fixed" | "bottom_left_fixed" | "center_to_bottom_left" | "corner_hop" | "bottom_center_fixed";
+  talkingHeadCutoutOutline?: boolean;
+  talkingHeadTargetDuration?: 15 | 20 | 30;
+  talkingHeadDemoDuration?: 5 | 10 | 15 | 20 | 30;
+  talkingHeadDemoNotes?: string;
+  talkingHeadSceneSetting?: "influencer_photo" | "bedroom" | "car" | "desk" | "cafe" | "outdoor";
+  talkingHeadFromScratch?: boolean;
+  talkingHeadBurnCaptions?: boolean;
+  talkingHeadCaptionStyle?: "clean" | "bold-box" | "active-word";
+  talkingHeadDemoScript?: string;
+  talkingHeadOutroScript?: string;
+  talkingHeadBackgroundMedia?: WorkflowSessionBackgroundMediaItem[];
+  talkingHeadScriptVariants?: Array<{
+    label: string;
+    angle: string;
+    hookScript: string;
+    demoScript?: string;
+    outroScript?: string;
+    deliveryStyle?: string;
+    beatLines?: string[];
+  }>;
+  talkingHeadActiveVariantIndex?: number;
+  talkingHeadGenerateAllVariants?: boolean;
   talkingHeadScriptMode?: boolean;
   talkingHeadScriptReviewed?: boolean;
   talkingHeadScriptSource?: string;
   talkingHeadRemixDirections?: { frameAssetId: string; text: string };
+  timelineBlocks?: ExploreTimelineBlock[];
+  imageOverlays?: ExploreImageOverlay[];
   options: WorkflowSessionOptions; scheduleDraft: WorkflowScheduleDraft;
 };
 export type WorkflowSessionMediaRole = "source" | "demo" | "demoAudio";
@@ -30,14 +68,16 @@ export type WorkflowSessionAssets = { source: MediaAsset | null; demo: MediaAsse
 export type WorkflowSessionProblems = Partial<Record<WorkflowSessionMediaRole, string>>;
 export const WORKFLOW_SESSION_STORAGE_VERSION = 1;
 const MAX_SESSION_BYTES = 512 * 1024;
-const keys = ["version", "ownerId", "kind", "section", "sourceMode", "sourceAssetId", "generatedAssetId", "generatedSelectionCleared", "demoAssetId", "demoAudioAssetId", "demoAudioPlayback", "demoFraming", "pendingSource", "pendingDemo", "pendingDemoAudio", "instructions", "generationSettings", "localReferences", "options", "scheduleDraft", "talkingReferenceId", "talkingHeadAutoReferenceId", "talkingHeadAutoSound", "talkingHeadDeliveryStyle", "referenceInstructions", "talkingHeadScriptMode", "talkingHeadScriptReviewed", "talkingHeadScriptSource", "talkingHeadRemixDirections"];
+const keys = ["version", "ownerId", "kind", "section", "sourceMode", "sourceAssetId", "generatedAssetId", "generatedSelectionCleared", "demoAssetId", "demoAudioAssetId", "demoAudioPlayback", "demoFraming", "pendingSource", "pendingDemo", "pendingDemoAudio", "instructions", "generationSettings", "localReferences", "options", "scheduleDraft", "talkingReferenceId", "talkingHeadAutoReferenceId", "talkingHeadAutoSound", "talkingHeadDeliveryStyle", "talkingHeadAvatarMode", "talkingHeadVoiceId", "talkingHeadCutoutLayout", "talkingHeadCutoutOutline", "talkingHeadTargetDuration", "talkingHeadDemoDuration", "talkingHeadDemoNotes", "talkingHeadSceneSetting", "talkingHeadFromScratch", "talkingHeadBurnCaptions", "talkingHeadCaptionStyle", "talkingHeadDemoScript", "talkingHeadOutroScript", "talkingHeadBackgroundMedia", "talkingHeadScriptVariants", "talkingHeadActiveVariantIndex", "talkingHeadGenerateAllVariants", "referenceInstructions", "talkingHeadScriptMode", "talkingHeadScriptReviewed", "talkingHeadScriptSource", "talkingHeadRemixDirections", "timelineBlocks", "imageOverlays"];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const fields = (value: Record<string, unknown>, allowed: string[]) => Object.keys(value).every(key => allowed.includes(key));
 const invalid = () => new Error("This saved workflow could not be verified. Retry recovery or reset the saved workflow; its generation and scheduling requests are kept separately.");
 const assetId = (value: unknown) => value === null ? null : isExploreUuid(value) ? value.toLowerCase() : (() => { throw invalid(); })();
 
-export function workflowSessionStorageKey(ownerId: string): string {
-  return `ugc-explore:workflow-session:v1:${encodeURIComponent(ownerId)}:hook`;
+export type WorkflowSessionScope = "hook" | "cutout";
+
+export function workflowSessionStorageKey(ownerId: string, scope: WorkflowSessionScope = "hook"): string {
+  return `ugc-explore:workflow-session:v1:${encodeURIComponent(ownerId)}:${scope}`;
 }
 export function createWorkflowSession(ownerId: string, settings = createWorkflowGenerationSettings()): WorkflowSession {
   return { version: 1, ownerId, kind: "hook", section: "create", sourceMode: "generate", sourceAssetId: null, generatedAssetId: null, generatedSelectionCleared: false,
@@ -61,10 +101,95 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
       value.options.backgroundVolume !== undefined && (typeof value.options.backgroundVolume !== "number" || !Number.isFinite(value.options.backgroundVolume) || value.options.backgroundVolume < 0 || value.options.backgroundVolume > 1) ||
       value.options.backgroundScope !== undefined && value.options.backgroundScope !== "whole" && value.options.backgroundScope !== "demo") throw invalid();
   const scheduleDraft = readFormatScheduleDraft(JSON.stringify({ version: 1, key: "workflow-session", draft: value.scheduleDraft }), "workflow-session");
-  if (value.talkingReferenceId !== undefined && value.talkingReferenceId !== null && (typeof value.talkingReferenceId !== "string" || !/^talking-[a-z0-9-]{1,80}$/.test(value.talkingReferenceId))) throw invalid();
-  if (value.talkingHeadAutoReferenceId !== undefined && value.talkingHeadAutoReferenceId !== null && (typeof value.talkingHeadAutoReferenceId !== "string" || !/^talking-[a-z0-9-]{1,80}$/.test(value.talkingHeadAutoReferenceId))) throw invalid();
+  if (value.talkingReferenceId !== undefined && value.talkingReferenceId !== null && (typeof value.talkingReferenceId !== "string" || !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(value.talkingReferenceId))) throw invalid();
+  if (value.talkingHeadAutoReferenceId !== undefined && value.talkingHeadAutoReferenceId !== null && (typeof value.talkingHeadAutoReferenceId !== "string" || !/^[a-z0-9][a-z0-9_-]{1,79}$/.test(value.talkingHeadAutoReferenceId))) throw invalid();
   if (value.talkingHeadAutoSound !== undefined && typeof value.talkingHeadAutoSound !== "boolean") throw invalid();
   if (value.talkingHeadDeliveryStyle !== undefined && (typeof value.talkingHeadDeliveryStyle !== "string" || value.talkingHeadDeliveryStyle.length > 240 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadDeliveryStyle))) throw invalid();
+  if (value.talkingHeadAvatarMode !== undefined && !["full", "talk_demo", "sandwich", "cutout"].includes(String(value.talkingHeadAvatarMode))) throw invalid();
+  if (value.talkingHeadVoiceId !== undefined && (typeof value.talkingHeadVoiceId !== "string" || (value.talkingHeadVoiceId !== "" && !/^[\w-]{1,100}$/.test(value.talkingHeadVoiceId)))) throw invalid();
+  if (value.talkingHeadCutoutLayout !== undefined && !["bottom_right_fixed", "bottom_left_fixed", "center_to_bottom_left", "corner_hop", "bottom_center_fixed"].includes(String(value.talkingHeadCutoutLayout))) throw invalid();
+  if (value.talkingHeadCutoutOutline !== undefined && typeof value.talkingHeadCutoutOutline !== "boolean") throw invalid();
+  if (value.talkingHeadTargetDuration !== undefined && value.talkingHeadTargetDuration !== 15 && value.talkingHeadTargetDuration !== 20 && value.talkingHeadTargetDuration !== 30) throw invalid();
+  if (value.talkingHeadDemoDuration !== undefined && ![5, 10, 15, 20, 30].includes(Number(value.talkingHeadDemoDuration))) throw invalid();
+  if (value.talkingHeadDemoNotes !== undefined && (typeof value.talkingHeadDemoNotes !== "string" || value.talkingHeadDemoNotes.length > 600 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadDemoNotes))) throw invalid();
+  if (value.talkingHeadSceneSetting !== undefined && !["influencer_photo", "bedroom", "car", "desk", "cafe", "outdoor"].includes(String(value.talkingHeadSceneSetting))) throw invalid();
+  if (value.talkingHeadFromScratch !== undefined && typeof value.talkingHeadFromScratch !== "boolean") throw invalid();
+  if (value.talkingHeadBurnCaptions !== undefined && typeof value.talkingHeadBurnCaptions !== "boolean") throw invalid();
+  if (value.talkingHeadCaptionStyle !== undefined && !["clean", "bold-box", "active-word"].includes(String(value.talkingHeadCaptionStyle))) throw invalid();
+  if (value.talkingHeadDemoScript !== undefined && (typeof value.talkingHeadDemoScript !== "string" || value.talkingHeadDemoScript.length > 3000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadDemoScript))) throw invalid();
+  if (value.talkingHeadOutroScript !== undefined && (typeof value.talkingHeadOutroScript !== "string" || value.talkingHeadOutroScript.length > 3000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadOutroScript))) throw invalid();
+  let talkingHeadBackgroundMedia: WorkflowSession["talkingHeadBackgroundMedia"];
+  if (value.talkingHeadBackgroundMedia !== undefined) {
+    if (!Array.isArray(value.talkingHeadBackgroundMedia) || value.talkingHeadBackgroundMedia.length > 18) throw invalid();
+    const controlChars = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u;
+    const parsedBg: WorkflowSessionBackgroundMediaItem[] = [];
+    for (const item of value.talkingHeadBackgroundMedia) {
+      if (!object(item) || !fields(item, ["id", "assetId", "url", "kind", "name", "durationSeconds", "trimStartSec", "trimEndSec", "scriptLine"])) throw invalid();
+      if (!isExploreUuid(item.assetId)) throw invalid();
+      if (
+        typeof item.url !== "string" ||
+        !(item.url.startsWith("https://") || (item.url.startsWith("/") && !item.url.startsWith("//"))) ||
+        item.url.length > 2048 ||
+        controlChars.test(item.url)
+      ) throw invalid();
+      if (item.kind !== "image" && item.kind !== "video") throw invalid();
+      if (typeof item.name !== "string" || item.name.length > 260 || controlChars.test(item.name)) throw invalid();
+      if (item.id !== undefined && (typeof item.id !== "string" || item.id.length < 1 || item.id.length > 128 || controlChars.test(item.id))) throw invalid();
+      if (item.durationSeconds !== undefined && (typeof item.durationSeconds !== "number" || !Number.isFinite(item.durationSeconds) || item.durationSeconds <= 0 || item.durationSeconds > 60)) throw invalid();
+      if (item.trimStartSec !== undefined && (item.kind !== "video" || typeof item.trimStartSec !== "number" || !Number.isFinite(item.trimStartSec) || item.trimStartSec < 0 || item.trimStartSec > 60)) throw invalid();
+      if (item.trimEndSec !== undefined && (item.kind !== "video" || typeof item.trimEndSec !== "number" || !Number.isFinite(item.trimEndSec) || item.trimEndSec <= 0 || item.trimEndSec > 60.1)) throw invalid();
+      if (typeof item.trimStartSec === "number" && typeof item.trimEndSec === "number" && item.trimEndSec <= item.trimStartSec) throw invalid();
+      if (item.scriptLine !== undefined && (typeof item.scriptLine !== "string" || item.scriptLine.length > 300 || controlChars.test(item.scriptLine))) throw invalid();
+      parsedBg.push({
+        ...(item.id !== undefined ? { id: item.id } : {}),
+        assetId: item.assetId.toLowerCase(),
+        url: item.url,
+        kind: item.kind,
+        name: item.name,
+        ...(item.durationSeconds !== undefined ? { durationSeconds: item.durationSeconds } : {}),
+        ...(item.trimStartSec !== undefined ? { trimStartSec: item.trimStartSec } : {}),
+        ...(item.trimEndSec !== undefined ? { trimEndSec: item.trimEndSec } : {}),
+        ...(item.scriptLine !== undefined ? { scriptLine: item.scriptLine } : {}),
+      });
+    }
+    if (parsedBg.length > 0) talkingHeadBackgroundMedia = parsedBg;
+  }
+  let talkingHeadScriptVariants: WorkflowSession["talkingHeadScriptVariants"];
+  if (value.talkingHeadScriptVariants !== undefined) {
+    if (!Array.isArray(value.talkingHeadScriptVariants) || value.talkingHeadScriptVariants.length > 4) throw invalid();
+    const controlChars = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u;
+    const parsedVariants: NonNullable<WorkflowSession["talkingHeadScriptVariants"]> = [];
+    for (const item of value.talkingHeadScriptVariants) {
+      if (!object(item) || !fields(item, ["label", "angle", "hookScript", "demoScript", "outroScript", "deliveryStyle", "beatLines"])) throw invalid();
+      if (typeof item.label !== "string" || item.label.length > 80 || controlChars.test(item.label)) throw invalid();
+      if (typeof item.angle !== "string" || item.angle.length > 160 || controlChars.test(item.angle)) throw invalid();
+      if (typeof item.hookScript !== "string" || item.hookScript.length > 3000 || controlChars.test(item.hookScript)) throw invalid();
+      if (item.demoScript !== undefined && (typeof item.demoScript !== "string" || item.demoScript.length > 3000 || controlChars.test(item.demoScript))) throw invalid();
+      if (item.outroScript !== undefined && (typeof item.outroScript !== "string" || item.outroScript.length > 3000 || controlChars.test(item.outroScript))) throw invalid();
+      if (item.deliveryStyle !== undefined && (typeof item.deliveryStyle !== "string" || item.deliveryStyle.length > 240 || controlChars.test(item.deliveryStyle))) throw invalid();
+      let beatLines: string[] | undefined;
+      if (item.beatLines !== undefined) {
+        if (!Array.isArray(item.beatLines) || item.beatLines.length > 18) throw invalid();
+        beatLines = [];
+        for (const line of item.beatLines) {
+          if (typeof line !== "string" || line.length > 300 || controlChars.test(line)) throw invalid();
+          beatLines.push(line);
+        }
+      }
+      parsedVariants.push({
+        label: item.label,
+        angle: item.angle,
+        hookScript: item.hookScript,
+        ...(item.demoScript !== undefined ? { demoScript: item.demoScript } : {}),
+        ...(item.outroScript !== undefined ? { outroScript: item.outroScript } : {}),
+        ...(item.deliveryStyle !== undefined ? { deliveryStyle: item.deliveryStyle } : {}),
+        ...(beatLines ? { beatLines } : {}),
+      });
+    }
+    if (parsedVariants.length > 0) talkingHeadScriptVariants = parsedVariants;
+  }
+  if (value.talkingHeadActiveVariantIndex !== undefined && (typeof value.talkingHeadActiveVariantIndex !== "number" || !Number.isInteger(value.talkingHeadActiveVariantIndex) || value.talkingHeadActiveVariantIndex < 0 || value.talkingHeadActiveVariantIndex > 3)) throw invalid();
+  if (value.talkingHeadGenerateAllVariants !== undefined && typeof value.talkingHeadGenerateAllVariants !== "boolean") throw invalid();
   if (value.referenceInstructions !== undefined && (typeof value.referenceInstructions !== "string" || value.referenceInstructions.length > 8000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.referenceInstructions))) throw invalid();
   if (!scheduleDraft) throw invalid();
   if (value.talkingHeadScriptMode !== undefined && typeof value.talkingHeadScriptMode !== "boolean") throw invalid();
@@ -88,6 +213,8 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
     if (!object(value.demoFraming) || !fields(value.demoFraming, ["frame", "aspect"]) || typeof value.demoFraming.aspect !== "number" || !Number.isFinite(value.demoFraming.aspect) || value.demoFraming.aspect <= 0 || !demoAssetId) throw invalid();
     demoFraming = { frame: parseDemoFraming(value.demoFraming.frame), aspect: value.demoFraming.aspect };
   }
+  const timelineBlocks = value.timelineBlocks !== undefined ? parseExploreTimelineBlocks(value.timelineBlocks, Boolean(demoAssetId)) : undefined;
+  const imageOverlays = value.imageOverlays !== undefined ? parseExploreImageOverlays(value.imageOverlays) : undefined;
   const options: WorkflowSessionOptions = { subtitles: value.options.subtitles, style: value.options.style as ExploreFinishStyle,
     backgroundMusic: value.options.backgroundMusic, placement: (value.options.placement ?? "bottom") as WorkflowSessionOptions["placement"],
     ...(value.options.backgroundAssetId !== undefined ? { backgroundAssetId: assetId(value.options.backgroundAssetId) } : {}),
@@ -104,11 +231,30 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
     ...(value.talkingHeadAutoReferenceId !== undefined ? { talkingHeadAutoReferenceId: value.talkingHeadAutoReferenceId as string | null } : {}),
     ...(value.talkingHeadAutoSound !== undefined ? { talkingHeadAutoSound: value.talkingHeadAutoSound as boolean } : {}),
     ...(value.talkingHeadDeliveryStyle !== undefined ? { talkingHeadDeliveryStyle: value.talkingHeadDeliveryStyle as string } : {}),
+    ...(value.talkingHeadAvatarMode !== undefined ? { talkingHeadAvatarMode: value.talkingHeadAvatarMode as WorkflowSession["talkingHeadAvatarMode"] } : {}),
+    ...(value.talkingHeadVoiceId !== undefined ? { talkingHeadVoiceId: value.talkingHeadVoiceId as string } : {}),
+    ...(value.talkingHeadCutoutLayout !== undefined ? { talkingHeadCutoutLayout: value.talkingHeadCutoutLayout as WorkflowSession["talkingHeadCutoutLayout"] } : {}),
+    ...(value.talkingHeadCutoutOutline !== undefined ? { talkingHeadCutoutOutline: value.talkingHeadCutoutOutline as boolean } : {}),
+    ...(value.talkingHeadTargetDuration !== undefined ? { talkingHeadTargetDuration: value.talkingHeadTargetDuration as WorkflowSession["talkingHeadTargetDuration"] } : {}),
+    ...(value.talkingHeadDemoDuration !== undefined ? { talkingHeadDemoDuration: value.talkingHeadDemoDuration as WorkflowSession["talkingHeadDemoDuration"] } : {}),
+    ...(value.talkingHeadDemoNotes !== undefined ? { talkingHeadDemoNotes: value.talkingHeadDemoNotes as string } : {}),
+    ...(value.talkingHeadSceneSetting !== undefined ? { talkingHeadSceneSetting: value.talkingHeadSceneSetting as WorkflowSession["talkingHeadSceneSetting"] } : {}),
+    ...(value.talkingHeadFromScratch !== undefined ? { talkingHeadFromScratch: value.talkingHeadFromScratch as boolean } : {}),
+    ...(value.talkingHeadBurnCaptions !== undefined ? { talkingHeadBurnCaptions: value.talkingHeadBurnCaptions as boolean } : {}),
+    ...(value.talkingHeadCaptionStyle !== undefined ? { talkingHeadCaptionStyle: value.talkingHeadCaptionStyle as WorkflowSession["talkingHeadCaptionStyle"] } : {}),
+    ...(value.talkingHeadDemoScript !== undefined ? { talkingHeadDemoScript: value.talkingHeadDemoScript as string } : {}),
+    ...(value.talkingHeadOutroScript !== undefined ? { talkingHeadOutroScript: value.talkingHeadOutroScript as string } : {}),
+    ...(talkingHeadBackgroundMedia ? { talkingHeadBackgroundMedia } : {}),
+    ...(talkingHeadScriptVariants ? { talkingHeadScriptVariants } : {}),
+    ...(value.talkingHeadActiveVariantIndex !== undefined ? { talkingHeadActiveVariantIndex: value.talkingHeadActiveVariantIndex as number } : {}),
+    ...(value.talkingHeadGenerateAllVariants !== undefined ? { talkingHeadGenerateAllVariants: value.talkingHeadGenerateAllVariants as boolean } : {}),
     ...(value.referenceInstructions !== undefined ? { referenceInstructions: value.referenceInstructions as string } : {}),
     ...(value.talkingHeadScriptMode !== undefined ? { talkingHeadScriptMode: value.talkingHeadScriptMode as boolean } : {}),
     ...(value.talkingHeadScriptReviewed !== undefined ? { talkingHeadScriptReviewed: value.talkingHeadScriptReviewed as boolean } : {}),
     ...(scriptSource !== undefined ? { talkingHeadScriptSource: scriptSource } : {}),
-    ...(talkingHeadRemixDirections ? { talkingHeadRemixDirections } : {}) };
+    ...(talkingHeadRemixDirections ? { talkingHeadRemixDirections } : {}),
+    ...(timelineBlocks?.length ? { timelineBlocks } : {}),
+    ...(imageOverlays?.length ? { imageOverlays } : {}) };
 }
 export function readWorkflowSession(raw: string | null, ownerId: string): WorkflowSession | null {
   if (raw === null) return null;

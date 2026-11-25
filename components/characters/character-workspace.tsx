@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, History } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import type { CreatorReference } from "@/lib/ai-studio/creator-references";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
 import {
   buildCharacterSheetPrompt,
@@ -214,6 +215,27 @@ function CharacterStudioScreen({
     [builder],
   );
 
+  const handleSelectPresetReference = useCallback(
+    (preset: CreatorReference) => {
+      builder.touchSession();
+      builder.generate.reset();
+      setErrorMessage(null);
+      setAnchorReference((current) =>
+        current?.source === "preset" && current.id === preset.id
+          ? null
+          : {
+              id: preset.id,
+              label: "Vidmake creator",
+              previewUrl: preset.src,
+              source: "preset",
+              presetSrc: preset.src,
+              presetFileName: preset.fileName,
+            },
+      );
+    },
+    [builder],
+  );
+
   const handleSelectSavedCharacter = useCallback(
     (character: PublicCharacter) => {
       builder.touchSession();
@@ -287,10 +309,8 @@ function CharacterStudioScreen({
       setReferencePending(true);
       try {
         await builder.generate.mutateAsync(builder.session.pendingRequest);
-      } catch (error) {
-        setErrorMessage(
-          error instanceof Error ? error.message : "Could not retry the previous generation.",
-        );
+      } catch {
+        // React Query stores the error in builder.generate.error (rendered once in the top alert).
       } finally {
         setUploadingReferences(false);
         setReferencePending(false);
@@ -334,16 +354,26 @@ function CharacterStudioScreen({
       let referenceImageAssetId: string | undefined;
 
       if (anchorReference) {
-        if (anchorReference.source === "upload") {
+        if (anchorReference.source === "upload" || anchorReference.source === "preset") {
           let uploadedAssetId = uploadedAssetIds.current.get(anchorReference.id);
           if (!uploadedAssetId) {
-            if (!anchorReference.file) {
+            let sourceFile = anchorReference.file;
+            if (!sourceFile && anchorReference.source === "preset" && anchorReference.presetSrc) {
+              const presetResponse = await fetch(anchorReference.presetSrc);
+              if (!presetResponse.ok) {
+                throw new Error("Could not load the selected Vidmake creator photo.");
+              }
+              const blob = await presetResponse.blob();
+              sourceFile = new File(
+                [blob],
+                anchorReference.presetFileName ?? `${anchorReference.id}.png`,
+                { type: blob.type || "image/png" },
+              );
+            }
+            if (!sourceFile) {
               throw new Error("Upload the reference photo again before generating.");
             }
-            const prepared = await studioReferenceFile(
-              anchorReference.file,
-              anchorReference.file.name,
-            );
+            const prepared = await studioReferenceFile(sourceFile, sourceFile.name);
             const uploaded = await uploadAIStudioReferenceMedia(
               prepared,
               "image",
@@ -424,7 +454,10 @@ function CharacterStudioScreen({
   const isBusy =
     builder.generate.isPending || builder.inProgress || builder.restoring || uploadingReferences;
 
-  const historyImages = builder.history.data?.pages.flatMap((page) => page.images) ?? [];
+  const historyImages = builder.historyImages;
+  const activeGenerateError = builder.generate.error?.message ?? null;
+  const activeSaveError = builder.select.error?.message ?? null;
+  const activeStatusError = builder.inProgress && builder.jobs.error ? builder.jobs.error.message : null;
 
   const generateBlocked = Boolean(
     !retryingPreviousRequest &&
@@ -448,7 +481,7 @@ function CharacterStudioScreen({
 
   return (
     <div className={styles.studioRoot}>
-      {errorMessage && (
+      {errorMessage && errorMessage !== activeGenerateError && (
         <div className="bg-red-950/80 border-b border-red-800 text-red-200 px-4 py-2.5 text-xs flex justify-between items-center z-50">
           <span>{errorMessage}</span>
           <button
@@ -461,15 +494,55 @@ function CharacterStudioScreen({
         </div>
       )}
 
-      {builder.generate.error && (
-        <div className="bg-amber-950/80 border-b border-amber-800 text-amber-200 px-4 py-2.5 text-xs flex justify-between items-center z-50">
-          <span>{builder.generate.error.message}</span>
+      {activeGenerateError && (
+        <div className="bg-amber-950/80 border-b border-amber-800 text-amber-200 px-4 py-2.5 text-xs flex justify-between items-center gap-3 z-50">
+          <span>{activeGenerateError}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            {retryingPreviousRequest ? (
+              <button
+                type="button"
+                className="rounded border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-900/60"
+                onClick={() => {
+                  setErrorMessage(null);
+                  builder.discardPendingRequest();
+                }}
+              >
+                Discard
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="text-amber-400 hover:text-white font-bold"
+              onClick={() => builder.generate.reset()}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeSaveError && (
+        <div role="alert" className="bg-red-950/80 border-b border-red-800 text-red-200 px-4 py-2.5 text-xs flex justify-between items-center z-50">
+          <span>{activeSaveError}</span>
           <button
             type="button"
-            className="text-amber-400 hover:text-white font-bold ml-4"
-            onClick={() => builder.generate.reset()}
+            className="text-red-400 hover:text-white font-bold ml-4"
+            onClick={() => builder.select.reset()}
           >
             ×
+          </button>
+        </div>
+      )}
+
+      {activeStatusError && (
+        <div role="alert" className="bg-amber-950/80 border-b border-amber-800 text-amber-200 px-4 py-2.5 text-xs flex justify-between items-center gap-3 z-50">
+          <span>{activeStatusError}</span>
+          <button
+            type="button"
+            className="rounded border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-900/60 shrink-0"
+            onClick={() => void builder.jobs.refetch()}
+          >
+            Retry status
           </button>
         </div>
       )}
@@ -503,6 +576,7 @@ function CharacterStudioScreen({
           onToggleSkill={handleToggleSkill}
           anchorReference={anchorReference}
           onUploadReferenceFile={handleUploadReferenceFile}
+          onSelectPresetReference={handleSelectPresetReference}
           onSelectSavedCharacter={handleSelectSavedCharacter}
           onClearAnchorReference={handleClearAnchorReference}
           savedCharacters={savedCharacters}
@@ -516,6 +590,14 @@ function CharacterStudioScreen({
           maxBatchSize={access?.affordableImageCount ?? 3}
           isGenerating={isBusy}
           onGenerate={() => void handleGenerate()}
+          onDiscardPending={
+            retryingPreviousRequest
+              ? () => {
+                  setErrorMessage(null);
+                  builder.discardPendingRequest();
+                }
+              : undefined
+          }
           availabilityMessage={generateBlocked ? access?.message : null}
           generateDisabled={generateBlocked || inputIncomplete}
           generateLabel={retryingPreviousRequest ? "Retry previous request" : undefined}

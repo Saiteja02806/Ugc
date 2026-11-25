@@ -11,6 +11,7 @@ const imports={
   'next/image':{default:'Image'},
   'lucide-react':{Bookmark:'Bookmark',LayoutGrid:'LayoutGrid'},
   '@/components/ui/spinner':{Spinner:'Spinner'},
+  '@/components/ui/loading-indicator':{LoadingIndicator:'LoadingIndicator'},
   '@/lib/characters/studio-showcase':{STUDIO_HERO_FAN_CARDS,STUDIO_SHOWCASE_ITEMS},
   './image-download-button':{ImageDownloadButton:'Download'},
   './influencer-studio.module.css':{default:new Proxy({},{get:(_,key)=>key})},

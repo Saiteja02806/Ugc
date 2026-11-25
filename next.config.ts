@@ -22,6 +22,8 @@ const landingPreviewPaths = [
 const exploreCoverPaths = [
   "/explore/covers/talking-head-demo-promo-a4aa6e943cf2.mp4",
   "/explore/covers/talking-head-demo-promo-opening-c51c9e41d21c.webp",
+  "/explore/covers/cutout-explainer-promo-5d716eecd63a.mp4",
+  "/explore/covers/cutout-explainer-promo-opening-e464c1ef413a.webp",
   "/explore/covers/hook-video-promo-31c869823edc.mp4",
   "/explore/covers/hook-video-promo-opening-5ac8b093365d.webp",
   "/explore/covers/wall-of-text-promo-e3d92b47d085.mp4",

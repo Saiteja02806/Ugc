@@ -16,8 +16,10 @@ export function canonicalHookSource(value: unknown): CanonicalHookSource | null 
     const url = new URL(value.trim());
     if (url.protocol !== "https:" || url.port || url.username || url.password) return null;
     if (["instagram.com", "www.instagram.com"].includes(url.hostname)) {
-      const match = url.pathname.match(/^\/(reel|p)\/([A-Za-z0-9_-]+)\/?$/);
-      return match ? { platform: "instagram", url: `https://www.instagram.com/${match[1]}/${match[2]}/` } : null;
+      const match = url.pathname.match(/^\/(reels?|p)\/([A-Za-z0-9_-]+)\/?$/);
+      if (!match) return null;
+      const kind = match[1] === "reels" ? "reel" : match[1];
+      return { platform: "instagram", url: `https://www.instagram.com/${kind}/${match[2]}/` };
     }
     if (["tiktok.com", "www.tiktok.com"].includes(url.hostname)) {
       const match = url.pathname.match(/^\/@([A-Za-z0-9._-]+)\/video\/(\d+)\/?$/);

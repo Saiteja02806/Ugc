@@ -120,6 +120,7 @@ test("ReferenceSourceAction avoids per-card freshOnMount billing refetches and i
         return { isSuccess: true, data: { isActive: false, planKey: "free" } };
       },
       canOpenReferenceSource: () => false,
+      isReferenceSourceAccessChecking: () => false,
       useState: () => [openState, (value) => { openState = value; }],
       cn: (...values) => values.filter(Boolean).join(" "),
       studio: {},
@@ -168,6 +169,12 @@ test("GET /api/explore/recreate-references supports optional ?format= filtering 
   const archived = [{ id: "h-arch", format: "hook" }];
   const route = loadTs("app/api/explore/recreate-references/route.ts", {
     "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
+    "@/lib/billing/policy": { isPaidBillingPlan: (planKey) => ["starter", "growth", "startup"].includes(planKey) },
+    "@/lib/billing/subscription-db": { getUserSubscription: async () => ({ isActive: true, planKey: "growth" }) },
+    "@/lib/explore/recreate-types": { RECREATE_FORMATS: ["hook", "wall_text", "slideshow"] },
+    "@/lib/explore/video-reference-feed": {
+      buildFreeReferencePreviewPayload: (items) => ({ items, hasLockedReferences: false, totalCount: items.length }),
+    },
     "@/lib/firebase/server-auth": {
       FirebaseAuthRequestError: class extends Error { status = 401; },
       requireFirebaseUser: async () => ({ uid: "u1" }),

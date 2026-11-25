@@ -16,7 +16,7 @@ export function ProductUpdatesWorkspace() {
       <div className="mx-auto w-full max-w-[1120px]">
         <header className="flex items-center justify-between gap-4">
           <Link
-            href="/dashboard"
+            href="/explore"
             className="group inline-flex h-9 items-center gap-2 rounded-control px-2 text-sm font-semibold text-muted transition-colors hover:bg-card-muted hover:text-foreground-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2"
           >
             <ArrowLeft

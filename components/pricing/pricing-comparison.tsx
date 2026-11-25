@@ -17,20 +17,20 @@ type FeatureRow = {
   growth: string | boolean;
   label: string;
   starter: string | boolean;
+  startup: string | boolean;
 };
 
 
 const featureMatrix: FeatureRow[] = [
-  { label: "Daily slideshow concepts in Trending", free: "Not offered", starter: true, growth: true },
-  { label: "Hook, text-led video & slideshow creation in Explore", free: "Not offered", starter: true, growth: true },
-  { label: "Review, edit & demo library", free: "Not offered", starter: true, growth: true },
-  { label: "Download finished assets", free: "Not offered", starter: true, growth: true },
-  { label: "Connect Instagram, TikTok & YouTube", free: "Not offered", starter: true, growth: true },
-  { label: "Saved captions with the finished asset", free: "Not offered", starter: true, growth: true },
-  { label: "Video editing and export", free: "Not offered", starter: true, growth: true },
-  { label: "AI Studio images & videos", free: "Not offered", starter: "Uses shared credits", growth: "Uses shared credits" },
-  { label: "AI character generation", free: "Not offered", starter: "Uses shared credits", growth: "Uses shared credits" },
-  { label: "Connected-account analytics", free: "Not offered", starter: true, growth: true },
+  { label: "Talking Head + Demo & Cutout explainer", free: "Not offered", starter: true, growth: true, startup: true },
+  { label: "Hook video, Text on screen & Slideshows", free: "Not offered", starter: true, growth: true, startup: true },
+  { label: "Full viral reference library & TikTok/Instagram source links", free: "Not offered", starter: true, growth: true, startup: true },
+  { label: "AI Studio images & videos (Seedream 5.5, Kling, Avatar 6 & more)", free: "Not offered", starter: "Uses shared credits", growth: "Uses shared credits", startup: "Uses shared credits" },
+  { label: "AI character & turnaround sheet generation", free: "Not offered", starter: "Uses shared credits", growth: "Uses shared credits", startup: "Uses shared credits" },
+  { label: "Video editing, demo stitching, captions & export", free: "Not offered", starter: true, growth: true, startup: true },
+  { label: "Connect Instagram, TikTok & YouTube", free: "Not offered", starter: true, growth: true, startup: true },
+  { label: "24-hour direct scheduling & saved captions", free: "Not offered", starter: true, growth: true, startup: true },
+  { label: "Connected-account analytics", free: "Not offered", starter: true, growth: true, startup: true },
 ];
 
 export function PricingComparison({ plans }: PricingComparisonProps) {
@@ -51,7 +51,7 @@ export function PricingComparison({ plans }: PricingComparisonProps) {
             Compare plan features &amp; limits
           </h2>
           <p className="mt-2 text-sm font-normal text-muted">
-            Daily slideshow allowances and custom AI credits are separate. Review each output before you download it.
+            Every paid plan unlocks all Explore workflows, the full reference library, and direct scheduling. Credits are shared across videos, images, and AI characters.
           </p>
         </div>
 
@@ -157,21 +157,41 @@ export function PricingComparison({ plans }: PricingComparisonProps) {
                 </tr>
                 <tr className="hover:bg-card-muted/30 transition-colors">
                   <th scope="row" className="px-5 py-3.5 text-xs font-normal text-muted">
-                    4-second Omni Flash videos
+                    4-second Hook videos (Kling Motion Control · 1 credit/s)
                   </th>
                   {plans.map((plan) => (
                     <td key={plan.slug} className={cn("px-4 py-3.5 text-center text-xs font-semibold text-foreground-strong", plan.highlighted ? "bg-primary/[0.04] text-primary" : "")}>
-                      {plan.sharedMonthlyCredits > 0 ? `${getPlanVideoAllowance(plan.sharedMonthlyCredits).hookVideos} / month` : "Not included"}
+                      {plan.sharedMonthlyCredits > 0 ? `Up to ${getPlanVideoAllowance(plan.sharedMonthlyCredits, "kling_motion_control").hookVideos} / month` : "Not included"}
                     </td>
                   ))}
                 </tr>
                 <tr className="hover:bg-card-muted/30 transition-colors">
                   <th scope="row" className="px-5 py-3.5 text-xs font-normal text-muted">
-                    6-second videos
+                    Talking Head &amp; Cutout (Avatar 6 · 10s on-camera, demo free)
                   </th>
                   {plans.map((plan) => (
                     <td key={plan.slug} className={cn("px-4 py-3.5 text-center text-xs font-semibold text-foreground-strong", plan.highlighted ? "bg-primary/[0.04] text-primary" : "")}>
-                      {plan.sharedMonthlyCredits > 0 ? `${getPlanVideoAllowance(plan.sharedMonthlyCredits).fullVideos} / month` : "Not included"}
+                      {plan.sharedMonthlyCredits > 0 ? `Up to ${getPlanVideoAllowance(plan.sharedMonthlyCredits).talkingHeadVideos} / month` : "Not included"}
+                    </td>
+                  ))}
+                </tr>
+                <tr className="hover:bg-card-muted/30 transition-colors">
+                  <th scope="row" className="px-5 py-3.5 text-xs font-normal text-muted">
+                    AI images, slides &amp; characters (1 credit/image)
+                  </th>
+                  {plans.map((plan) => (
+                    <td key={plan.slug} className={cn("px-4 py-3.5 text-center text-xs font-semibold text-foreground-strong", plan.highlighted ? "bg-primary/[0.04] text-primary" : "")}>
+                      {plan.sharedMonthlyCredits > 0 ? `Up to ${plan.sharedMonthlyCredits.toLocaleString("en-US")} / month` : "Not included"}
+                    </td>
+                  ))}
+                </tr>
+                <tr className="hover:bg-card-muted/30 transition-colors">
+                  <th scope="row" className="px-5 py-3.5 text-xs font-normal text-muted">
+                    Connected Instagram accounts
+                  </th>
+                  {plans.map((plan) => (
+                    <td key={plan.slug} className={cn("px-4 py-3.5 text-center text-xs font-semibold text-foreground-strong", plan.highlighted ? "bg-primary/[0.04] text-primary" : "")}>
+                      {plan.instagramAccounts > 0 ? `Up to ${plan.instagramAccounts}` : "Not included"}
                     </td>
                   ))}
                 </tr>
@@ -189,7 +209,9 @@ export function PricingComparison({ plans }: PricingComparisonProps) {
                           ? row.free
                           : plan.slug === "starter"
                             ? row.starter
-                            : row.growth;
+                            : plan.slug === "growth"
+                              ? row.growth
+                              : row.startup;
 
                       return (
                         <td

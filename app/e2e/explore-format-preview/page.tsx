@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { FormatWorkspace } from "@/components/explore/format-workspace";
 import { getLocalRecreateReferences } from "@/lib/explore/recreate-catalog";
+import { getTalkingHeadReferences } from "@/lib/explore/talking-head-reference-catalog";
 import { getReferenceText } from "@/lib/explore/reference-text-store";
 import type { MediaAsset } from "@/lib/media/types";
 import { HookWorkflowPreview } from "@/components/explore/hook-workflow-preview";
@@ -12,7 +13,10 @@ import { MusicChoicePreview } from "./music-choice-preview";
 export default async function ExploreFormatPreview({ searchParams }: { searchParams: Promise<{ format?: string; sources?: string; legacy?: string; generated?: string; refId?: string; ratio?: string; finished?: string; music?: string }> }) {
   if (process.env.NODE_ENV !== "development") notFound();
   const query = await searchParams;
-  if (query.legacy === "hook" || query.legacy === "phone") return <AppShell activeKey="explore" focusNavigation={query.legacy === "hook"}>{query.legacy === "hook" ? <HookWorkflowPreview /> : <PhoneWorkflowPreview />}</AppShell>;
+  if (query.legacy === "hook" || query.legacy === "phone") {
+    const talkingHeadPreview = query.legacy === "hook" ? getTalkingHeadReferences() : undefined;
+    return <AppShell activeKey="explore" focusNavigation={query.legacy === "hook"}>{query.legacy === "hook" ? <HookWorkflowPreview previewReferences={talkingHeadPreview} /> : <PhoneWorkflowPreview />}</AppShell>;
+  }
   const format = query.format === "slideshow" ? "slideshow" : query.format === "wall_text" ? "wall_text" : "hook";
   // Use real portrait footage to review the usual 9:16 editor, including the
   // browser's intrinsic dimensions. The default remains the landscape fixture.

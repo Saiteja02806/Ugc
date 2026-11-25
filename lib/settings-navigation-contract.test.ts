@@ -63,7 +63,7 @@ test("Business Context is a first-class Settings panel, not a detached workflow"
 });
 
 test("Settings has an explicit close control that returns to the workspace", () => {
-  assert.match(workspace, /function handleCloseSettings\(\)[\s\S]*router\.push\("\/dashboard"\)/);
+  assert.match(workspace, /function handleCloseSettings\(\)[\s\S]*router\.push\("\/explore"\)/);
   assert.match(workspace, /aria-label="Close settings"/);
   assert.match(workspace, /title="Close settings"/);
 });

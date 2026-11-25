@@ -1,6 +1,6 @@
 import { prepareFormatEditForExport } from "./format-edit-draft.ts";
 import { formatTextOverlays, parseExploreFormatEdit, type ExploreFormatEdit } from "../../worker/src/lib/explore-format-edit.ts";
-import { demoFramingPosition, parseDemoFraming, type DemoFraming } from "../../worker/src/lib/explore-finishing-contract.ts";
+import { demoFramingPosition, MAX_EXPLORE_TIMELINE_BLOCKS, parseDemoFraming, type DemoFraming, type ExploreImageBlockMotion, type ExploreImageOverlayPlacement } from "../../worker/src/lib/explore-finishing-contract.ts";
 import { planExploreBackgroundAudio } from "../../worker/src/lib/explore-background-audio.ts";
 import type { ReferenceAudioPreview } from "./reference-audio-preview.ts";
 
@@ -14,9 +14,25 @@ export type SequencePreviewAudio = {
 /** Edits and framing refer to the supplied original source; omit them for an already prepared clip. */
 export type SequencePreviewSegment = {
   id: string; label: string; url: string; durationSeconds: number; width: number; height: number;
+  mediaKind?: "video" | "image";
+  imageMotion?: ExploreImageBlockMotion;
+  muteOriginalAudio?: boolean;
   editing?: ExploreFormatEdit; framing?: DemoFraming | null; addedAudio?: SequencePreviewAudio | null;
   /** A Demo's own paired soundtrack, independent of user-added audio and global opening music. */
   referenceAudio?: SequencePreviewAudio | null;
+};
+export type SequencePreviewImageOverlay = {
+  id: string;
+  url: string;
+  label: string;
+  mediaKind?: "image" | "video";
+  startMs: number;
+  endMs: number;
+  placement: ExploreImageOverlayPlacement;
+  widthFraction: number;
+  x?: number;
+  y?: number;
+  roundedCorners?: boolean;
 };
 export type SequencePreviewEntry = SequencePreviewSegment & {
   startMs: number; durationMs: number; sourceStartMs: number; sourceEndMs: number;
@@ -37,20 +53,20 @@ export function validateSequencePreviewAudio(audio: SequencePreviewAudio) {
   return audio;
 }
 export function createSequencePreviewTimeline(segments: readonly SequencePreviewSegment[]): SequencePreviewTimeline {
-  if (!segments.length || segments.length > 2) throw new Error("Choose an opening clip and, optionally, a demo to preview.");
+  if (!segments.length || segments.length > MAX_EXPLORE_TIMELINE_BLOCKS) throw new Error("Choose an opening clip and, optionally, a demo to preview.");
   let startMs = 0;
   const ids = new Set<string>();
   const entries = segments.map(segment => {
     if (!segment.id || ids.has(segment.id) || !segment.url || !segment.label || !finite(segment.durationSeconds) ||
         segment.durationSeconds <= 0 || segment.durationSeconds > 120 || !finite(segment.width) || !finite(segment.height) ||
-        segment.width < 64 || segment.height < 64 || segment.width > 4096 || segment.height > 4096) {
+        segment.width < 32 || segment.height < 32 || segment.width > 8192 || segment.height > 8192) {
       throw new Error("This preview needs valid clips, durations, and video dimensions.");
     }
     ids.add(segment.id);
-    const editing = segment.editing ? parseExploreFormatEdit(prepareFormatEditForExport(segment.editing)) : undefined;
+    const editing = segment.mediaKind === "image" ? undefined : segment.editing ? parseExploreFormatEdit(prepareFormatEditForExport(segment.editing)) : undefined;
     const sourceStartMs = editing?.trimStartMs ?? 0, sourceEndMs = editing?.trimEndMs ?? Math.round(segment.durationSeconds * 1000);
     if (sourceEndMs > segment.durationSeconds * 1000 + 50) throw new Error(`Review the trim for ${segment.label.toLowerCase()} before previewing.`);
-    const framing = segment.framing ? parseDemoFraming(segment.framing) : undefined;
+    const framing = segment.mediaKind === "image" ? undefined : segment.framing ? parseDemoFraming(segment.framing) : undefined;
     const durationMs = sourceEndMs - sourceStartMs;
     if (durationMs <= 0) throw new Error("Choose a nonempty clip to preview.");
     const entry = { ...segment, editing, framing, addedAudio: segment.addedAudio ? validateSequencePreviewAudio(segment.addedAudio) : null,
@@ -60,6 +76,10 @@ export function createSequencePreviewTimeline(segments: readonly SequencePreview
     return entry;
   });
   return { entries, durationMs: startMs };
+}
+export function sequencePreviewActiveImageOverlays(overlays: readonly SequencePreviewImageOverlay[] | undefined, timeMs: number) {
+  if (!overlays?.length) return [];
+  return overlays.map((overlay, index) => ({ overlay, index })).filter(({ overlay }) => timeMs >= overlay.startMs && timeMs < overlay.endMs);
 }
 /** Reflect the actual preparation/join path without burning anything into the raw preview.
  * An unchanged paired Demo retains its baked track. Prepared paired Demos restart

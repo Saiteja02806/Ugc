@@ -8,7 +8,10 @@ const id = "00000000-0000-4000-8000-000000000001";
 const originalSource = { referenceId: "hook-a", slideId: null, sourceSha256: "a".repeat(64), format: "hook", status: "ready", blocks: [{ text: "A better way to save your time", startMs: 0, endMs: 4000 }], extractedAt: "2026-10-10T12:00:00Z", model: "reviewed-local-ocr", notes: "" };
 class FirebaseAuthRequestError extends Error { constructor(message, status = 401) { super(message); this.status = status; } }
 mock.module("@/lib/firebase/server-auth", { namedExports: { FirebaseAuthRequestError } });
-mock.module("@/lib/ai-studio/server-access", { namedExports: { requireAIStudioProUser: async () => { if (authError) throw authError; return { uid: owner }; } } });
+mock.module("@/lib/ai-studio/server-access", { namedExports: {
+  requireAIStudioProUser: async () => { if (authError) throw authError; return { uid: owner }; },
+  requirePaidExploreRemixUser: async () => { if (authError) throw authError; return { uid: owner }; },
+} });
 mock.module("@/lib/business-profiles/db", { namedExports: { isBusinessProfileOnboardingComplete: () => true, getBusinessProfileForUser: async uid => { profileOwners.push(uid); return profile; } } });
 mock.module("@/lib/explore/reference-text-store", { namedExports: { getReferenceText: (ref, slide, format) => { if (ref !== (source?.referenceId ?? "hook-a") || slide !== null || format && format !== (source?.format ?? "hook")) throw new Error("Foreign source"); return source; } } });
 mock.module("openai", { defaultExport: class OpenAI {

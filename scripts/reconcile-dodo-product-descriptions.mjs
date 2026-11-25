@@ -17,7 +17,7 @@ export const PRODUCTS = [
 ];
 
 export function descriptionFor(plan, interval) {
-  const { hookVideos, fullVideos } = getPlanVideoAllowance(plan.sharedMonthlyCredits);
+  const { hookVideos, fullVideos } = getPlanVideoAllowance(plan.sharedMonthlyCredits, "google_omni");
   const amount = plan.sharedMonthlyCredits.toLocaleString("en-US");
   return `Vidmake ${plan.name}. ${amount} shared AI credits per month for images and videos. ` +
     `Using Omni Flash at 2 credits per second provides up to ${hookVideos} four-second hooks or ${fullVideos} six-second videos, not both. WAN 3.0 and Kling 4.0 use 2 credits per second; Kling 3.0 uses 1; Seedance 2.5 uses 3. ` +

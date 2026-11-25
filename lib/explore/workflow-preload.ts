@@ -27,6 +27,7 @@ export function getPreloadWorkflow(destination: string | null): PreloadWorkflow 
     case "/explore/wall-of-text":
       return "wall_text";
     case "/explore/create-hook":
+    case "/explore/cutout":
       return "talking_head";
     case "/explore/build-character":
       return "character";

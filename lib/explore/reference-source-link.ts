@@ -16,7 +16,20 @@ export function canonicalSlideshowSource(value: unknown): SlideshowSource | null
   } catch { return null; }
 }
 
-export function getReferenceSource(reference: Pick<RecreateReference, "format" | "sourceUrl" | "instagramUrl">) {
+export function getReferenceSource(
+  reference: Pick<
+    RecreateReference,
+    "format" | "sourceUrl" | "instagramUrl" | "sourceLocked" | "sourcePlatform" | "sourceKind"
+  >,
+) {
+  if (reference.sourceLocked && reference.sourcePlatform) {
+    return {
+      url: "",
+      platform: reference.sourcePlatform,
+      kind: reference.sourceKind ?? "post",
+      locked: true as const,
+    };
+  }
   if (reference.format === "slideshow") return canonicalSlideshowSource(reference.sourceUrl);
   if (reference.format === "hook") {
     const source = canonicalHookSource(reference.sourceUrl ?? reference.instagramUrl);

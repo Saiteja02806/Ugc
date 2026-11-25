@@ -1138,7 +1138,7 @@ test("Carousel hold preserves queued jobs and attempts without executing or repo
 });
 
 
-test("Carousel pilot owner can execute a recovered job under the default hold",async()=>{
+test("Former Carousel pilot owner is also held under the default hold so zero Trending workers run",async()=>{
  const old=process.env.AUTOMATIC_CAROUSEL_GENERATION_PAUSED;delete process.env.AUTOMATIC_CAROUSEL_GENERATION_PAUSED;
  try{
   const {CAROUSEL_GENERATION_PILOT_USER_ID}=await import("./lib/carousel-generation-hold.js");
@@ -1147,6 +1147,6 @@ test("Carousel pilot owner can execute a recovered job under the default hold",a
   const done=await processRecoveredWorkerJob({config:createConfig(["generate_carousel"]),jobId:job.id,store,dependencies:{
    runJob:async()=>{calls++;return {ok:true};},enqueueTrendingReconciliation:async()=>undefined,
   }});
-  assert.equal(done,true);assert.equal(calls,1);assert.equal(job.status,"completed");
+  assert.equal(done,false);assert.equal(calls,0);assert.equal(job.status,"queued");
  }finally{if(old===undefined)delete process.env.AUTOMATIC_CAROUSEL_GENERATION_PAUSED;else process.env.AUTOMATIC_CAROUSEL_GENERATION_PAUSED=old;}
 });

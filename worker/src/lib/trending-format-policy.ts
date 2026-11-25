@@ -7,9 +7,12 @@ export function isTrendingGenerationJobDisabled(
   jobType: string,
   userId?: string | null,
 ) {
+  const paused = isAutomaticCarouselGenerationPaused(undefined, userId);
+  if (paused && jobType === "paid_trending_prebuild") {
+    return true;
+  }
   return (
-    (TRENDING_SLIDESHOW_ONLY_ENABLED ||
-      isAutomaticCarouselGenerationPaused(undefined, userId)) &&
+    (TRENDING_SLIDESHOW_ONLY_ENABLED || paused) &&
     [
       "generate_trending_hook_copy",
       "wall_text_content_plan_generation",

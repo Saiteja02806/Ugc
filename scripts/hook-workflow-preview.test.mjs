@@ -96,7 +96,7 @@ test("Talking Head uses the requested compact panel without heading, preview tog
 });
 
 test("the creation form has visible labels and reflows without remounting settings", () => {
-  for (const label of ["Model", "Duration", "Quality", "Videos", "Ratio"]) {
+  for (const label of ["Model", "Duration", "Quality", "Versions", "Ratio"]) {
     assert.ok(composer.includes(`<SettingField label="${label}"`));
   }
   assert.match(composer, /className=\{cn\(creation\.prompt, startingFrameSoundControl && creation\.promptWithAttachments\)\}/);

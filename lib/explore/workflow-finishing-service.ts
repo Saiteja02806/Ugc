@@ -5,7 +5,7 @@ import { FORMAT_TEXT_SEQUENCE_RENDER_VERSION, formatTextEmojiError, formatTextOv
 import { getBackgroundJobForUser, getMissingBackgroundJobStorageEnvVars, type BackgroundJobRecord } from "@/lib/jobs/background-jobs";
 import { dispatchQueuedBackgroundJobForRecovery } from "@/lib/jobs/background-job-service";
 import { getMissingJobQueueEnvVars } from "@/lib/queues/job-queue";
-import { ExploreFinishError, EXPLORE_RENDER_VERSION, DEMO_FRAMING_RENDER_VERSION, EXPLORE_COMPOSITION_RENDER_VERSION, isExploreUuid, parseExploreFinishDraft, type ExploreFinishDraft, type ExploreFinishReceipt } from "@/worker/src/lib/explore-finishing-contract";
+import { ExploreFinishError, EXPLORE_RENDER_VERSION, DEMO_FRAMING_RENDER_VERSION, EXPLORE_COMPOSITION_RENDER_VERSION, EXPLORE_BLOCK_COMPOSITION_RENDER_VERSION, hasExploreVisualComposition, isExploreUuid, parseExploreFinishDraft, type ExploreFinishDraft, type ExploreFinishReceipt } from "@/worker/src/lib/explore-finishing-contract";
 import { SCRIBE_PROVIDER_KEY } from "@/worker/src/subtitles/elevenlabs-contract";
 import { ExploreFinishingRequestStore } from "./workflow-finishing-store";
 import type { SubtitleTranscript } from "@/worker/src/subtitles/contracts";
@@ -38,7 +38,7 @@ export type WorkflowFinishingResult = {
 
 /** Keep normalized drafts and legacy renderer fingerprints identical across clients. */
 export function fingerprintExploreFinish(draft: ExploreFinishDraft) {
-  return createHash("sha256").update(JSON.stringify({ renderer: draft.composition ? EXPLORE_COMPOSITION_RENDER_VERSION : draft.sourceFraming ? "explore-finish-single-pan-v1" : draft.editing ? draft.editing.textOverlays === undefined ? "explore-format-edit-v1" : FORMAT_TEXT_SEQUENCE_RENDER_VERSION : draft.demoFraming ? DEMO_FRAMING_RENDER_VERSION : EXPLORE_RENDER_VERSION,
+  return createHash("sha256").update(JSON.stringify({ renderer: hasExploreVisualComposition(draft) ? EXPLORE_BLOCK_COMPOSITION_RENDER_VERSION : draft.composition ? EXPLORE_COMPOSITION_RENDER_VERSION : draft.sourceFraming ? "explore-finish-single-pan-v1" : draft.editing ? draft.editing.textOverlays === undefined ? "explore-format-edit-v1" : FORMAT_TEXT_SEQUENCE_RENDER_VERSION : draft.demoFraming ? DEMO_FRAMING_RENDER_VERSION : EXPLORE_RENDER_VERSION,
     transcription: draft.subtitles ? SCRIBE_PROVIDER_KEY : null, draft })).digest("hex");
 }
 

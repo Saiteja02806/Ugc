@@ -156,14 +156,39 @@ export function createScribeTranscriptionProvider(apiKey: string, fetcher: typeo
   };
 }
 
-/** Defaults off until deployment verifies credentials, allowance, and recovery. */
-export function configuredScribeProvider(env: Readonly<{
+export type ScribeProviderEnv = Readonly<{
   EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED?: string;
+  ELEVENLABS_VOICE_API_KEY?: string;
   ELEVENLABS_API_KEY?: string;
-}> = {
-  EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED: process.env.EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED,
-  ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY,
-}): ScribeTranscriptionProvider | undefined {
+  elevenlabs_api_key?: string;
+}>;
+
+/** Matches `worker/src/lib/elevenlabs-audio.ts` ElevenLabs API key fallback order. */
+export function resolveScribeElevenLabsApiKey(
+  env: ScribeProviderEnv = {
+    ELEVENLABS_VOICE_API_KEY: process.env.ELEVENLABS_VOICE_API_KEY,
+    ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY,
+    elevenlabs_api_key: process.env.elevenlabs_api_key,
+  },
+): string {
+  return (
+    env.ELEVENLABS_VOICE_API_KEY?.trim() ||
+    env.ELEVENLABS_API_KEY?.trim() ||
+    env.elevenlabs_api_key?.trim() ||
+    ""
+  );
+}
+
+/** Defaults off until deployment verifies credentials, allowance, and recovery. */
+export function configuredScribeProvider(
+  env: ScribeProviderEnv = {
+    EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED: process.env.EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED,
+    ELEVENLABS_VOICE_API_KEY: process.env.ELEVENLABS_VOICE_API_KEY,
+    ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY,
+    elevenlabs_api_key: process.env.elevenlabs_api_key,
+  },
+  fetcher: typeof fetch = fetch,
+): ScribeTranscriptionProvider | undefined {
   if (env.EXPLORE_SUBTITLE_TRANSCRIPTION_ENABLED !== "true") return undefined;
-  return createScribeTranscriptionProvider(env.ELEVENLABS_API_KEY ?? "");
+  return createScribeTranscriptionProvider(resolveScribeElevenLabsApiKey(env), fetcher);
 }

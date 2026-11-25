@@ -121,9 +121,9 @@ test("sophia clear frame override pins verified 0.40s frame hash", () => {
   assert.match(sophia.frameSha256, /^[a-f0-9]{64}$/);
 });
 
-test("all 18 visible Talking Head cards have scene profiles matching the worker and deliveryStyle validation", () => {
+test("all 13 visible Talking Head cards have scene profiles matching the worker and deliveryStyle validation", () => {
   const visible = visibleTalkingHeadReferences(catalog.items);
-  assert.equal(visible.length, 18);
+  assert.equal(visible.length, 13);
   const appKeys = Object.keys(TALKING_HEAD_AUTO_SCENE_PROFILES).sort();
   const workerKeys = Object.keys(WORKER_SCENE_PROFILES).sort();
   assert.deepEqual(appKeys, workerKeys);

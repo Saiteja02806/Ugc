@@ -36,13 +36,14 @@ function ClipEditingView({ value, children }: { value: ClipEditingView; children
 
 /** Save independent clip drafts; final preparation consumes their exact raw
  * composition. Saving does not require a separate per-clip render. */
-export function TalkingHeadClipEditing({ enabled, ownerId, source, sourcePreview, demo, demoSource = null, onDemoSourceReady, demoFraming, active, onDirty, children, draftId, remixReferences }: {
+export function TalkingHeadClipEditing({ enabled, ownerId, source, sourcePreview, demo, demoSource = null, onDemoSourceReady, demoFraming, active, onDirty, children, draftId, remixReferences, clipTitle = "Hook video" }: {
   enabled: boolean; ownerId: string | null; source: MediaAsset | null; sourcePreview: LocalWorkflowMedia | null;
   demo: WorkflowAttachment; demoFraming: DemoFraming | null; active: boolean; onDirty: () => void;
   demoSource?: MediaAsset | null; onDemoSourceReady?: (asset: MediaAsset) => void;
   children: (view: ClipEditingView) => ReactNode; backgroundScheduling?: boolean;
   draftId?: string;
   remixReferences?: readonly RecreateReference[];
+  clipTitle?: string;
 }) {
   const references = useQuery({ queryKey: ["recreate-references", 4, ownerId ?? "signed-out"],
     enabled: enabled && Boolean(ownerId) && active, staleTime: 30 * 60_000, retry: 1,
@@ -128,7 +129,7 @@ export function TalkingHeadClipEditing({ enabled, ownerId, source, sourcePreview
       demoPreview: demoPreview?.segment.id === (demoVideo?.mediaAssetId ?? demoVideo?.id) ? demoPreview : null,
     }}>{children}</ClipEditingView>
     {opening ? <FormatVideoEditor key={`opening:${openingKey}`} format="hook" video={opening} active={editing && target === "opening"} controlsTarget={controlsTarget} resultsTarget={resultsTarget} actionsTarget={actionsTarget} enabled={enabled}
-      prepareInSequence showSoundControls={false} remixReferences={availableReferences} draftScope={draftId ? `talking-head-opening:${draftId}` : "talking-head-opening"} videoLabel="Hook video" continueLabel="Back to videos" onDirty={onDirty} onSaved={ignoreSaved} onContinue={close} onBackToPreview={close} onClipStateChange={reportOpening} onPreviewChange={reportOpeningPreview} /> : null}
+      prepareInSequence showSoundControls={false} remixReferences={availableReferences} draftScope={draftId ? `talking-head-opening:${draftId}` : "talking-head-opening"} videoLabel={clipTitle} continueLabel="Back to videos" onDirty={onDirty} onSaved={ignoreSaved} onContinue={close} onBackToPreview={close} onClipStateChange={reportOpening} onPreviewChange={reportOpeningPreview} /> : null}
     {demoVideo ? <FormatVideoEditor key={`demo:${demoVideo.mediaAssetId ?? demoVideo.id}`} format="hook" video={demoVideo} active={editing && target === "demo"} controlsTarget={controlsTarget} resultsTarget={resultsTarget} actionsTarget={actionsTarget} enabled={enabled}
       prepareInSequence showSoundControls={false} remixReferences={availableReferences} draftScope="hook:demo" videoLabel="Demo video" continueLabel="Back to videos" remixScopeLabel="Only this demo clip. The hook stays unchanged." onDirty={onDirty} onSaved={ignoreSaved} onContinue={close} onBackToPreview={close} onClipStateChange={reportDemo} onPreviewChange={reportDemoPreview} /> : null}
   </>;

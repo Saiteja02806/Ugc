@@ -109,12 +109,15 @@ test("AI character cover and caption remain inside a single live link without a 
   }
 });
 
-test("quick starts preserve destinations, duration and preview query parameters with per-link feedback", () => {
+test("Explore hides the 4 Quick start cards while keeping presets intact and hiding Upgrade for active paid users", () => {
   let currentUser = null;
-  const { ExploreWorkspace } = load("components/explore/explore-workspace.tsx", {
+  let subscriptionResult = { data: undefined, isPending: false };
+  const { ExploreWorkspace, SHOW_EXPLORE_QUICK_STARTS } = load("components/explore/explore-workspace.tsx", {
     "@/components/layout/workspace-navigation-feedback": link,
     "next/link": { default: "next-link", __esModule: true },
+    "@/components/billing/use-billing-subscription": { useBillingSubscription: () => subscriptionResult },
     "@/contexts/auth-context": { useAuth: () => ({ user: currentUser }) },
+    "@/lib/billing/policy": { isPaidBillingPlan: (planKey) => ["starter", "growth", "startup"].includes(planKey) },
     "lucide-react": Object.fromEntries(["ArrowUpRight", "Headphones", "ImageIcon", "Sparkles", "Video"].map(name => [name, name])),
     "@/components/ui/blocks-spinner": { BlocksSpinner: "BlocksSpinner" },
     "@/components/explore/ai-character-card": { AICharacterCard: "character-card" },
@@ -124,6 +127,7 @@ test("quick starts preserve destinations, duration and preview query parameters 
     "@/lib/explore/workflows": workflows,
     "@/lib/explore/launch-presets": presets,
   });
+  assert.equal(SHOW_EXPLORE_QUICK_STARTS, false);
   for (const localPreview of [false, true]) {
     const tree = ExploreWorkspace({ localPreview });
     const mcp = nodes(tree).find(node => node.props?.className === "mcpComingSoon");
@@ -139,24 +143,24 @@ test("quick starts preserve destinations, duration and preview query parameters 
     assert.equal(nodes(tree).filter(node => node.type === "workflow-card").length, workflows.EXPLORE_WORKFLOWS.length);
     assert.equal(nodes(tree).filter(node => node.type === "character-card").length, 1);
     const anchors = nodes(tree).filter(node => node.type === "link" && node.props["data-explore-shortcut"]);
-    assert.equal(anchors.length, presets.EXPLORE_QUICK_STARTS.length);
-    anchors.forEach((anchor, index) => {
-      const shortcut = presets.EXPLORE_QUICK_STARTS[index];
-      const url = new URL(anchor.props.href, "https://getugcpilot.com");
-      const expected = new URL(shortcut.destination, "https://getugcpilot.com");
-      assert.equal(url.pathname, expected.pathname);
-      assert.equal(url.searchParams.get("mode"), expected.searchParams.get("mode"));
-      assert.equal(url.searchParams.get("preview"), localPreview ? "1" : null);
-      assert.equal(url.searchParams.get("model"), "model" in shortcut ? shortcut.model : null);
-      assert.equal(url.searchParams.get("duration"), "duration" in shortcut ? String(shortcut.duration) : null);
-      assert.equal(anchor.props["data-explore-shortcut"], shortcut.id);
-      assert.equal(anchor.props.onClick, undefined);
-      assert.equal(anchor.props.disabled, undefined);
-    });
+    assert.equal(anchors.length, 0);
+    assert.equal(nodes(tree).some(node => node.props?.id === "explore-quick-start-title"), false);
   }
   currentUser = { uid: "signed-in" };
-  const signedInActions = nodes(ExploreWorkspace({})).filter(node => node.type === "link" && ["/pricing", "/sign-in"].includes(node.props.href));
-  assert.deepEqual(signedInActions.map(node => text(node)), ["Upgrade"]);
+  subscriptionResult = { data: undefined, isPending: true };
+  assert.deepEqual(
+    nodes(ExploreWorkspace({})).filter(node => node.type === "link" && ["/pricing", "/sign-in"].includes(node.props.href)).map(node => text(node)),
+    [],
+    "signed-in users do not see an Upgrade flash while billing loads",
+  );
+  subscriptionResult = { data: { isActive: false, planKey: "free" }, isPending: false };
+  const signedInFreeActions = nodes(ExploreWorkspace({})).filter(node => node.type === "link" && ["/pricing", "/sign-in"].includes(node.props.href));
+  assert.deepEqual(signedInFreeActions.map(node => text(node)), ["Upgrade"]);
+  for (const planKey of ["starter", "growth", "startup"]) {
+    subscriptionResult = { data: { isActive: true, planKey }, isPending: false };
+    const signedInPaidActions = nodes(ExploreWorkspace({})).filter(node => node.type === "link" && ["/pricing", "/sign-in"].includes(node.props.href));
+    assert.deepEqual(signedInPaidActions.map(node => text(node)), [], `active ${planKey} user must not see Upgrade button`);
+  }
 });
 
 test("Explore route has a loading boundary using the existing accessible workspace fallback", () => {

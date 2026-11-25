@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import { ExploreFinishError, parseExploreFinishReceipt, type ExploreFinishDraft, type ExploreFinishReceipt } from "./explore-finishing-contract.js";
+import { ExploreFinishError, isExploreUuid, parseExploreFinishReceipt, type ExploreFinishDraft, type ExploreFinishReceipt } from "./explore-finishing-contract.js";
+import type { DbExploreReferenceAudioRow } from "./explore-reference-soundtrack.js";
 import { validateTranscript } from "../subtitles/contracts.js";
 import { SCRIBE_MODEL, SCRIBE_PROVIDER_KEY } from "../subtitles/elevenlabs-contract.js";
 
@@ -20,6 +21,36 @@ export class ExploreFinishingStore {
     if (error && ["42P01", "PGRST205"].includes(error.code)) return false;
     if (error) throw new ExploreFinishError("Could not confirm pending schedule recovery.", 503);
     return data?.request_key === key;
+  }
+  async readExploreReferenceAudio(id: string): Promise<DbExploreReferenceAudioRow | null> {
+    const trimmed = id.trim();
+    if (!trimmed) return null;
+    const { data, error } = await this.db
+      .from("explore_references")
+      .select("id,format,status,audio_url,audio_sha256,audio_duration_seconds")
+      .eq("id", trimmed)
+      .eq("status", "published")
+      .maybeSingle();
+    if (error) {
+      if (["42P01", "PGRST205"].includes(error.code)) return null;
+      return null;
+    }
+    return (data as DbExploreReferenceAudioRow | null) ?? null;
+  }
+  async readBackgroundJobInput(owner: string, jobId: string): Promise<Record<string, unknown> | null> {
+    const trimmed = jobId.trim();
+    if (!trimmed || !isExploreUuid(trimmed)) return null;
+    const { data, error } = await this.db
+      .from("background_jobs")
+      .select("job_type,input_json")
+      .eq("id", trimmed)
+      .eq("user_id", owner)
+      .maybeSingle();
+    if (error || !data || data.job_type !== "generate_hook_video") return null;
+    const input = data.input_json;
+    return input && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : null;
   }
   private async rpc(name: string, args: Record<string, unknown>) {
     const { data, error } = await this.db.rpc(name, args);
@@ -47,10 +78,14 @@ export class ExploreFinishingStore {
     if (receipt.fingerprint !== fingerprint || JSON.stringify(receipt.draft) !== JSON.stringify(draft)) throw new ExploreFinishError("The saved finishing draft is different.",409);
     return receipt;
   }
-  async asset(owner: string, id: string, collection: "video" | "audio") {
-    let query = this.db.from("media_assets").select("id,user_id,collection,mime_type,status,deleted_at,storage_key,ratio,file_size_bytes,source_type,metadata")
+  async asset(owner: string, id: string, collection: "video" | "audio" | "image") {
+    let query = this.db.from("media_assets").select("id,user_id,collection,mime_type,status,deleted_at,storage_key,ratio,file_size_bytes,source_type,source_record_id,metadata")
       .eq("id",id).eq("user_id",owner).eq("status","ready").is("deleted_at",null);
-    query = collection === "video" ? query.in("collection", ["video", "influencer"]).like("mime_type", "video/%") : query.eq("collection", collection);
+    query = collection === "video"
+      ? query.in("collection", ["video", "influencer"]).like("mime_type", "video/%")
+      : collection === "image"
+      ? query.in("collection", ["image", "influencer"]).like("mime_type", "image/%")
+      : query.eq("collection", collection);
     const { data, error } = await query.maybeSingle();
     if (error) throw new ExploreFinishError("Could not check the selected media.",503);
     if (!data || typeof data.storage_key !== "string" || !data.storage_key || data.storage_key.includes("..") || data.storage_key.startsWith("/") || data.storage_key.includes("\\") || data.storage_key.includes(":")) throw new ExploreFinishError("The selected media is unavailable.",404);

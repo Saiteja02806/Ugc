@@ -28,7 +28,7 @@ const relatedLinks = [
   { href: "/mcp/codex", title: "Codex setup", description: "The ~/.codex/config.toml block and login command." },
   { href: "/connect-ai", title: "Connect your AI", description: "Choose Claude, Codex, ChatGPT, or Claude Code." },
   { href: "/docs/mcp-tools", title: "Tool reference", description: `All ${publicMcpToolCount} tools, copied from the registry.` },
-  { href: "/pricing", title: "Pricing", description: "Trial credits and the Starter and Growth plans." },
+  { href: "/pricing", title: "Pricing", description: "Paid-only plans (no free trial): Starter $29, Growth $49, and Startup $99." },
   { href: "/guides", title: "Founder guides", description: "Message, format, and review routines for the product." },
 ];
 

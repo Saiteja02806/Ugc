@@ -18,8 +18,9 @@ import { useStartingFrameUploads } from "./use-starting-frame-uploads";
 import picker from "./format-person-image-picker.module.css";
 
 /** Hook's owned sources, with Talking Head's existing reference callbacks. */
-export function TalkingHeadPhotoLibrary({ ownerId, section, onSectionChange, disabled, selectedIds, limitReached, onSelectUpload, onSelectInfluencer, onDeselect, onSelectStartingFrame, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes = 20 * 1024 ** 2, uploadControl, children }: {
+export function TalkingHeadPhotoLibrary({ ownerId, section, onSectionChange, canAutoSwitchEmptyUploads = false, onAutoSwitchEmptyUploads, disabled, selectedIds, limitReached, onSelectUpload, onSelectInfluencer, onDeselect, onSelectStartingFrame, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes = 20 * 1024 ** 2, uploadControl, children }: {
   ownerId?: string | null; section: "person" | "influencers" | "catalog"; onSectionChange: (section: "person" | "influencers" | "catalog") => void;
+  canAutoSwitchEmptyUploads?: boolean; onAutoSwitchEmptyUploads?: () => void;
   disabled: boolean; selectedIds: (string | undefined)[]; limitReached: boolean;
   onSelectUpload: (asset: MediaAsset) => Promise<boolean>; onSelectInfluencer: (id: string) => Promise<boolean>;
   onDeselect: (id: string) => void; onSelectStartingFrame?: (frame: StartingFrameSelection) => boolean | void;
@@ -39,6 +40,19 @@ export function TalkingHeadPhotoLibrary({ ownerId, section, onSectionChange, dis
   const influencers = useInfiniteQuery({ queryKey: ["hook-influencer-history", ownerId ?? "signed-out"], initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => fetchInfluencerPhotoLibrary(ownerId!, pageParam, signal), getNextPageParam: page => page.nextCursor ?? undefined,
     enabled: Boolean(ownerId) && current === "influencers", staleTime: 60_000, retry: false });
+  useEffect(() => {
+    if (
+      canAutoSwitchEmptyUploads &&
+      onAutoSwitchEmptyUploads &&
+      section === "person" &&
+      source === "user" &&
+      selectedIds.filter(Boolean).length === 0 &&
+      uploads.isSuccess &&
+      (uploads.data?.length ?? 0) === 0
+    ) {
+      onAutoSwitchEmptyUploads();
+    }
+  }, [canAutoSwitchEmptyUploads, onAutoSwitchEmptyUploads, section, source, selectedIds, uploads.isSuccess, uploads.data]);
   const frames = useQuery({ queryKey: ["hook-starting-frames", ownerId ?? "signed-out"],
     queryFn: ({ signal }) => fetchRecentStartingFrames(ownerId!, signal), enabled: Boolean(ownerId && onSelectStartingFrame) && current === "starting", staleTime: 0 });
   const frameUploads = useStartingFrameUploads({ active: current === "starting" && Boolean(onSelectStartingFrame),

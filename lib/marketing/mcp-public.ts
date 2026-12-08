@@ -141,7 +141,7 @@ export const mcpPages = {
       },
       {
         question: "Does the connector cost extra?",
-        answer: "Connecting the server is included with the account. Image, video, speech, and some finishing work spend the credits on that account's plan. Read get_entitlements and get_capabilities before the first paid generation. The pricing page lists the trial and the paid plans.",
+        answer: "Connecting the server is included with the account. Image, video, speech, and some finishing work spend the credits on that account's plan. Read get_entitlements and get_capabilities before the first paid generation. Vidmake is paid-only (no free trial); the pricing page lists Starter ($29/mo), Growth ($49/mo), and Startup ($99/mo) plans and monthly credits.",
       },
     ],
   },
@@ -280,10 +280,10 @@ export function homepageJsonLd(description: string) {
         description,
         offers: {
           "@type": "Offer",
-          price: "0",
+          price: "29",
           priceCurrency: "USD",
           url: `${publicOrigin}/pricing`,
-          description: "Paid plans with monthly AI Studio credits. Plans start at $19 per month.",
+          description: "Vidmake is paid-only with no free trial. Monthly plans start at $29 per month (Starter $29, Growth $49, Startup $99) with shared monthly AI credits.",
         },
       },
     ],
@@ -299,9 +299,15 @@ export function buildLlmsText() {
     .join("\n");
   return `# Vidmake
 
-> AI UGC video and SaaS marketing studio for founders and small product teams, with a hosted MCP server for Claude, Codex, and ChatGPT.
+> AI UGC video, cutout explainer, and TikTok/Instagram slideshow studio built for mobile app founders (iOS & Android) and consumer app growth teams — also supporting SaaS and web apps, with an optional hosted MCP server for Claude, Codex, and ChatGPT.
 
-Vidmake helps SaaS founders and small teams market their products with creator-style UGC videos, hook clips, text-led videos, speech, video edits, and Instagram carousels from the signed-in account. The studio is at ${publicOrigin}. The MCP server is ${mcpEndpoint}.
+Vidmake helps mobile app founders and consumer app growth teams (as well as SaaS and web app teams) market their apps with creator-style UGC hooks, talking-head + iPhone/Android app-screen cutaways, cutout explainers, text-led videos, speech, video edits, and photo slideshows/carousels from the signed-in account. The studio is at ${publicOrigin}. The optional MCP server is ${mcpEndpoint}.
+
+## Pricing
+
+- Model: Paid-only (no free trial or free plan)
+- Plans: Starter $29/month (200 AI credits), Growth $49/month (600 AI credits), Startup $99/month (1,200 AI credits)
+- Details: ${publicOrigin}/pricing
 
 ## MCP setup
 

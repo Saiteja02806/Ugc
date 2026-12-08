@@ -19,7 +19,7 @@ ARG WORKER_BUILD_GIT_COMMIT=missing
 LABEL org.opencontainers.image.revision=${WORKER_BUILD_GIT_COMMIT}
 
 RUN apt-get update \
-  && apt-get install -y ffmpeg ca-certificates fontconfig fonts-noto-cjk fonts-noto-color-emoji \
+  && apt-get install -y ffmpeg libgomp1 ca-certificates fontconfig fonts-noto-cjk fonts-noto-color-emoji \
   && mkdir -p /usr/local/share/fonts/geist /usr/local/share/fonts/inter /usr/local/share/fonts/inter-tight /usr/local/share/fonts/arial /usr/local/share/fonts/avenir-next \
   && rm -rf /var/lib/apt/lists/*
 

@@ -13,16 +13,22 @@ import { articleJsonLd, publicOrigin } from "@/lib/marketing/brand-videos";
 import { faqJsonLd } from "@/lib/marketing/mcp-public";
 
 const path = "/blog/ai-ugc-video-generator-free-trial";
-const title = "AI UGC Video Generator: What to Test Before You Pay";
+const title = "AI UGC Video Generator (No Free Trial): What to Test Before You Pay";
 const description =
-  "How to test an AI UGC video generator before you pay: a five-test checklist for prompts, reference media, review, export and cost, plus what Vidmake's plans include.";
+  "Vidmake has no free trial — plans are paid-only starting at $29/month (Starter $29, Growth $49, Startup $99). Use this five-test checklist to evaluate any AI UGC video generator before you pay.";
 const datePublished = "2026-11-07";
+const dateModified = "2026-11-27";
 
 const faqs = [
   {
+    question: "Does Vidmake offer a free trial?",
+    answer:
+      "No. Vidmake is paid-only and does not offer a free trial or free plan. Monthly subscriptions start at $29/month (Starter, 200 AI credits), $49/month (Growth, 600 credits), and $99/month (Startup, 1,200 credits).",
+  },
+  {
     question: "What do Vidmake's paid plans include?",
     answer:
-      "Paid plans start at $29 a month (Starter, 200 AI credits a month), $49 (Growth, 600 credits) and $99 (Startup, 1,200 credits), with monthly AI credits and daily content concepts on every plan.",
+      "Paid plans start at $29 a month (Starter, 200 AI credits a month), $49 (Growth, 600 credits), and $99 (Startup, 1,200 credits), with shared monthly AI credits across Hook videos, Talking Head + Demo, Cutout explainers, Slideshows, and AI Characters.",
   },
   {
     question: "Can I generate a full video?",
@@ -37,10 +43,10 @@ const faqs = [
   {
     question: "How do I start?",
     answer:
-      "Vidmake is paid-only. Choose a plan on the pricing page to start creating.",
+      "Vidmake is paid-only with no free trial. Choose a Starter ($29/mo), Growth ($49/mo), or Startup ($99/mo) plan on the pricing page to start creating.",
   },
   {
-    question: "Is a trial enough to judge video quality?",
+    question: "Is a quick evaluation enough to judge video quality?",
     answer:
       "Only if you test against a real brief. Use a message from your own product, label what you expect to see on screen, and judge the output against that list. A generic prompt produces a generic result and tells you little.",
   },
@@ -72,27 +78,36 @@ Cost of this test in credits:`;
 export default function AiUgcFreeTrialPage() {
   return (
     <VideoMarketingPage
-      eyebrow="Pre-purchase checklist"
+      eyebrow="Paid-only · Pre-purchase checklist"
       h1={title}
-      lede="A test is only useful if you test a real brief instead of random prompts. Here is the five-part checklist we would run with any AI UGC video generator, and exactly what Vidmake's plans include."
+      lede="Vidmake is paid-only and does not offer a free trial (plans start at $29/month). Whether you are evaluating Vidmake or comparing AI UGC tools, a test is only useful when you run a real brief — here is the five-part checklist to use before you commit."
       jsonLd={{
         "@context": "https://schema.org",
         "@graph": [
-          articleJsonLd({ path, headline: title, description, imagePath: `${path}/opengraph-image`, datePublished }),
+          articleJsonLd({
+            path,
+            headline: title,
+            description,
+            imagePath: `${path}/opengraph-image`,
+            datePublished,
+            dateModified,
+          }),
           faqJsonLd(faqs),
         ],
       }}
     >
       <ArticleBody>
         <p>
-          Most people finish a trial with a folder of unrelated clips and no answer to the only question that
-          matters: <strong className="font-semibold text-foreground-strong">can this tool produce an asset I would
-          actually publish?</strong> The fix is to treat it like a small production test with a pass/fail list,
-          not like a demo reel.
+          <strong className="font-semibold text-foreground-strong">Upfront note on Vidmake pricing:</strong> Vidmake
+          is paid-only and does not offer a free trial or free plan. Subscriptions start at $29/month (Starter, 200 AI
+          credits), $49/month (Growth, 600 credits), and $99/month (Startup, 1,200 credits).
         </p>
         <p>
-          Vidmake&apos;s plans start at $29 a month with monthly AI credits. Price one test before you batch, then
-          run the checklist below properly. Start with one message, not ten.
+          Most buyers finish evaluating an AI video tool with a folder of unrelated clips and no answer to the only
+          question that matters: <strong className="font-semibold text-foreground-strong">can this tool produce an
+          asset I would actually publish?</strong> Treat your first evaluation like a small production test with a
+          pass/fail list, not like a demo reel. Price one test before you batch, then run the checklist below starting
+          with one message, not ten.
         </p>
 
         <ArticleH2>Copy the test worksheet first</ArticleH2>
@@ -235,7 +250,7 @@ export default function AiUgcFreeTrialPage() {
 
         <ArticleH2>What Vidmake&apos;s plans include — and what it does not promise</ArticleH2>
         <ul className="list-disc space-y-2 pl-5">
-          <li>Monthly AI credits and daily content concepts on every paid plan.</li>
+          <li>Paid-only access with shared monthly AI credits on every plan (no free trial or free tier).</li>
           <li>Access to the content workflow: Explore formats, AI Studio generation, review and download.</li>
           <li>Plans at $29 (Starter), $49 (Growth) and $99 (Startup) a month, monthly credits, no long-term contract.</li>
           <li>No promise that generative footage can replace a real product demonstration or a real customer testimonial.</li>

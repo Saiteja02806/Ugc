@@ -6,11 +6,16 @@ import type { SupabaseJobStore } from "./supabase.js";
 
 export class ProviderRequestNotSubmittedError extends Error {
   readonly retryable: boolean;
+  readonly code: string;
 
-  constructor(message: string, params?: { cause?: unknown; retryable?: boolean }) {
+  constructor(message: string, params?: { cause?: unknown; code?: string; retryable?: boolean }) {
     super(message, { cause: params?.cause });
     this.name = "ProviderRequestNotSubmittedError";
     this.retryable = params?.retryable ?? false;
+    const explicitCode = params?.code?.trim();
+    this.code =
+      explicitCode ||
+      (this.retryable ? "request_not_submitted_retryable" : "request_not_submitted");
   }
 }
 
@@ -154,16 +159,40 @@ export async function persistProviderSubmissionFailure(params: {
   throw new ProviderSubmissionUncertainError(params.error instanceof ProviderImageResponseError ? params.error.message : undefined);
 }
 
-export function toProviderPollingRetry(error: unknown) {
+export function toProviderPollingRetry(error: unknown): RetryableJobError {
   if (error instanceof RetryableJobError) {
     return error;
+  }
+
+  if (
+    error instanceof ProviderInsufficientCreditsError ||
+    error instanceof ProviderOperationTerminalError
+  ) {
+    throw error;
+  }
+
+  const status = getNumericErrorField(error, "status", "statusCode");
+  if (
+    status === 402 ||
+    isProviderBalanceFailure(getStringErrorField(error, "code"), getErrorMessage(error))
+  ) {
+    throw new ProviderInsufficientCreditsError(error);
+  }
+
+  if (
+    status !== null &&
+    (status === 400 || status === 401 || status === 403 || status === 404)
+  ) {
+    throw new ProviderOperationTerminalError(getErrorMessage(error), {
+      failureCode: "POLLING_PERMANENT_ERROR",
+    });
   }
 
   return new RetryableJobError(
     "The saved provider generation is still being recovered.",
     {
       code: "provider_operation_pending",
-      retryAfterSeconds: 30,
+      retryAfterSeconds: getRetryAfterSeconds(error),
     },
   );
 }
@@ -213,9 +242,14 @@ function getErrorCode(error: unknown) {
     return "PROVIDER_INSUFFICIENT_CREDITS";
   }
   if (error instanceof ProviderRequestNotSubmittedError) {
-    return error.retryable
-      ? "request_not_submitted_retryable"
-      : "request_not_submitted";
+    const normalized = error.code
+      .trim()
+      .replace(/[^A-Za-z0-9_-]+/g, "_")
+      .slice(0, 120);
+    return (
+      normalized ||
+      (error.retryable ? "request_not_submitted_retryable" : "request_not_submitted")
+    );
   }
 
   if (isKnownPermanentProviderConfigurationError(error)) {

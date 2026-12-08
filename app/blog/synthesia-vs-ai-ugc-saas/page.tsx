@@ -14,8 +14,9 @@ import { faqJsonLd } from "@/lib/marketing/mcp-public";
 
 const path = "/blog/synthesia-vs-ai-ugc-saas";
 const title = "Synthesia vs AI UGC for SaaS: Corporate Training vs Growth Marketing";
-const description = "Compare Synthesia and Vidmake for SaaS marketing: why enterprise learning avatars fail on social media, and how dedicated AI UGC drives software signups.";
+const description = "Compare Synthesia and Vidmake for SaaS marketing: corporate avatars vs short-form AI UGC, plus pricing (Vidmake is paid-only from $29/mo, no free trial).";
 const datePublished = "2026-10-29";
+const dateModified = "2026-11-27";
 
 const faqs = [
   {
@@ -28,7 +29,7 @@ const faqs = [
   },
   {
     question: "How does pricing compare between Synthesia and Vidmake?",
-    answer: "Synthesia offers self-serve plans with monthly or annual billing, alongside enterprise plans. Compare the current included usage and features for your workflow. Vidmake's monthly self-serve plans start at $29 and $49.",
+    answer: "Synthesia offers self-serve plans with monthly or annual billing, alongside enterprise plans. Compare the current included usage and features for your workflow. Vidmake is paid-only (no free trial), with monthly self-serve plans at $29/mo (Starter), $49/mo (Growth), and $99/mo (Startup).",
   },
   {
     question: "Does Synthesia integrate with AI coding agents like Claude and Codex?",
@@ -63,7 +64,14 @@ export default function SynthesiaVsAiUgcSaasPage() {
       jsonLd={{
         "@context": "https://schema.org",
         "@graph": [
-          articleJsonLd({ path, headline: title, description, imagePath: `${path}/opengraph-image`, datePublished }),
+          articleJsonLd({
+            path,
+            headline: title,
+            description,
+            imagePath: `${path}/opengraph-image`,
+            datePublished,
+            dateModified,
+          }),
           faqJsonLd(faqs),
         ],
       }}
@@ -125,7 +133,7 @@ export default function SynthesiaVsAiUgcSaasPage() {
               <tr className="border-t border-border">
                 <th scope="row" className="p-4 font-semibold text-foreground-strong">Pricing &amp; Accessibility</th>
                 <td className="p-4 align-top">Monthly, annual and enterprise options</td>
-                <td className="p-4 align-top">paid plans with monthly credits; self-serve from $29/mo</td>
+                <td className="p-4 align-top">Paid-only (no free trial); monthly credits from $29/mo</td>
               </tr>
             </tbody>
           </table>
@@ -189,7 +197,7 @@ export default function SynthesiaVsAiUgcSaasPage() {
           { href: "/blog/arcads-alternative-for-saas", title: "Arcads Alternative for SaaS", description: "Physical e-commerce ads vs software video workflows." },
           { href: "/blog/saas-product-demo-video-generator", title: "SaaS Product Demo Video Generator", description: "Hook to software UI cutaway and vertical framing." },
           { href: "/mcp", title: "Vidmake MCP Server", description: "Connect Claude and Codex to automate video generation." },
-          { href: "/pricing", title: "Pricing & Plans", description: "Explore monthly credit subscriptions." },
+          { href: "/pricing", title: "Pricing & Plans", description: "Paid-only plans (no free trial) starting at $29/mo." },
         ]}
       />
     </VideoMarketingPage>

@@ -156,8 +156,8 @@ function SettingField({ label, children }: { label: string; children: ReactNode 
   return <div className={creation.settingField}><span className="text-sm font-medium">{label}</span>{children}</div>;
 }
 
-export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, tile = false, layout = "tile", onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes }: {
-  creator: WorkflowAttachment; imageReferences?: WorkflowImageAttachment; ownerId?: string | null; tile?: boolean; layout?: "tile" | "row";
+export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, tile = false, layout = "tile", embedded = false, onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes }: {
+  creator: WorkflowAttachment; imageReferences?: WorkflowImageAttachment; ownerId?: string | null; tile?: boolean; layout?: "tile" | "row"; embedded?: boolean;
   onStartingFrameSelect?: (frame: StartingFrameSelection) => boolean | void;
   onStartingFramePendingChange?: (pending: boolean) => void; startingFrameMaxBytes: number;
   onStartingFrameErrorChange?: (error: string | null) => void;
@@ -165,6 +165,7 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
   const [open, setOpen] = useState(false);
   const [librarySection, setLibrarySection] = useState<"person" | "influencers" | "catalog">("person");
   const [libraryRevision, setLibraryRevision] = useState(0);
+  const [hasAutoSwitchedToCatalog, setHasAutoSwitchedToCatalog] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
   const images = imageReferences?.assets ?? (creator.asset ? [creator.asset] : []);
   const full = Boolean(imageReferences && images.length >= imageReferences.maxImages);
@@ -176,7 +177,7 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
     {imageReferences ? <input ref={uploadInput} type="file" multiple accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Add reference images" disabled={creator.loading || full} onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void imageReferences.chooseFiles(files); }} /> : null}
     <Dialog open={open} onOpenChange={setOpen}>
     {isRow ? (
-      <DialogTrigger render={<button type="button" disabled={creator.loading} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} title={creator.asset?.name ?? "Choose an influencer photo"} aria-label={`Choose image, currently ${creator.asset ? label : "none selected"}`} className="flex h-11 w-full items-center gap-2.5 rounded-xl border border-border bg-card px-2.5 text-left transition-colors hover:bg-card-muted/60 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50" />}>
+      <DialogTrigger render={<button type="button" disabled={creator.loading} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} title={creator.asset?.name ?? "Choose or upload an influencer"} aria-label={`Choose image, currently ${creator.asset ? label : "none selected"}`} className={cn("flex w-full items-center gap-2.5 px-2.5 text-left transition-colors hover:bg-card-muted/70 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50", embedded ? "h-[42px] rounded-t-[10px] bg-transparent" : "h-11 rounded-xl border border-border bg-card")} />}>
         {images.length ? (
           <>
             <span className="flex shrink-0 items-center -space-x-1.5">
@@ -192,15 +193,15 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
             <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground-strong">
               {images.length === 1 ? images[0]!.name : `${images.length} influencer photos`}
             </span>
-            <span className="shrink-0 text-xs text-muted">Change</span>
+            <span className="shrink-0 text-[11px] font-medium text-muted">Change</span>
           </>
         ) : (
           <>
-            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card-muted/60 text-muted">
+            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-card text-muted">
               <UserRound className="size-3.5" aria-hidden="true" />
             </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted">Choose influencer photo</span>
-            <Plus className="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-xs text-muted">Choose or upload influencer</span>
+            <Plus className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
           </>
         )}
       </DialogTrigger>
@@ -222,6 +223,13 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
       </aside>
       <div className={photoPicker.library}>
       <TalkingHeadPhotoLibrary key={`${ownerId}:${librarySection}:${libraryRevision}`} ownerId={ownerId} section={librarySection} onSectionChange={setLibrarySection}
+        canAutoSwitchEmptyUploads={!hasAutoSwitchedToCatalog}
+        onAutoSwitchEmptyUploads={() => {
+          if (!hasAutoSwitchedToCatalog) {
+            setHasAutoSwitchedToCatalog(true);
+            setLibrarySection("catalog");
+          }
+        }}
         disabled={creator.loading} selectedIds={images.map(image => image.assetId)} limitReached={full}
         onStartingFramePendingChange={onStartingFramePendingChange} onStartingFrameErrorChange={onStartingFrameErrorChange} startingFrameMaxBytes={startingFrameMaxBytes}
         onDeselect={id => { const image = images.find(image => image.assetId === id); if (image && imageReferences) imageReferences.removeImage(image.url); }}

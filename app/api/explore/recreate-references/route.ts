@@ -52,6 +52,7 @@ export async function GET(request: Request) {
     const payload = buildFreeReferencePreviewPayload(forFormat, {
       format: candidateFormat,
       unlimited,
+      detectedProductFit,
     });
     lockedByFormat[candidateFormat] = payload.hasLockedReferences;
     return payload.items;

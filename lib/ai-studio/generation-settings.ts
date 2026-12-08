@@ -13,7 +13,7 @@ export function isAIStudioGenerationQuantity(value: unknown): value is AIStudioG
 }
 export const AI_STUDIO_IMAGE_MODELS = ["seedream_5_5", "nano_banana_2", "gpt_image_2_6", "seedream_5_pro"] as const;
 export const SLIDESHOW_IMAGE_MODELS = ["gpt_image_2_6_flare", "gpt_image_2_6", "gpt_image_2_5_flare", "gpt_image_2_5", "nano_banana_2"] as const;
-export const AI_STUDIO_VIDEO_MODELS = ["kling_motion_control", "heygen_avatar_6", "kling_3_0", "kling_4_0", "google_omni", "seedance_2_5", "wan_3_0", "flux_3"] as const;
+export const AI_STUDIO_VIDEO_MODELS = ["kling_motion_control", "heygen_avatar_6", "magi_2", "kling_3_0", "kling_4_0", "google_omni", "seedance_2_5", "wan_3_0", "flux_3"] as const;
 export const AI_STUDIO_VIDEO_DURATIONS = [3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30] as const;
 // Kling 3.0's configured route accepts every whole second from 3 through 15.
 const KLING_VIDEO_DURATIONS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] as const;
@@ -50,6 +50,7 @@ const AI_STUDIO_VIDEO_RESOLUTIONS_BY_MODEL: Record<
 > = {
   kling_motion_control: ["720p"],
   heygen_avatar_6: ["1080p"],
+  magi_2: ["1080p"],
   google_omni: ["720p", "1080p"],
   kling_3_0: ["720p"],
   kling_4_0: ["720p", "1080p"],
@@ -60,6 +61,7 @@ const AI_STUDIO_VIDEO_RESOLUTIONS_BY_MODEL: Record<
 
 export const FREE_VIDEO_PASS_RESTRICTED_VIDEO_MODELS: readonly AIStudioVideoModel[] = [
   "heygen_avatar_6",
+  "magi_2",
   "kling_4_0",
   "google_omni",
   "seedance_2_5",
@@ -74,7 +76,7 @@ export function isFreeVideoPassVideoModelAllowed(
 }
 
 export function getAIStudioVideoModelLabel(model: AIStudioVideoModel) {
-  return { kling_motion_control: "Kling Motion Control", heygen_avatar_6: "Avatar 6", kling_4_0: "Kling 4.0", kling_3_0: "Kling 3.0", google_omni: "Omni Flash 1.1", seedance_2_5: "Seedance 2.5", wan_3_0: "WAN 3.0", flux_3: "FLUX 3" }[model];
+  return { kling_motion_control: "Kling Motion Control", heygen_avatar_6: "Avatar 6", magi_2: "MAGI-2", kling_4_0: "Kling 4.0", kling_3_0: "Kling 3.0", google_omni: "Omni Flash 1.1", seedance_2_5: "Seedance 2.5", wan_3_0: "WAN 3.0", flux_3: "FLUX 3" }[model];
 }
 
 export function isHookOnlyVideoModel(model: AIStudioVideoModel): boolean {
@@ -82,7 +84,7 @@ export function isHookOnlyVideoModel(model: AIStudioVideoModel): boolean {
 }
 
 export function isTalkingHeadOnlyVideoModel(model: AIStudioVideoModel): boolean {
-  return model === "heygen_avatar_6";
+  return model === "heygen_avatar_6" || model === "magi_2";
 }
 
 export function getMotionControlBilledDuration(sourceDurationSeconds: number): number {
@@ -110,6 +112,7 @@ export function isAIStudioVideoModelAvailable(
 
 export function getAIStudioVideoDurations(model: AIStudioVideoModel): readonly AIStudioVideoDuration[] {
   if (model === "heygen_avatar_6") return AVATAR_6_VIDEO_DURATIONS;
+  if (model === "magi_2") return SEEDANCE_VIDEO_DURATIONS;
   if (model === "kling_motion_control" || model === "kling_4_0") return WAN_VIDEO_DURATIONS.filter(value => value >= 3);
   if (model === "wan_3_0") return WAN_VIDEO_DURATIONS;
   if (model === "seedance_2_5") return SEEDANCE_VIDEO_DURATIONS;

@@ -1,9 +1,11 @@
 import { isIP } from "node:net";
 import {
+  ProviderInsufficientCreditsError,
   ProviderOperationPollingError,
   ProviderOperationTerminalError,
   ProviderRequestNotSubmittedError,
 } from "./generation-provider.js";
+import { isProviderBalanceFailure } from "./provider-balance.js";
 import { getRequiredProviderEnv } from "./provider-env.js";
 
 const API_ROOT = "https://openrouter.ai/api/v1";
@@ -11,7 +13,7 @@ const DEFAULT_DOWNLOAD_TIMEOUT_MS = 120_000;
 const DEFAULT_DOWNLOAD_MAX_BYTES = 500 * 1024 * 1024;
 const MAX_CONTENT_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const ACCEPTED_VIDEO_CONTENT_TYPES = ["video/", "application/octet-stream"];
+const ACCEPTED_VIDEO_CONTENT_TYPES = ["video/", "application/octet-stream", "binary/octet-stream"];
 export type OpenRouterVideoOperation = {
   onOperationCreated: (id: string) => Promise<void>;
   onOperationSucceeded: (id: string, outputUrl?: string, usage?: { costUsd?: number; generationId?: string }) => Promise<void>;
@@ -72,7 +74,7 @@ export async function generateOpenRouterVideoBuffer(
   const jobUrl = `${API_ROOT}/videos/${encodeURIComponent(id)}`;
   const contentUrl = `${jobUrl}/content?index=0`;
   if (!input.providerOutputUrl) {
-    const deadline = Date.now() + (options.timeoutMs ?? 24 * 60_000);
+    const deadline = Date.now() + (options.timeoutMs ?? 20 * 60_000);
     while (true) {
       const job = await fetchJson(jobUrl, { headers }, fetchImpl, apiKey);
       if (job.status === "completed") {
@@ -88,6 +90,10 @@ export async function generateOpenRouterVideoBuffer(
         const message = redact(
           typeof job.error === "string" ? job.error : typeof error?.message === "string" ? error.message : `OpenRouter video generation ${job.status}.`, apiKey,
         );
+        const errorCode = typeof error?.code === "string" ? error.code : null;
+        if (isProviderBalanceFailure(errorCode, message)) {
+          throw new ProviderInsufficientCreditsError(message);
+        }
         const moderated = /moderation|content[ _-]*policy|safety|policy[ _-]*violation/i.test(`${error?.code ?? ""} ${message}`);
         throw new ProviderOperationTerminalError(message, { failureCode: moderated ? "SAFETY.OPENROUTER" : "OPENROUTER.GENERATION_FAILED" });
       }
@@ -104,7 +110,7 @@ export async function generateOpenRouterVideoBuffer(
 }
 
 class OpenRouterApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
 
 function isPrivateOrReservedIpv4(ip: string): boolean {
@@ -376,7 +382,8 @@ async function fetchJson(url: string, init: RequestInit, fetchImpl: typeof fetch
   if (!response.ok) {
     const error = asRecord(body?.error);
     const message = typeof error?.message === "string" ? error.message : typeof body?.error === "string" ? body.error : `OpenRouter request failed (${response.status}).`;
-    throw new OpenRouterApiError(redact(message, apiKey), response.status);
+    const code = response.status === 402 ? "insufficient_credits" : typeof error?.code === "string" ? error.code : undefined;
+    throw new OpenRouterApiError(redact(message, apiKey), response.status, code);
   }
   if (!body) throw new Error("OpenRouter returned an unreadable video response.");
   return body;

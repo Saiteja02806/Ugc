@@ -100,6 +100,16 @@ export async function getUnifiedReferenceText(
           .digest("hex");
   const endMs = Math.max(1000, Math.round((row.duration_seconds ?? 6) * 1000));
 
+  const blueprintRaw =
+    scriptRaw?.blueprint && typeof scriptRaw.blueprint === "object" && !Array.isArray(scriptRaw.blueprint)
+      ? (scriptRaw.blueprint as Record<string, unknown>)
+      : null;
+  const dbCaptionStyle =
+    blueprintRaw?.hookCaptionStyle === "snapchat-classic" ||
+    blueprintRaw?.hookCaptionStyle === "reference-social"
+      ? blueprintRaw.hookCaptionStyle
+      : undefined;
+
   return ReferenceTextSchema.parse({
     referenceId: row.id,
     slideId: null,
@@ -110,5 +120,6 @@ export async function getUnifiedReferenceText(
     extractedAt: "2026-11-24T00:00:00.000Z",
     model: "unified-explore-library",
     notes: "",
+    ...(dbCaptionStyle ? { captionStyle: dbCaptionStyle } : {}),
   });
 }

@@ -365,16 +365,16 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const filtered = useMemo(() => {
     const gallery = creatorAccounts.selectedId ? creatorAccounts.account?.items ?? EMPTY : referenceData;
     const active = filterReferences(gallery, format, []);
-    const allowed = !canBrowseAllReferences && !creatorAccounts.selectedId
-      ? new Set(videoReferencePreview(filterReferences(references, format, []), false, format).map(item => item.id)) : null;
-    const preview = allowed ? active.filter(item => allowed.has(item.id)) : active;
-    const result = filterReferences(preview, format, creatorAccounts.selectedId ? [] : categories);
+    const result = filterReferences(active, format, creatorAccounts.selectedId ? [] : categories);
     const ordered = orderReferenceGallery(result, format);
     const viewOrdered = format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
-    return creatorAccounts.selectedId
+    const fitOrdered = creatorAccounts.selectedId
       ? viewOrdered
       : applyProductFitFeedOrder(viewOrdered, { detectedProductFit, focus: feedFocus });
-  }, [referenceData, references, creatorAccounts.selectedId, creatorAccounts.account, format, categories, canBrowseAllReferences, viewFilter, viewSort, detectedProductFit, feedFocus]);
+    return !canBrowseAllReferences && !creatorAccounts.selectedId
+      ? videoReferencePreview(fitOrdered, false, format, { preserveOrder: true })
+      : fitOrdered;
+  }, [referenceData, creatorAccounts.selectedId, creatorAccounts.account, format, categories, canBrowseAllReferences, viewFilter, viewSort, detectedProductFit, feedFocus]);
   const hasLockedReferences = !canBrowseAllReferences && !creatorAccounts.selectedId && (isReferenceFeedLocked(user?.uid, format) || filterReferences(references, format, []).length > FREE_VIDEO_REFERENCE_LIMIT);
   const filterKey = `${format}:${creatorAccounts.selectedId ?? "all"}:${categories.join(":")}:${viewSort}:${viewFilter}:${feedFocus}:${detectedProductFit ?? "none"}:${canBrowseAllReferences}`;
   const observeReferenceGrid = useCallback((node: HTMLDivElement | null) => {

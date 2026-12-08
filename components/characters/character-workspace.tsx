@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, History } from "lucide-react";
+import { WorkflowNavigationButton } from "@/components/layout/workflow-navigation";
 import { useAuth } from "@/contexts/auth-context";
 import type { CreatorReference } from "@/lib/ai-studio/creator-references";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
@@ -548,10 +549,13 @@ function CharacterStudioScreen({
       )}
 
       <header className={styles.studioHeader}>
-        <Link href={localPreview ? "/explore?preview=1" : "/explore"} className={styles.studioBack}>
-          <ArrowLeft aria-hidden="true" />
-          Back
-        </Link>
+        <div className="flex items-center gap-1.5">
+          <WorkflowNavigationButton />
+          <Link href={localPreview ? "/explore?preview=1" : "/explore"} className={styles.studioBack}>
+            <ArrowLeft aria-hidden="true" />
+            Back
+          </Link>
+        </div>
         <h1 className={styles.studioTitle}>AI character influencer</h1>
         <button type="button" className={styles.studioHistory} onClick={() => setHistoryOpen(true)}>
           <History aria-hidden="true" />
@@ -610,6 +614,9 @@ function CharacterStudioScreen({
           isGenerating={isBusy}
           onSaveCharacter={handleSaveCharacter}
           onCreateCharacterSheet={handleCreateCharacterSheet}
+          onRetryJob={builder.retryJob}
+          retryingJobId={builder.retryingJobId ?? null}
+          retryError={builder.retry?.error?.message ?? null}
           savingJobId={builder.select.isPending ? String(builder.select.variables) : null}
           onReturnToSession={builder.historyImage ? builder.returnToSession : undefined}
           savedCharacterIds={savedCharacterIds}

@@ -1,6 +1,12 @@
 import { canonicalHookSource } from "../../worker/src/lib/explore-instagram-source.ts";
+import {
+  applyProductFitFeedOrder,
+  type DetectedProductFit,
+  type ExploreFeedFocus,
+} from "./product-fit-targeting.ts";
 import { orderReferenceGallery, type RecreateFormat, type RecreateReference } from "./recreate-types.ts";
 import { getReferenceSource } from "./reference-source-link.ts";
+import { getTalkingHeadReferenceFormatTag } from "./workflow-recipes.ts";
 
 export const FREE_VIDEO_REFERENCE_LIMIT = 6;
 export type ReferenceViewSort = "highest" | "lowest";
@@ -23,18 +29,58 @@ export function sortReferenceViews<T extends RecreateReference>(items: readonly 
   });
 }
 
-/** Choose the free preview before filters/sort, so controls cannot rotate through the entire feed. */
+/**
+ * Cap unpaid/logged-out previews to `FREE_VIDEO_REFERENCE_LIMIT`.
+ * - When `preserveOrder` is true, assumes the caller already applied format/category filters,
+ *   view sorting, and `applyProductFitFeedOrder`, and caps directly without dropping prioritized items.
+ * - Otherwise sorts by views/gallery and applies Mobile-App-First `applyProductFitFeedOrder` before capping.
+ */
 export function videoReferencePreview<T extends RecreateReference>(
   items: readonly T[],
   unlimited: boolean,
   format: RecreateFormat = "hook",
+  options?: {
+    preserveOrder?: boolean;
+    detectedProductFit?: DetectedProductFit | null;
+    focus?: ExploreFeedFocus;
+  },
 ): T[] {
   const active = items.filter(item => !item.archived);
   if (unlimited) return active;
+  if (options?.preserveOrder) {
+    return active.slice(0, FREE_VIDEO_REFERENCE_LIMIT);
+  }
   const ordered = format === "hook"
     ? sortReferenceViews(active)
     : (orderReferenceGallery(active, format) as T[]);
-  return ordered.slice(0, FREE_VIDEO_REFERENCE_LIMIT);
+  const prioritized = applyProductFitFeedOrder(ordered, {
+    detectedProductFit: options?.detectedProductFit ?? null,
+    focus: options?.focus ?? "all",
+  });
+  return prioritized.slice(0, FREE_VIDEO_REFERENCE_LIMIT);
+}
+
+function selectFreePreviewWithFormatCoverage<T extends RecreateReference>(
+  ordered: readonly T[],
+  limit: number,
+  getBucket?: (item: T) => string,
+): T[] {
+  if (!getBucket || ordered.length <= limit) {
+    return ordered.slice(0, limit);
+  }
+  const selectedIndexes = new Set<number>();
+  const coveredBuckets = new Set<string>();
+  for (let i = 0; i < ordered.length && selectedIndexes.size < limit; i += 1) {
+    const bucket = getBucket(ordered[i]);
+    if (!coveredBuckets.has(bucket)) {
+      coveredBuckets.add(bucket);
+      selectedIndexes.add(i);
+    }
+  }
+  for (let i = 0; i < ordered.length && selectedIndexes.size < limit; i += 1) {
+    selectedIndexes.add(i);
+  }
+  return ordered.filter((_, index) => selectedIndexes.has(index));
 }
 
 /** Remove raw TikTok/Instagram links before sending discovery items to free accounts while keeping locked icon & view metadata. */
@@ -51,10 +97,36 @@ export function stripReferenceSourceUrlsForFree<T extends RecreateReference>(ite
   return copy;
 }
 
-/** Server-side enforcement for authenticated reference feeds: caps free viewers and strips raw source links. */
+/** Redact playable video, audio, prompts, and scripts for locked blurred galleries (e.g., Cutout for free accounts). */
+export function stripReferenceMediaForFree<T extends RecreateReference>(item: T): T {
+  const copy = stripReferenceSourceUrlsForFree(item) as T & {
+    cutMarkers?: unknown;
+  };
+  delete copy.videoUrl;
+  delete copy.previewVideoUrl;
+  delete copy.hookPreviewVideoUrl;
+  delete copy.pairedAudio;
+  delete copy.generationPrompt;
+  delete copy.legacyGenerationPrompt;
+  delete copy.legacySelectedGenerationPrompt;
+  delete copy.startingImagePrompt;
+  delete copy.script;
+  delete copy.cutMarkers;
+  copy.mediaLocked = true;
+  return copy;
+}
+
+/** Server-side enforcement for authenticated reference feeds: prioritizes product fit, caps free viewers, and strips raw source links. */
 export function buildFreeReferencePreviewPayload<T extends RecreateReference>(
   items: readonly T[],
-  options: { format?: RecreateFormat; unlimited: boolean },
+  options: {
+    format?: RecreateFormat;
+    unlimited: boolean;
+    detectedProductFit?: DetectedProductFit | null;
+    focus?: ExploreFeedFocus;
+    ensureFormatCoverage?: (item: T) => string;
+    lockAllMedia?: boolean;
+  },
 ): { items: T[]; hasLockedReferences: boolean; totalCount: number } {
   const active = items.filter(item => !item.archived);
   if (options.unlimited) {
@@ -64,9 +136,26 @@ export function buildFreeReferencePreviewPayload<T extends RecreateReference>(
       totalCount: active.length,
     };
   }
-  const preview = videoReferencePreview(active, false, options.format ?? "hook").map(
-    stripReferenceSourceUrlsForFree,
-  );
+  if (options.lockAllMedia) {
+    return {
+      items: [],
+      hasLockedReferences: active.length > 0,
+      totalCount: active.length,
+    };
+  }
+  const format = options.format ?? "hook";
+  const ordered = format === "hook"
+    ? sortReferenceViews(active)
+    : (orderReferenceGallery(active, format) as T[]);
+  const prioritized = applyProductFitFeedOrder(ordered, {
+    detectedProductFit: options.detectedProductFit ?? null,
+    focus: options.focus ?? "all",
+  });
+  const preview = selectFreePreviewWithFormatCoverage(
+    prioritized,
+    FREE_VIDEO_REFERENCE_LIMIT,
+    options.ensureFormatCoverage,
+  ).map(stripReferenceSourceUrlsForFree);
   return {
     items: preview,
     hasLockedReferences: active.length > FREE_VIDEO_REFERENCE_LIMIT,
@@ -89,6 +178,8 @@ export {
   type DetectedProductFit,
   type ExploreFeedFocus,
 } from "./product-fit-targeting.ts";
+
+export { getTalkingHeadReferenceFormatTag };
 
 export {
   getCachedDetectedProductFit,

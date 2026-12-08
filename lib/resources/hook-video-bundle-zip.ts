@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
+import { HOOK_BUNDLE_ENTRY_NAME_PATTERN } from "./hook-video-bundle.ts";
 
 export type BundleZipEntry = { name: string; size: number; sha256: string; open(): AsyncIterable<Uint8Array> };
 
@@ -7,7 +8,7 @@ export function bundleZipSize(entries: readonly BundleZipEntry[]) {
   if (!entries.length || entries.length > 200 || new Set(entries.map(entry => entry.name)).size !== entries.length) throw new Error("Invalid archive entries.");
   let size = 22;
   for (const entry of entries) {
-    if (!/^Hook-\d{3}\.mp4$/.test(entry.name) || !Number.isSafeInteger(entry.size) || entry.size <= 0 ||
+    if (!HOOK_BUNDLE_ENTRY_NAME_PATTERN.test(entry.name) || !Number.isSafeInteger(entry.size) || entry.size <= 0 ||
       entry.size > 64 * 1024 ** 2 || !/^[a-f0-9]{64}$/.test(entry.sha256)) throw new Error("Invalid archive entry.");
     size += entry.size + 30 + 16 + 46 + 2 * Buffer.byteLength(entry.name);
   }

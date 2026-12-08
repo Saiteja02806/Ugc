@@ -43,7 +43,9 @@ export async function prepareAutomaticHookText(input: { enabled: unknown; format
   const structuredWall = wallLayout?.structure === "heading-body-v1";
   // Freeze the reference's own reviewed caption style into the plan so the
   // recreation opens with the matching preset instead of a manual switch.
-  const textPreset = wall ? undefined : hookCaptionStyle(source.referenceId, source.sourceSha256) ?? undefined;
+  const textPreset = wall
+    ? undefined
+    : hookCaptionStyle(source.referenceId, source.sourceSha256) ?? source.captionStyle ?? undefined;
   const profile = await getBusinessProfileForUser(input.owner.uid);
   if (!profile?.context.businessName || !profile.context.productSummary) throw new Error("Add your business context in Settings, or turn off automatic text to generate footage only.");
   const allowance = await db.from("explore_text_remixes").select("request_key", { count: "exact", head: true }).eq("user_id", input.owner.uid).gt("created_at", new Date(Date.now() - 86400000).toISOString());

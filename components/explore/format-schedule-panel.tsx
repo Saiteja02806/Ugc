@@ -209,7 +209,7 @@ export function FormatSchedulePanel({ output, localPreview, imageOnly, active, f
   const selectedAccounts = workflowSelectedAccountIds(draft);
   const selectedAccountCount = new Set(Object.values(selectedAccounts).flat()).size;
   const actions = <div hidden={!active} className={reviewStyles.actions} aria-label="Schedule actions">
-    {error ? <p role="alert" className="text-xs leading-5 text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="text-xs leading-5 text-destructive">{error}{error.includes("Settings") ? <> <Link href="/settings#preferences" className="underline underline-offset-4">Open publishing defaults</Link></> : null}</p> : null}
     {message && !receipt?.scheduleId ? <p role="status" className="text-xs leading-5 text-muted">{message}{ackScheduled ? <>  <Link href="/scheduling" className={`${reviewStyles.schedulingLink} ${reviewStyles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link></> : null}</p> : null}
     <div className={reviewStyles.actionRow}>
       {onBackToEdit ? <Button type="button" variant="outline" disabled={busy} className={reviewStyles.backButton} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />Back to Edit</Button> : <span />}

@@ -48,7 +48,7 @@ const tick = () => new Promise(setImmediate);
 
 test("retired Talking Head cards are hidden in both modes while archived saved references restore", async () => {
   const retired = ["talking-outdoor-discovery", "talking-outdoor-reaction", "talking-surprised-story"];
-  const expected = ["talking-warm-story", "talking-room-explainer-full", "talking-car-explainer", "talking-discovery-full", "talking-mug-story", "talking-emmgr4c3", "talking-tessam-bible", "talking-katiemeidt8", "talking-studyfetchlauren", "talking-studywithsab", "talking-bittenbyaturtle", "talking-studywithsawyer", "talking-carla-eatsss", "talking-taliameals"];
+  const expected = ["talking-warm-story", "talking-room-explainer-full", "talking-car-explainer", "talking-discovery-full", "talking-mug-story", "talking-emmgr4c3", "talking-tessam-bible", "talking-studywithsab", "talking-bittenbyaturtle", "talking-studywithsawyer", "talking-carla-eatsss", "talking-taliameals"];
   const replaced = new Set(["talking-discovery-full", "talking-bittenbyaturtle", "talking-carla-eatsss", "talking-taliameals", "talking-studywithsab"]);
   const currentExpected = expected.filter(id => !replaced.has(id)).concat(["talking-discovery-hook-v2", "talking-bittenbyaturtle-hook-v2", "talking-kamile-kitchen-discovery", "talking-nicki-kitchen-reaction"]);
   const jsx = (type, props) => ({ type, props });
@@ -129,7 +129,7 @@ test("catalogue preserves archival clips and supplied additions, including full-
 
 test("all visible Talking Head discovery cards play without hook-only preview trims", () => {
   const long = visibleTalkingHeadReferences(catalogue.items).filter(item => item.durationSeconds > 4);
-  assert.equal(long.length, 10);
+  assert.equal(long.length, 8);
   for (const item of long) {
     const playback = recreateTypes.referencePlayback(item);
     assert.equal(item.hookPreviewVideoUrl, undefined, `${item.id} must play without hook-only trim`);
@@ -149,7 +149,7 @@ test("Kamile talking-head defaults say the heard words and leave the on-screen c
     "talking-kamile-mirror-discovery": /She speaks once, out loud: “No way\.”/u,
     "talking-kamile-car-what": /She speaks once, out loud: “What\?”/u,
     "talking-kamile-lowlight-what": /She speaks once, out loud: “What\?”/u,
-    "talking-kamile-kitchen-discovery": /She speaks once, out loud: “Are you choking\?”/u,
+    "talking-kamile-kitchen-discovery": /She speaks once, out loud: “Are you joking\?”/u,
   };
   for (const [id, spoken] of Object.entries(expected)) {
     const item = catalogue.items.find(reference => reference.id === id);

@@ -101,7 +101,7 @@ const clusters = [
     title: "Product and AI workflows",
     blurb: "How the product works, what it costs and how to run it from an AI agent.",
     posts: [
-      { slug: "ai-ugc-video-generator-free-trial", title: "AI UGC pre-purchase checklist", blurb: "Five tests before you pay." },
+      { slug: "ai-ugc-video-generator-free-trial", title: "AI UGC pre-purchase checklist (no free trial)", blurb: "Paid-only from $29/mo: five tests before you pay." },
       { slug: "ai-ugc-video-maker-software", title: "AI UGC video maker for software", blurb: "Turn features into short clips." },
       { slug: "ai-video-generator-for-saas", title: "AI video generator for SaaS", blurb: "From product brief to short video." },
       { slug: "ugc-video-generator-examples", title: "UGC video generator examples", blurb: "Real public outputs across formats." },
@@ -186,8 +186,8 @@ export default function BlogIndexPage() {
         <div className="mx-auto max-w-[1100px] rounded-[26px] border border-primary/30 bg-[linear-gradient(130deg,rgba(255,107,69,0.16),rgba(255,107,69,0.04)_60%,rgba(255,255,255,0.02))] px-6 py-10 sm:px-10">
           <h2 className="text-2xl font-semibold text-foreground-strong sm:text-3xl">Ready to make the next one?</h2>
           <p className="mt-3 max-w-2xl text-sm leading-7 text-muted">
-            Read the guide, then start from your business context in the studio. Paid plans start at $29 a month
-            with monthly AI credits.
+            Read the guide, then start from your business context in the studio. Vidmake is paid-only (no free trial),
+            with plans starting at $29 a month and shared monthly AI credits.
           </p>
           <div className="mt-6 flex flex-wrap gap-3 text-sm font-semibold">
             <Link href="/ai-ugc-video-generator" className="rounded-full bg-primary px-5 py-2.5 text-primary-foreground hover:bg-primary-hover">AI UGC video generator</Link>

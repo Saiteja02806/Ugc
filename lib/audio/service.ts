@@ -110,23 +110,27 @@ export async function getAudioBootstrapForOwner(userId: string, options: {refres
     try { saved = await history(userId); storageReady = privateAudioConfigured(); } catch (error) { message = error instanceof AudioError ? error.message : "Audio storage is unavailable."; }
     const configured = Boolean(getElevenLabsApiKey());
     let account: AudioAccount | null = null; let voices: AudioVoice[] = []; let models: AudioModel[] = [];
+    let catalogueFailed = false;
     if (configured && enabled() && storageReady) {
       try {
         const data = await getCatalogue(options.refresh === true); account = data.account; models = data.models;
         const selected = await userVoices(userId, data, options.refreshVerification !== false); voices = selected.voices;
         if (selected.verificationUpdated) saved = await history(userId);
       }
-      catch (error) { message = error instanceof AudioError ? error.message : "The voice catalogue could not be loaded."; }
+      catch (error) {
+        catalogueFailed = true;
+        message = error instanceof AudioError ? error.message : "The voice catalogue could not be loaded.";
+      }
     }
     if (!enabled() || !configured) message = "Audio generation has not been connected yet.";
     const access = canUse(userId, account, planAccess);
-    if (!access && enabled()) message = "Audio testing is available to invited accounts.";
+    if (!access && enabled() && configured && storageReady && !catalogueFailed) message = "Audio testing is available to invited accounts.";
     const canGenerate = enabled() && configured && storageReady && account !== null && access && voices.some(voice => voice.available) && models.length > 0;
     if (!message && access && configured && enabled() && account && !voices.length) message = "No eligible voices are available. Check the ElevenLabs voice catalogue and refresh.";
     let catalogueSource: AudioBootstrap["catalogueSource"] = "account";
     if (!voices.length) { voices = await publicElevenLabsCatalogue.voices(); catalogueSource = "public-preview"; }
-    if (planAccess === "upgrade_required") message = AUDIO_UPGRADE_MESSAGE;
-    if (planAccess === "unavailable") message = "Your audio plan could not be checked. You can still browse voices and listen to samples.";
+    if (planAccess === "upgrade_required" && !catalogueFailed) message = AUDIO_UPGRADE_MESSAGE;
+    if (planAccess === "unavailable" && !catalogueFailed) message = "Your audio plan could not be checked. You can still browse voices and listen to samples.";
     const result: AudioBootstrap = { ...saved, configured, enabled: enabled(), generationAccess: planAccess, storageReady, canGenerate, canClone: enabled() && configured && storageReady && access && account?.cloning === true, canUpload: enabled() && storageReady && access, message, account, voices, models, catalogueSource, creditCostPer1000: access && account?.paid && !invited(userId) ? envNumber("AUDIO_GENERATION_CREDITS_PER_1000_CHARS", 1) : 0 };
     return result;
 }

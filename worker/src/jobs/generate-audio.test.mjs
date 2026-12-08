@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, mock, test } from "node:test";
 import { resolveAudioAccount } from "../lib/audio-contract.ts";
 import { ElevenLabsError, getElevenLabsApiKey } from "../lib/elevenlabs-audio.ts";
-let request, job, calls, files, acquired, failFinalization, account, interrupted, profiles, assets, subscriptions, grants, billingFailure, onVoice, releaseFails, cloneRejection;
+let request, job, calls, files, acquired, failFinalization, account, accountError, voiceError, speechError, interrupted, profiles, assets, subscriptions, grants, billingFailure, onVoice, releaseFails, cloneRejection;
 function query(table) {
   let change, upsert = false; const filters = []; let single = false;
   const result = () => {
@@ -28,9 +28,9 @@ function query(table) {
 }
 const db = { from: query, storage: { from: () => ({ download: async key => files.has(key) ? { data: new Blob([files.get(key)]), error: null } : { data: null, error: { statusCode: "404", message: "not found" } } }) } };
 class Provider {
-  async account() { calls.accounts++; return account; }
-  async voice() { onVoice?.(); return { category: "premade" }; }
-  async speech() { calls.speech++; if (interrupted) throw new ElevenLabsError("Unknown response", 503, true); return new Response(new Uint8Array(40000).fill(7)); }
+  async account() { calls.accounts++; if (accountError) { const err = accountError; accountError = null; throw err; } return account; }
+  async voice() { onVoice?.(); if (voiceError) { const err = voiceError; voiceError = null; throw err; } return { category: "premade" }; }
+  async speech() { calls.speech++; if (speechError) { const err = speechError; speechError = null; throw err; } if (interrupted) throw new ElevenLabsError("Unknown response", 503, true); return new Response(new Uint8Array(40000).fill(7)); }
   async clone() { calls.clone++; if (cloneRejection) throw new ElevenLabsError("Clone unavailable", 403, false); return { voice_id: "private-voice" }; }
 }
 mock.module("../lib/audio-store.ts", { namedExports: {
@@ -53,7 +53,7 @@ const context = { checkpoint: async () => {} };
 beforeEach(() => {
   request = { id: randomUUID(), user_id: "owner", job_id: randomUUID(), kind: "speech", status: "queued", provider_started_at: null, usage_released: false, script: "hello", characters: 5, voice_id: "default", model_id: "eleven_flash_v2_5", speed: 1, name: "Test", test_only: true, chunk_count: 0 };
   job = { id: request.job_id, user_id: "owner", input_json: { audioRequestId: request.id } };
-  calls = { accounts: 0, speech: 0, clone: 0, releases: 0, assets: [] }; files = new Map(); profiles = []; assets = []; acquired = true; failFinalization = false; interrupted = false; onVoice = null; releaseFails = false; cloneRejection = false;
+  calls = { accounts: 0, speech: 0, clone: 0, releases: 0, assets: [] }; files = new Map(); profiles = []; assets = []; acquired = true; failFinalization = false; accountError = null; voiceError = null; speechError = null; interrupted = false; onVoice = null; releaseFails = false; cloneRejection = false;
   subscriptions = [{ user_id: "owner", plan_key: "starter", status: "active" }]; grants = []; billingFailure = false;
   account = resolveAudioAccount({ tier: "free", status: "active", character_limit: 10000 }); process.env.AUDIO_GENERATION_ENABLED = "true";
 });
@@ -71,14 +71,14 @@ test("a saved provider result survives finalization failure without another paid
 
 test("queued Free users cannot reach the provider even with an invite", async () => {
   subscriptions = []; process.env.AUDIO_GENERATION_ALLOWED_USER_IDS = "owner";
-  await assert.rejects(runGenerateAudioJob(job, context), /Starter and Growth/);
+  await assert.rejects(runGenerateAudioJob(job, context), /Starter, Growth, and Startup/);
   assert.equal(calls.accounts, 0); assert.equal(calls.speech, 0); assert.equal(request.provider_started_at, null); assert.equal(request.status, "failed");
 });
 
 test("the worker checks active Starter and Growth ownership, never another user's plan", async () => {
   for (const fields of [{ plan_key: "starter", status: "cancelled" }, { plan_key: "growth", status: "expired" }, { plan_key: "free", status: "active" }, { plan_key: null, status: "active" }, { plan_key: "enterprise", status: "active" }, { user_id: "another", plan_key: "growth", status: "active" }]) {
     subscriptions = [{ user_id: "owner", ...fields }]; request.status = "queued";
-    await assert.rejects(runGenerateAudioJob(job, context), /Starter and Growth/);
+    await assert.rejects(runGenerateAudioJob(job, context), /Starter, Growth, and Startup/);
     assert.equal(calls.accounts, 0); assert.equal(calls.speech, 0);
   }
   subscriptions = [{ user_id: "owner", plan_key: "growth", status: "active" }]; request.status = "queued";
@@ -97,14 +97,14 @@ test("active complimentary Starter/Growth access works while expired, revoked an
   const grant = { user_id: "owner", plan_key: "starter", revoked_at: null, expires_at: null };
   for (const fields of [{ expires_at: "2000-01-01T00:00:00Z" }, { revoked_at: new Date().toISOString() }, { user_id: "another" }, { plan_key: "free" }]) {
     grants = [{ ...grant, ...fields }]; request.status = "queued";
-    await assert.rejects(runGenerateAudioJob(job, context), /Starter and Growth/); assert.equal(calls.speech, 0);
+    await assert.rejects(runGenerateAudioJob(job, context), /Starter, Growth, and Startup/); assert.equal(calls.speech, 0);
   }
   grants = [grant]; request.status = "queued"; await runGenerateAudioJob(job, context); assert.equal(calls.speech, 1);
 });
 
 test("Free users cannot start a private voice clone through a queued job", async () => {
   subscriptions = []; request.kind = "clone"; account = resolveAudioAccount({ tier: "starter", status: "active", can_use_instant_voice_cloning: true });
-  await assert.rejects(runGenerateAudioJob(job, context), /Starter and Growth/); assert.equal(calls.accounts, 0); assert.equal(calls.clone, 0);
+  await assert.rejects(runGenerateAudioJob(job, context), /Starter, Growth, and Startup/); assert.equal(calls.accounts, 0); assert.equal(calls.clone, 0);
 });
 test("an uncertain response never sends the script again", async () => {
   interrupted = true; await assert.rejects(runGenerateAudioJob(job, context)); assert.equal(request.status, "uncertain"); assert.equal(calls.speech, 1);
@@ -163,4 +163,56 @@ test("a definite clone rejection releases its reference profile for an explicit 
   files.set("owner/sample", new Uint8Array(64));
   await assert.rejects(runGenerateAudioJob(job, context), /Clone unavailable/);
   assert.equal(calls.clone, 1); assert.equal(request.status, "failed"); assert.equal(profiles[0].status, "failed");
+});
+
+test("transient ElevenLabs 429/408 and pre-submission 5xx errors convert to RetryableJobError and recover cleanly", async () => {
+  accountError = new ElevenLabsError("ElevenLabs could not complete this request.", 503, false);
+  await assert.rejects(runGenerateAudioJob(job, context), {
+    name: "RetryableJobError",
+    code: "ELEVENLABS_TRANSIENT_ERROR",
+    retryAfterSeconds: 15,
+  });
+  assert.equal(request.status, "queued");
+  assert.equal(request.provider_started_at, null);
+
+  voiceError = new ElevenLabsError("ElevenLabs is busy or its allowance has been reached. Try again later.", 429, false);
+  await assert.rejects(runGenerateAudioJob(job, context), {
+    name: "RetryableJobError",
+    code: "ELEVENLABS_TRANSIENT_ERROR",
+    retryAfterSeconds: 30,
+  });
+  assert.equal(request.status, "queued");
+  assert.equal(request.provider_started_at, null);
+
+  speechError = new ElevenLabsError("ElevenLabs is busy or its allowance has been reached. Try again later.", 429, false);
+  await assert.rejects(runGenerateAudioJob(job, context), {
+    name: "RetryableJobError",
+    code: "ELEVENLABS_TRANSIENT_ERROR",
+    retryAfterSeconds: 30,
+  });
+  assert.equal(calls.speech, 1);
+  assert.equal(request.status, "queued");
+  assert.equal(request.provider_started_at, null);
+
+  speechError = new ElevenLabsError("Request timed out before execution.", 408, false);
+  await assert.rejects(runGenerateAudioJob(job, context), {
+    name: "RetryableJobError",
+    code: "ELEVENLABS_TRANSIENT_ERROR",
+    retryAfterSeconds: 15,
+  });
+  assert.equal(calls.speech, 2);
+  assert.equal(request.status, "queued");
+  assert.equal(request.provider_started_at, null);
+
+  const result = await runGenerateAudioJob(job, context);
+  assert.equal(result.audioAssetId, request.id);
+  assert.equal(request.status, "completed");
+  assert.equal(calls.speech, 3);
+});
+
+test("non-transient 402 ElevenLabs speech rejection stays terminal failed without retry", async () => {
+  speechError = new ElevenLabsError("The ElevenLabs allowance has been reached.", 402, false);
+  await assert.rejects(runGenerateAudioJob(job, context), err => err instanceof ElevenLabsError && err.status === 402);
+  assert.equal(calls.speech, 1);
+  assert.equal(request.status, "failed");
 });

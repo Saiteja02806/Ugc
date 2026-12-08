@@ -6,10 +6,18 @@ import { TalkingHeadScriptSection } from "./talking-head-script-section";
 import { TalkingHeadAutoComposer } from "./talking-head-auto-composer";
 import { useRecentInfluencerPhotos } from "./use-recent-influencer-photos";
 import {
+  computeTalkingHeadBackgroundDemoSeconds,
   getDefaultTalkingHeadAutoModel,
   isTalkingHeadAutoModel,
+  isTalkingHeadDemoVideoModel,
   recommendTalkingHeadAutoDuration,
+  resolveTalkingHeadSourceAudioMotionSpec,
   TALKING_HEAD_AUTO_MAX_PHOTOS,
+  talkingHeadModeSupportsDemoAudioToggle,
+  talkingHeadModeSupportsDemoVideoModel,
+  talkingHeadModeSupportsOriginalDemoAudio,
+  type TalkingHeadDemoAudioMode,
+  type TalkingHeadSourceAudioMode,
 } from "@/lib/explore/talking-head-auto-scene";
 import type { TalkingHeadAvatarBackgroundSource } from "@/lib/explore/workflow-generation-client";
 import {
@@ -18,16 +26,19 @@ import {
   recipeToTalkingHeadAvatarMode,
   type AvatarCaptionStyle,
   type CutoutAvatarLayout,
+  type CutoutStyle,
   type CutoutTargetDuration,
+  type CutoutTextOverlayBeat,
   type TalkingHeadAvatarMode,
   type TalkingHeadDemoDuration,
   type TalkingHeadSceneSetting,
   type TalkingHeadScriptVariant,
 } from "@/lib/explore/workflow-recipes";
 import { getWorkflowVideoModels } from "@/lib/explore/workflow-generation-settings";
-import { estimateTalkingHeadSpeechSeconds, hasTalkingHeadRemixDurationLimit, TALKING_HEAD_REMIX_MAX_SECONDS } from "@/lib/explore/talking-head-script-remix";
+import { estimateTalkingHeadSpeechSeconds, hasTalkingHeadRemixDurationLimit, stripUnsupportedAssEmojis, TALKING_HEAD_REMIX_MAX_SECONDS } from "@/lib/explore/talking-head-script-remix";
 import { StartingFrameAnimationReferences } from "./starting-frame-animation-references";
 import type { AIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
+import { parseIsoBmffVideoMetadata, resolveMediaFileContentType } from "@/lib/media/iso-bmff-video-metadata";
 import { LazyHookStartingFrameWorkspace as HookStartingFrameWorkspace } from "./lazy-hook-starting-frame-workspace";
 import { useStartingFramePhotos } from "./use-starting-frame-photos";
 import { startingFramePhotoKey } from "@/lib/explore/starting-frame-photo-selection";
@@ -95,7 +106,7 @@ export function HookWorkflowPreview({ initialDuration = 5, initialModel, generat
 function HookWorkflowLayout({ initialDuration, initialModel, generationEnabled, ownerId, demoFramingEnabled, startingFrameEnabled, draftEntry, previewReferences, workflowVariant }: { initialDuration: number; initialModel?: AIStudioVideoModel; generationEnabled: boolean; ownerId: string | null; demoFramingEnabled: boolean; startingFrameEnabled: boolean; draftEntry?: WorkflowDraftEntry; previewReferences?: TalkingHeadReference[]; workflowVariant: "talking_head" | "cutout" }) {
   const isCutoutWorkflow = workflowVariant === "cutout";
   const workflowTitle = isCutoutWorkflow ? "Cutout explainer" : "Talking Head + Demo";
-  const recovery = useWorkflowSession({ ownerId, enabled: generationEnabled, defaults: createWorkflowGenerationSettings(initialDuration, isCutoutWorkflow ? "heygen_avatar_6" : initialModel), draftEntry, scope: isCutoutWorkflow ? "cutout" : "hook" });
+  const recovery = useWorkflowSession({ ownerId, enabled: generationEnabled, defaults: createWorkflowGenerationSettings(initialDuration, isCutoutWorkflow ? "magi_2" : initialModel), draftEntry, scope: isCutoutWorkflow ? "cutout" : "hook" });
   if (generationEnabled && !ownerId) return <section className="p-6" role="status">Sign in to open your saved {workflowTitle} workflow.</section>;
   if (!recovery.loaded) return <section className="p-6" role="status">Restoring your saved {workflowTitle} workflow…</section>;
   if (recovery.error) return <section className="space-y-3 p-6"><p role="alert">{recovery.error}</p><Button type="button" variant="outline" onClick={recovery.retry}>Retry recovery</Button><Button type="button" variant="ghost" onClick={recovery.reset}>Reset saved workflow</Button><p className="text-xs text-muted">Accepted generation, video preparation and scheduling requests are kept.</p></section>;
@@ -134,6 +145,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   const [avatarMode, setAvatarMode] = useState<TalkingHeadAvatarMode>(
     isCutoutWorkflow ? "cutout" : recovery.session.talkingHeadAvatarMode ?? "full",
   );
+  const activeAvatarMode: TalkingHeadAvatarMode = isCutoutWorkflow ? "cutout" : avatarMode;
   const [voiceId, setVoiceId] = useState<string>(recovery.session.talkingHeadVoiceId ?? "");
   const [cutoutLayout, setCutoutLayout] = useState<CutoutAvatarLayout>(
     isCutoutWorkflow
@@ -141,16 +153,43 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       : recovery.session.talkingHeadCutoutLayout ?? "center_to_bottom_left",
   );
   const [cutoutOutline, setCutoutOutline] = useState<boolean>(
-    recovery.session.talkingHeadCutoutOutline ?? true,
+    recovery.session.talkingHeadCutoutOutline ?? false,
   );
-  const [targetDuration, setTargetDuration] = useState<CutoutTargetDuration>(
-    recovery.session.talkingHeadTargetDuration ?? 30,
+  const [cutoutStyle, setCutoutStyle] = useState<CutoutStyle>(
+    recovery.session.talkingHeadCutoutStyle ?? "talking",
+  );
+  const [reactionMotionPrompt, setReactionMotionPrompt] = useState<string>(
+    recovery.session.talkingHeadReactionMotionPrompt ?? "",
+  );
+  const [reactionDurationSeconds, setReactionDurationSeconds] = useState<number>(
+    recovery.session.talkingHeadReactionDurationSeconds ?? 2.5,
+  );
+  const [cutoutEndsAtSplit, setCutoutEndsAtSplit] = useState<boolean>(
+    recovery.session.talkingHeadCutoutEndsAtSplit ?? true,
+  );
+  const [usePairedAudio, setUsePairedAudio] = useState<boolean>(
+    recovery.session.talkingHeadUsePairedAudio ?? true,
+  );
+  const [textOverlayBeats, setTextOverlayBeats] = useState<CutoutTextOverlayBeat[]>(
+    recovery.session.talkingHeadTextOverlayBeats ?? [],
+  );
+  const [targetDuration, setTargetDuration] = useState<CutoutTargetDuration | null>(
+    recovery.session.talkingHeadTargetDuration ?? null,
   );
   const [demoDuration, setDemoDuration] = useState<TalkingHeadDemoDuration | null>(
     recovery.session.talkingHeadDemoDuration ?? null,
   );
+  const [demoAudioMode, setDemoAudioMode] = useState<TalkingHeadDemoAudioMode>(
+    recovery.session.talkingHeadDemoAudioMode ?? "voiceover",
+  );
+  const [sourceAudioMode, setSourceAudioMode] = useState<TalkingHeadSourceAudioMode>(
+    isCutoutWorkflow ? "custom_script" : recovery.session.talkingHeadSourceAudioMode ?? "custom_script",
+  );
   const [demoNotes, setDemoNotes] = useState<string>(
     recovery.session.talkingHeadDemoNotes ?? "",
+  );
+  const [voiceSpeedOverride, setVoiceSpeedOverride] = useState<number | undefined>(
+    recovery.session.talkingHeadVoiceSpeed,
   );
   const [sceneSetting, setSceneSetting] = useState<TalkingHeadSceneSetting>(
     recovery.session.talkingHeadSceneSetting ?? "influencer_photo",
@@ -197,6 +236,27 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         : undefined,
     [],
   );
+  const patchSessionActiveVariant = useCallback(
+    (
+      previous: WorkflowSession,
+      patcher: (
+        variant: NonNullable<WorkflowSession["talkingHeadScriptVariants"]>[number],
+      ) => NonNullable<WorkflowSession["talkingHeadScriptVariants"]>[number],
+    ): WorkflowSession => {
+      const baseVariants =
+        previous.talkingHeadScriptVariants && previous.talkingHeadScriptVariants.length > 1
+          ? previous.talkingHeadScriptVariants
+          : toSessionVariants(scriptVariants);
+      if (!baseVariants || baseVariants.length <= 1) return previous;
+      return {
+        ...previous,
+        talkingHeadScriptVariants: baseVariants.map((item, idx) =>
+          idx === activeVariantIndex ? patcher(item) : item,
+        ),
+      };
+    },
+    [activeVariantIndex, scriptVariants, toSessionVariants],
+  );
   const toSessionBackgroundMedia = useCallback(
     (items: TalkingHeadAvatarBackgroundSource[]): WorkflowSessionBackgroundMediaItem[] | undefined => {
       const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -236,6 +296,10 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           validStart !== undefined && validEnd !== undefined
             ? validEnd > validStart
             : true;
+        const validPlaybackSpeed =
+          isVideo && (item.playbackSpeed === 1.25 || item.playbackSpeed === 1.5 || item.playbackSpeed === 2)
+            ? item.playbackSpeed
+            : undefined;
         const cleanedId = item.id ? cleanText(item.id, 128) : "";
         durable.push({
           ...(cleanedId ? { id: cleanedId } : {}),
@@ -246,6 +310,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           ...(validDuration !== undefined ? { durationSeconds: validDuration } : {}),
           ...(keepTrim && validStart !== undefined ? { trimStartSec: validStart } : {}),
           ...(keepTrim && validEnd !== undefined ? { trimEndSec: validEnd } : {}),
+          ...(validPlaybackSpeed !== undefined ? { playbackSpeed: validPlaybackSpeed } : {}),
           ...(typeof item.scriptLine === "string"
             ? { scriptLine: cleanText(item.scriptLine, 300) }
             : {}),
@@ -320,6 +385,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       ...(typeof item.durationSeconds === "number" ? { durationSeconds: item.durationSeconds } : {}),
       ...(typeof item.trimStartSec === "number" ? { trimStartSec: item.trimStartSec } : {}),
       ...(typeof item.trimEndSec === "number" ? { trimEndSec: item.trimEndSec } : {}),
+      ...(item.playbackSpeed === 1.25 || item.playbackSpeed === 1.5 || item.playbackSpeed === 2
+        ? { playbackSpeed: item.playbackSpeed }
+        : {}),
       ...(typeof item.scriptLine === "string" ? { scriptLine: item.scriptLine } : {}),
     })),
   );
@@ -335,7 +403,11 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   const [scriptReviewed, setScriptReviewed] = useState(recovery.session.talkingHeadScriptReviewed === true);
   const [generationSettings, setGenerationSettings] = useState(recovery.session.generationSettings);
   const changeGenerationSettings = useCallback((patch: Partial<WorkflowGenerationSettings>) => {
-    const clearsVariants = patch.model !== undefined && patch.model !== "heygen_avatar_6" && scriptVariants.length > 0;
+    const clearsVariants =
+      patch.model !== undefined &&
+      patch.model !== "heygen_avatar_6" &&
+      patch.model !== "magi_2" &&
+      scriptVariants.length > 0;
     const nextGenerateAll =
       clearsVariants
         ? false
@@ -388,7 +460,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   const onPreparationScriptChange = useCallback((text: string | undefined, reviewed: boolean, directions?: string, duration?: number) => {
     setPreparation(current => current && current.reference.id === preparationReferenceId && current.draftId === preparationDraftId && (current.script !== text || current.reviewed !== reviewed || current.directions !== directions || current.duration !== duration) ? { ...current, script: text, reviewed, directions, duration } : current);
   }, [preparationReferenceId, preparationDraftId, setPreparation]);
-  const activeTalkingReference = references.query.data?.find(item => item.id === (startingFrame?.referenceId ?? references.selectedId));
+  const activeTalkingReference = references.query.data?.find(item => item.id === (startingFrame?.referenceId ?? references.selectedId) && !item.mediaLocked);
   const promptInvitation = activeTalkingReference && activeTalkingReference.durationSeconds > 4 && startingFrameEnabled ? {
     referenceId: activeTalkingReference.id,
     onOpen: () => {
@@ -418,12 +490,25 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   const galleryReferenceItems = isCutoutWorkflow
     ? talkingHeadReferenceItems.filter((item) => item.workflowRecipe === "cutout_avatar")
     : talkingHeadReferenceItems.filter((item) => item.workflowRecipe !== "cutout_avatar");
-  const autoReference = !startingFrame && autoReferenceId ? talkingHeadReferenceItems.find(item => item.id === autoReferenceId) ?? null : null;
-  const autoReferencePending = Boolean(!startingFrame && autoReferenceId && !autoReference && !previewReferences && references.query.isPending);
-  const autoReferenceError = !startingFrame && autoReferenceId && !autoReference && (previewReferences || !references.query.isPending)
-    ? !previewReferences && references.query.isError
-      ? "Could not restore your selected Talking Head reference. Retry or clear it before generating."
-      : "Your saved Talking Head reference is no longer available. Choose another reference."
+  const matchedAutoReference = !startingFrame && autoReferenceId ? talkingHeadReferenceItems.find(item => item.id === autoReferenceId) ?? null : null;
+  const autoReferenceLocked = Boolean(
+    matchedAutoReference?.mediaLocked ||
+      (isCutoutWorkflow &&
+        Boolean(autoReferenceId) &&
+        !matchedAutoReference &&
+        !previewReferences &&
+        !references.query.isPending &&
+        references.cutoutLocked),
+  );
+  const autoReference = autoReferenceLocked ? null : matchedAutoReference;
+  const autoReferencePending = Boolean(!startingFrame && autoReferenceId && !autoReference && !autoReferenceLocked && !previewReferences && references.query.isPending);
+  const referenceKindLabel = isCutoutWorkflow ? "Cutout" : "Talking Head";
+  const autoReferenceError = !startingFrame && autoReferenceId && !autoReference && (autoReferenceLocked || previewReferences || !references.query.isPending)
+    ? autoReferenceLocked
+      ? "Upgrade to a paid plan to use Cutout reference templates."
+      : !previewReferences && references.query.isError
+        ? `Could not restore your selected ${referenceKindLabel} reference. Retry or clear it before generating.`
+        : `Your saved ${referenceKindLabel} reference is no longer available. Choose another reference.`
     : null;
   const autoReferenceAspectRatio: "9:16" | "16:9" =
     autoReference?.slides[0] && autoReference.slides[0].width > autoReference.slides[0].height
@@ -466,6 +551,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   };
   function selectAutoTalkingHeadReference(reference: TalkingHeadReference) {
     const sameRef = autoReferenceId === reference.id;
+    const previousAvatarMode = activeAvatarMode;
     const recipeMode = recipeToTalkingHeadAvatarMode(reference.workflowRecipe);
     const requiresAvatar6 = Boolean(
       recipeMode && (recipeMode === "cutout" || recipeMode === "talk_demo" || recipeMode === "sandwich"),
@@ -501,31 +587,78 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     }
     const nextAvatarMode: TalkingHeadAvatarMode = isCutoutWorkflow
       ? "cutout"
-      : recipeMode ?? (sameRef ? avatarMode : "full");
+      : recipeMode === "sandwich"
+        ? "talk_demo"
+        : recipeMode ?? (sameRef ? avatarMode : "full");
     setAvatarMode(nextAvatarMode);
     const refBlueprint = reference.script?.blueprint;
-    const nextCutoutLayout: CutoutAvatarLayout =
-      !sameRef && nextAvatarMode === "cutout" && refBlueprint?.recommendedCutoutLayout
-        ? refBlueprint.recommendedCutoutLayout
-        : cutoutLayout;
-    if (!sameRef && nextAvatarMode === "cutout" && refBlueprint?.recommendedCutoutLayout) {
-      setCutoutLayout(refBlueprint.recommendedCutoutLayout);
+    const nextCutoutStyle: CutoutStyle =
+      !sameRef && nextAvatarMode === "cutout"
+        ? (refBlueprint?.cutoutStyle ?? "talking")
+        : cutoutStyle;
+    const nextCutoutOutline: boolean =
+      !sameRef && nextAvatarMode === "cutout"
+        ? false
+        : cutoutOutline;
+    const nextReactionMotionPrompt =
+      !sameRef && nextAvatarMode === "cutout" && nextCutoutStyle === "silent_reaction"
+        ? (refBlueprint?.reactionMotionPrompt ?? "")
+        : !sameRef && nextAvatarMode === "cutout"
+          ? ""
+          : reactionMotionPrompt;
+    const nextReactionDurationSeconds =
+      !sameRef && nextAvatarMode === "cutout" && nextCutoutStyle === "silent_reaction"
+        ? (refBlueprint?.reactionDurationSeconds ?? 2.5)
+        : !sameRef && nextAvatarMode === "cutout"
+          ? 2.5
+          : reactionDurationSeconds;
+    const nextCutoutEndsAtSplit =
+      !sameRef && nextAvatarMode === "cutout" && nextCutoutStyle === "silent_reaction"
+        ? (refBlueprint?.cutoutEndsAtSplit ?? true)
+        : !sameRef && nextAvatarMode === "cutout"
+          ? true
+          : cutoutEndsAtSplit;
+    const nextUsePairedAudio =
+      !sameRef && nextAvatarMode === "cutout" && nextCutoutStyle === "silent_reaction"
+        ? Boolean(reference.pairedAudio)
+        : !sameRef && nextAvatarMode === "cutout"
+          ? false
+          : usePairedAudio;
+    const nextTextOverlayBeats: CutoutTextOverlayBeat[] =
+      !sameRef && nextAvatarMode === "cutout" && nextCutoutStyle === "silent_reaction"
+        ? (refBlueprint?.textOverlayBeats ?? [])
+        : !sameRef && nextAvatarMode === "cutout"
+          ? []
+          : textOverlayBeats;
+    if (!sameRef && nextAvatarMode === "cutout") {
+      setCutoutStyle(nextCutoutStyle);
+      if (refBlueprint?.recommendedCutoutLayout) {
+        setCutoutLayout(refBlueprint.recommendedCutoutLayout);
+      }
+      setCutoutOutline(nextCutoutOutline);
+      setReactionMotionPrompt(nextReactionMotionPrompt);
+      setReactionDurationSeconds(nextReactionDurationSeconds);
+      setCutoutEndsAtSplit(nextCutoutEndsAtSplit);
+      setUsePairedAudio(nextUsePairedAudio);
+      setTextOverlayBeats(nextTextOverlayBeats);
     }
     const rawRefHook = reference.script?.hook?.trim() ?? "";
     const rawRefDemo = reference.script?.demo?.trim() ?? "";
     const mergeCutoutSingleScript =
       !sameRef &&
       nextAvatarMode === "cutout" &&
-      nextCutoutLayout !== "center_to_bottom_left" &&
+      nextCutoutStyle !== "silent_reaction" &&
       Boolean(rawRefDemo);
     const nextHookScript = sameRef
       ? instructions
-      : mergeCutoutSingleScript
-        ? [rawRefHook, rawRefDemo].filter(Boolean).join(" ")
-        : reference.script?.hook ?? "";
+      : nextAvatarMode === "cutout" && nextCutoutStyle === "silent_reaction"
+        ? (refBlueprint?.overlayHook ?? refBlueprint?.textOverlayBeats?.[0]?.text ?? "")
+        : mergeCutoutSingleScript
+          ? [rawRefHook, rawRefDemo].filter(Boolean).join(" ")
+          : reference.script?.hook ?? "";
     const nextDemoScript = sameRef
       ? demoScript
-      : mergeCutoutSingleScript
+      : (nextAvatarMode === "cutout" && nextCutoutStyle === "silent_reaction") || mergeCutoutSingleScript
         ? ""
         : reference.script?.demo ?? "";
     const nextOutroScript = sameRef
@@ -538,12 +671,28 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       setDemoScript(nextDemoScript);
       setOutroScript(nextOutroScript);
     }
-    const availableModels = ["heygen_avatar_6" as const, ...getWorkflowVideoModels().map((item) => item.value)];
-    const nextModel = isCutoutWorkflow || requiresAvatar6
-      ? ("heygen_avatar_6" as const)
-      : isTalkingHeadAutoModel(generation.settings.model)
-        ? generation.settings.model
-        : getDefaultTalkingHeadAutoModel(availableModels);
+    const workflowVideoModels = getWorkflowVideoModels().map((item) => item.value);
+    const reapiAutoModels = (["seedance_2_5", "wan_3_0", "kling_4_0"] as const).filter((candidate) =>
+      workflowVideoModels.includes(candidate),
+    );
+    const defaultReapiAutoModel = reapiAutoModels[0] ?? ("heygen_avatar_6" as const);
+    const resetStickyAvatar6 =
+      generation.settings.model === "heygen_avatar_6" &&
+      (previousAvatarMode !== "full" ||
+        !autoReference ||
+        fromScratchMode ||
+        Boolean(reference.silentDemo));
+    const longFormTalkingHead =
+      nextAvatarMode === "full" && !reference.silentDemo && reference.durationSeconds > 15;
+    const nextModel = isCutoutWorkflow
+      ? generation.settings.model === "heygen_avatar_6"
+        ? ("heygen_avatar_6" as const)
+        : ("magi_2" as const)
+      : requiresAvatar6 || longFormTalkingHead
+        ? ("heygen_avatar_6" as const)
+        : isTalkingHeadAutoModel(generation.settings.model) && !resetStickyAvatar6
+          ? generation.settings.model
+          : defaultReapiAutoModel;
     const nextRatio: "9:16" | "16:9" =
       reference.slides[0] && reference.slides[0].width > reference.slides[0].height
         ? "16:9"
@@ -559,15 +708,38 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       model: nextModel,
       duration: nextDuration as WorkflowGenerationSettings["duration"],
       ...(clearedVariantsOnSwitch ? { quantity: 1 } : {}),
-      resolution: nextModel === "heygen_avatar_6" ? "1080p" : generation.settings.resolution,
+      resolution: nextModel === "heygen_avatar_6" || nextModel === "magi_2" ? "1080p" : generation.settings.resolution,
       aspectRatio: nextRatio,
     });
     const nextDeliveryStyle = sameRef
       ? autoDeliveryStyle
       : refBlueprint?.deliveryStyle ?? "";
+    const nextDemoAudioMode: TalkingHeadDemoAudioMode = sameRef
+      ? demoAudioMode
+      : talkingHeadModeSupportsOriginalDemoAudio(nextAvatarMode) &&
+          refBlueprint?.defaultDemoAudioMode === "original"
+        ? "original"
+        : "voiceover";
+    const nextSourceAudioSpec = !isCutoutWorkflow
+      ? resolveTalkingHeadSourceAudioMotionSpec({
+          id: reference.id,
+          mode: nextAvatarMode,
+          durationSeconds: reference.durationSeconds,
+          cutMarkers: reference.cutMarkers,
+          hasVideoUrl: Boolean(reference.videoUrl),
+        })
+      : null;
+    const nextSourceAudioMode: TalkingHeadSourceAudioMode = sameRef
+      ? sourceAudioMode
+      : nextSourceAudioSpec?.defaultOriginalSound
+        ? "original_sound"
+        : "custom_script";
     if (!sameRef) {
       setAutoDeliveryStyle(nextDeliveryStyle);
       setDemoDuration(null);
+      setDemoAudioMode(nextDemoAudioMode);
+      setSourceAudioMode(nextSourceAudioMode);
+      setVoiceSpeedOverride(undefined);
     }
     setGenerationSettings(nextSettings);
     updateSession((previous) => {
@@ -580,8 +752,29 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         ...(nextAvatarMode === "cutout" && !sameRef && refBlueprint?.recommendedCutoutLayout
           ? { talkingHeadCutoutLayout: refBlueprint.recommendedCutoutLayout }
           : {}),
+        ...(nextAvatarMode === "cutout" && !sameRef
+          ? {
+              talkingHeadCutoutStyle: nextCutoutStyle,
+              talkingHeadCutoutOutline: nextCutoutOutline,
+              talkingHeadReactionDurationSeconds: nextReactionDurationSeconds,
+              talkingHeadCutoutEndsAtSplit: nextCutoutEndsAtSplit,
+              talkingHeadUsePairedAudio: nextUsePairedAudio,
+              ...(nextReactionMotionPrompt.trim()
+                ? { talkingHeadReactionMotionPrompt: nextReactionMotionPrompt.trim() }
+                : {}),
+              ...(nextTextOverlayBeats.length > 0
+                ? { talkingHeadTextOverlayBeats: nextTextOverlayBeats }
+                : {}),
+            }
+          : {}),
         talkingHeadDemoScript: nextDemoScript,
         talkingHeadOutroScript: nextOutroScript,
+        ...(nextDemoAudioMode === "original"
+          ? { talkingHeadDemoAudioMode: "original" as const }
+          : {}),
+        ...(nextSourceAudioMode === "original_sound"
+          ? { talkingHeadSourceAudioMode: "original_sound" as const }
+          : {}),
         talkingHeadDeliveryStyle: nextDeliveryStyle,
         talkingHeadScriptMode: false,
         talkingHeadScriptReviewed: false,
@@ -589,19 +782,36 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         generationSettings: nextSettings,
       };
       if (!sameRef) {
+        cutoutDraftScriptByStyleRef.current = { talking: "", silent_reaction: "" };
         delete next.talkingHeadScriptVariants;
         delete next.talkingHeadActiveVariantIndex;
         delete next.talkingHeadDemoDuration;
+        if (nextDemoAudioMode !== "original") {
+          delete next.talkingHeadDemoAudioMode;
+        }
+        if (nextSourceAudioMode !== "original_sound") {
+          delete next.talkingHeadSourceAudioMode;
+        }
+        delete next.talkingHeadVoiceSpeed;
+        if (nextAvatarMode === "cutout" && nextCutoutStyle !== "silent_reaction") {
+          delete next.talkingHeadReactionMotionPrompt;
+          delete next.talkingHeadTextOverlayBeats;
+        }
         next.talkingHeadGenerateAllVariants = true;
       }
       return strippedBackgroundMedia ? applySessionBackgroundMedia(next, strippedBackgroundMedia) : next;
     });
   }
   function clearAutoTalkingHeadReference() {
+    cutoutDraftScriptByStyleRef.current = { talking: "", silent_reaction: "" };
     const hadVariants = scriptVariants.length > 0;
     const clearedRef = autoReference;
     const normalizeText = (value?: string | null) => (value ?? "").replace(/\s+/gu, " ").trim();
     const refHook = normalizeText(clearedRef?.script?.hook);
+    const refOverlayHook = normalizeText(
+      clearedRef?.script?.blueprint?.overlayHook ??
+        clearedRef?.script?.blueprint?.textOverlayBeats?.[0]?.text,
+    );
     const refDemo = normalizeText(clearedRef?.script?.demo);
     const refOutro = normalizeText(clearedRef?.script?.outro);
     const refMerged = normalizeText(
@@ -610,6 +820,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     const matchesClearedReferenceScript =
       Boolean(clearedRef) &&
       (normalizeText(instructions) === refHook ||
+        (Boolean(refOverlayHook) && normalizeText(instructions) === refOverlayHook) ||
         (Boolean(refMerged) && normalizeText(instructions) === refMerged)) &&
       (!normalizeText(demoScript) || normalizeText(demoScript) === refDemo) &&
       (!normalizeText(outroScript) || normalizeText(outroScript) === refOutro);
@@ -618,6 +829,17 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     setScriptVariants([]);
     setActiveVariantIndex(0);
     setAutoDeliveryStyle("");
+    setDemoAudioMode("voiceover");
+    setSourceAudioMode("custom_script");
+    if (isCutoutWorkflow) {
+      setCutoutStyle("talking");
+      setCutoutOutline(false);
+      setReactionMotionPrompt("");
+      setReactionDurationSeconds(2.5);
+      setCutoutEndsAtSplit(true);
+      setUsePairedAudio(false);
+      setTextOverlayBeats([]);
+    }
     if (matchesClearedReferenceScript) {
       setLocalInstructions("");
       setDemoScript("");
@@ -642,7 +864,14 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           : {}),
         ...(nextSettings ? { generationSettings: nextSettings } : {}),
         ...(isCutoutWorkflow
-          ? { talkingHeadAvatarMode: "cutout" as const }
+          ? {
+              talkingHeadAvatarMode: "cutout" as const,
+              talkingHeadCutoutStyle: "talking" as const,
+              talkingHeadCutoutOutline: false,
+              talkingHeadReactionDurationSeconds: 2.5,
+              talkingHeadCutoutEndsAtSplit: true,
+              talkingHeadUsePairedAudio: false,
+            }
           : previous.talkingHeadAvatarMode === "cutout"
             ? { talkingHeadAvatarMode: "full" as const }
             : {}),
@@ -650,16 +879,25 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       delete next.talkingHeadScriptVariants;
       delete next.talkingHeadActiveVariantIndex;
       delete next.talkingHeadGenerateAllVariants;
+      delete next.talkingHeadDemoAudioMode;
+      delete next.talkingHeadSourceAudioMode;
+      if (isCutoutWorkflow) {
+        delete next.talkingHeadReactionMotionPrompt;
+        delete next.talkingHeadTextOverlayBeats;
+      }
       return next;
     });
   }
   function changeAvatarMode(nextMode: TalkingHeadAvatarMode) {
     const hadVariants = scriptVariants.length > 0;
     const clearStaleOutro = nextMode !== "sandwich" && Boolean(outroScript.trim());
+    const resetDemoAudioMode = !talkingHeadModeSupportsDemoAudioToggle(nextMode) && demoAudioMode !== "voiceover";
     setAvatarMode(nextMode);
     setScriptVariants([]);
     setActiveVariantIndex(0);
     if (clearStaleOutro) setOutroScript("");
+    if (resetDemoAudioMode) setDemoAudioMode("voiceover");
+    setSourceAudioMode("custom_script");
     const nextSettings = hadVariants
       ? normalizeWorkflowGenerationSettings({ ...generation.settings, quantity: 1 })
       : null;
@@ -679,6 +917,10 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         ...(clearStaleOutro ? { talkingHeadOutroScript: "" } : {}),
         ...(nextSettings ? { generationSettings: nextSettings } : {}),
       };
+      if (resetDemoAudioMode) {
+        delete next.talkingHeadDemoAudioMode;
+      }
+      delete next.talkingHeadSourceAudioMode;
       delete next.talkingHeadScriptVariants;
       delete next.talkingHeadActiveVariantIndex;
       delete next.talkingHeadGenerateAllVariants;
@@ -688,6 +930,18 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   function changeSceneSetting(nextSetting: TalkingHeadSceneSetting) {
     setSceneSetting(nextSetting);
     updateSession((previous) => ({ ...previous, talkingHeadSceneSetting: nextSetting }));
+  }
+  function changeSourceAudioMode(nextMode: TalkingHeadSourceAudioMode) {
+    setSourceAudioMode(nextMode);
+    updateSession((previous) => {
+      const next: WorkflowSession = { ...previous };
+      if (nextMode === "original_sound") {
+        next.talkingHeadSourceAudioMode = "original_sound";
+      } else {
+        delete next.talkingHeadSourceAudioMode;
+      }
+      return next;
+    });
   }
   function splitTextAcrossSlots(text: string, slotCount: number): string[] {
     const clean = text.replace(/\s+/gu, " ").trim();
@@ -776,7 +1030,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     let updatedVariants = scriptVariants;
     let updatedBackgroundMedia: TalkingHeadAvatarBackgroundSource[] | null = null;
     if (avatarBackgroundMedia.some((item) => item.scriptLine !== undefined)) {
-      const demoOnlyMode = !isCutoutWorkflow && (avatarMode === "talk_demo" || avatarMode === "sandwich");
+      const demoOnlyMode = activeAvatarMode === "talk_demo" || activeAvatarMode === "sandwich";
       const nextLines =
         target.beatLines && target.beatLines.length > 0
           ? avatarBackgroundMedia.map((_, segIdx) => target.beatLines?.[segIdx] ?? "")
@@ -850,37 +1104,40 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     setVoiceId(nextVoiceId);
     updateSession((previous) => ({ ...previous, talkingHeadVoiceId: nextVoiceId }));
   }
+  function changeVoiceSpeed(nextSpeed: number) {
+    const clamped = Math.round(Math.min(1.2, Math.max(0.8, nextSpeed)) * 100) / 100;
+    setVoiceSpeedOverride(clamped);
+    updateSession((previous) => ({ ...previous, talkingHeadVoiceSpeed: clamped }));
+  }
   function changeDemoScript(nextScript: string) {
     setDemoScript(nextScript);
-    let nextVariants: TalkingHeadScriptVariant[] | null = null;
-    if (scriptVariants.length > 1) {
-      nextVariants = scriptVariants.map((item, idx) =>
+    setScriptVariants((previous) => {
+      if (previous.length <= 1) return previous;
+      return previous.map((item, idx) =>
         idx === activeVariantIndex ? { ...item, demoScript: nextScript } : item,
       );
-      setScriptVariants(nextVariants);
-    }
-    const sessionVariants = nextVariants ? toSessionVariants(nextVariants) : undefined;
-    updateSession((previous) => ({
-      ...previous,
-      talkingHeadDemoScript: nextScript,
-      ...(sessionVariants ? { talkingHeadScriptVariants: sessionVariants } : {}),
-    }));
+    });
+    updateSession((previous) =>
+      patchSessionActiveVariant(
+        { ...previous, talkingHeadDemoScript: nextScript },
+        (item) => ({ ...item, demoScript: nextScript.slice(0, 3000) }),
+      ),
+    );
   }
   function changeOutroScript(nextScript: string) {
     setOutroScript(nextScript);
-    let nextVariants: TalkingHeadScriptVariant[] | null = null;
-    if (scriptVariants.length > 1) {
-      nextVariants = scriptVariants.map((item, idx) =>
+    setScriptVariants((previous) => {
+      if (previous.length <= 1) return previous;
+      return previous.map((item, idx) =>
         idx === activeVariantIndex ? { ...item, outroScript: nextScript } : item,
       );
-      setScriptVariants(nextVariants);
-    }
-    const sessionVariants = nextVariants ? toSessionVariants(nextVariants) : undefined;
-    updateSession((previous) => ({
-      ...previous,
-      talkingHeadOutroScript: nextScript,
-      ...(sessionVariants ? { talkingHeadScriptVariants: sessionVariants } : {}),
-    }));
+    });
+    updateSession((previous) =>
+      patchSessionActiveVariant(
+        { ...previous, talkingHeadOutroScript: nextScript },
+        (item) => ({ ...item, outroScript: nextScript.slice(0, 3000) }),
+      ),
+    );
   }
   function changeCutoutLayout(nextLayout: CutoutAvatarLayout) {
     setCutoutLayout(nextLayout);
@@ -890,9 +1147,89 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     setCutoutOutline(enabled);
     updateSession((previous) => ({ ...previous, talkingHeadCutoutOutline: enabled }));
   }
-  function changeTargetDuration(seconds: CutoutTargetDuration) {
+  const cutoutDraftScriptByStyleRef = useRef<{ talking: string; silent_reaction: string }>({
+    talking: "",
+    silent_reaction: "",
+  });
+  function changeCutoutStyle(nextStyle: CutoutStyle) {
+    if (nextStyle === cutoutStyle) return;
+    cutoutDraftScriptByStyleRef.current[cutoutStyle] = instructions;
+    const restoredScript =
+      nextStyle === "silent_reaction"
+        ? cutoutDraftScriptByStyleRef.current.silent_reaction.slice(0, 120)
+        : cutoutDraftScriptByStyleRef.current.talking;
+    setCutoutStyle(nextStyle);
+    setLocalInstructions(restoredScript);
+    const resetQty = nextStyle === "silent_reaction" && generation.settings.quantity > 1;
+    const nextSettings = resetQty
+      ? normalizeWorkflowGenerationSettings({ ...generation.settings, quantity: 1 })
+      : null;
+    if (nextStyle === "silent_reaction") {
+      setScriptVariants([]);
+      setActiveVariantIndex(0);
+      setGenerateAllVariants(false);
+      if (nextSettings) setGenerationSettings(nextSettings);
+    } else if (demoAudioMode !== "voiceover") {
+      setDemoAudioMode("voiceover");
+    }
+    updateSession((previous) => {
+      const next: WorkflowSession = {
+        ...previous,
+        instructions: restoredScript,
+        talkingHeadCutoutStyle: nextStyle,
+        ...(nextSettings ? { generationSettings: nextSettings } : {}),
+      };
+      if (nextStyle === "silent_reaction") {
+        delete next.talkingHeadScriptVariants;
+        delete next.talkingHeadActiveVariantIndex;
+        next.talkingHeadGenerateAllVariants = false;
+      } else {
+        delete next.talkingHeadDemoAudioMode;
+      }
+      return next;
+    });
+  }
+  function changeReactionMotionPrompt(value: string) {
+    const clamped = value.slice(0, 500);
+    setReactionMotionPrompt(clamped);
+    updateSession((previous) => {
+      const next = { ...previous };
+      if (clamped.trim()) next.talkingHeadReactionMotionPrompt = clamped;
+      else delete next.talkingHeadReactionMotionPrompt;
+      return next;
+    });
+  }
+  function changeReactionDurationSeconds(seconds: number) {
+    const clamped = Math.round(Math.min(6, Math.max(1.5, seconds)) * 10) / 10;
+    setReactionDurationSeconds(clamped);
+    updateSession((previous) => ({ ...previous, talkingHeadReactionDurationSeconds: clamped }));
+  }
+  function changeCutoutEndsAtSplit(enabled: boolean) {
+    setCutoutEndsAtSplit(enabled);
+    updateSession((previous) => ({ ...previous, talkingHeadCutoutEndsAtSplit: enabled }));
+  }
+  function changeUsePairedAudio(enabled: boolean) {
+    setUsePairedAudio(enabled);
+    updateSession((previous) => ({ ...previous, talkingHeadUsePairedAudio: enabled }));
+  }
+  function changeTextOverlayBeats(nextBeats: CutoutTextOverlayBeat[]) {
+    const cleaned = nextBeats.slice(0, 10);
+    setTextOverlayBeats(cleaned);
+    updateSession((previous) => {
+      const next = { ...previous };
+      if (cleaned.length > 0) next.talkingHeadTextOverlayBeats = cleaned;
+      else delete next.talkingHeadTextOverlayBeats;
+      return next;
+    });
+  }
+  function changeTargetDuration(seconds: CutoutTargetDuration | null) {
     setTargetDuration(seconds);
-    updateSession((previous) => ({ ...previous, talkingHeadTargetDuration: seconds }));
+    updateSession((previous) => {
+      const next = { ...previous };
+      if (seconds !== null) next.talkingHeadTargetDuration = seconds;
+      else delete next.talkingHeadTargetDuration;
+      return next;
+    });
   }
   function changeDemoDuration(seconds: TalkingHeadDemoDuration | null) {
     setDemoDuration(seconds);
@@ -900,6 +1237,15 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       const next = { ...previous };
       if (seconds !== null) next.talkingHeadDemoDuration = seconds;
       else delete next.talkingHeadDemoDuration;
+      return next;
+    });
+  }
+  function changeDemoAudioMode(nextMode: TalkingHeadDemoAudioMode) {
+    setDemoAudioMode(nextMode);
+    updateSession((previous) => {
+      const next = { ...previous };
+      if (nextMode === "original") next.talkingHeadDemoAudioMode = "original";
+      else delete next.talkingHeadDemoAudioMode;
       return next;
     });
   }
@@ -921,8 +1267,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     setCaptionStyle(nextStyle);
     updateSession((previous) => ({ ...previous, talkingHeadCaptionStyle: nextStyle }));
   }
-  function probeLocalVideoDuration(objectUrl: string): Promise<number | null> {
-    return new Promise((resolve) => {
+  async function probeLocalVideoDuration(objectUrl: string, file?: File): Promise<number | null> {
+    const browserDuration = await new Promise<number | null>((resolve) => {
       if (typeof document === "undefined") {
         resolve(null);
         return;
@@ -946,16 +1292,25 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       video.onerror = () => done(null);
       video.src = objectUrl;
     });
+    if (browserDuration !== null) return browserDuration;
+    if (file) {
+      const parsed = await parseIsoBmffVideoMetadata(file).catch(() => null);
+      if (parsed && Number.isFinite(parsed.durationSeconds) && parsed.durationSeconds > 0) {
+        return parsed.durationSeconds;
+      }
+    }
+    return null;
   }
   function addAvatarBackgroundFiles(files: File[]) {
     setAvatarBackgroundError(null);
     const allowedImages = new Set(["image/png", "image/jpeg", "image/webp"]);
     const allowedVideos = new Set(["video/mp4", "video/quicktime", "video/webm"]);
-    const validFiles: File[] = [];
+    const validFiles: Array<{ file: File; kind: "image" | "video" }> = [];
     let rejectedReason: string | null = null;
     for (const file of files) {
-      const isImage = allowedImages.has(file.type);
-      const isVideo = allowedVideos.has(file.type);
+      const resolvedType = resolveMediaFileContentType(file);
+      const isImage = allowedImages.has(resolvedType);
+      const isVideo = allowedVideos.has(resolvedType);
       if (!isImage && !isVideo) {
         rejectedReason =
           "Unsupported file type. Upload MP4, MOV, or WebM demo videos, or PNG/JPG/WebP screenshots.";
@@ -969,13 +1324,13 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         rejectedReason = `"${file.name}" exceeds the 100 MB demo video limit.`;
         continue;
       }
-      validFiles.push(file);
+      validFiles.push({ file, kind: isVideo ? "video" : "image" });
     }
     if (rejectedReason) {
       setAvatarBackgroundError(rejectedReason);
     }
     if (!validFiles.length) return;
-    const maxBgItems = getTalkingHeadAvatarMaxBackgroundItems(avatarMode) || 6;
+    const maxBgItems = getTalkingHeadAvatarMaxBackgroundItems(activeAvatarMode) || 6;
     const remaining = maxBgItems - avatarBackgroundMedia.length;
     if (remaining <= 0) {
       setAvatarBackgroundError(
@@ -988,11 +1343,10 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         `Only the first ${remaining} file${remaining === 1 ? "" : "s"} were added (max ${maxBgItems}).`,
       );
     }
-    const accepted: TalkingHeadAvatarBackgroundSource[] = validFiles.slice(0, remaining).map((file) => {
+    const accepted: TalkingHeadAvatarBackgroundSource[] = validFiles.slice(0, remaining).map(({ file, kind }) => {
       const id = crypto.randomUUID();
       const url = URL.createObjectURL(file);
       avatarBgUrlsRef.current.add(url);
-      const kind = (file.type.startsWith("video/") ? "video" : "image") as "image" | "video";
       return { id, name: file.name, url, kind, file };
     });
     setAvatarBackgroundMedia((previous) => [
@@ -1001,7 +1355,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     ]);
     for (const item of accepted) {
       if (item.kind !== "video") continue;
-      void probeLocalVideoDuration(item.url).then((durationSeconds) => {
+      void probeLocalVideoDuration(item.url, item.file).then((durationSeconds) => {
         if (!active.current || !durationSeconds) return;
         if (durationSeconds > 60) {
           setAvatarBackgroundError(
@@ -1040,7 +1394,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       setAvatarBackgroundError(null);
       return true;
     }
-    const maxBgItems = getTalkingHeadAvatarMaxBackgroundItems(avatarMode) || 6;
+    const maxBgItems = getTalkingHeadAvatarMaxBackgroundItems(activeAvatarMode) || 6;
     if (avatarBackgroundMedia.length >= maxBgItems) {
       setAvatarBackgroundError(
         `You can attach up to ${maxBgItems} demo clips or screenshots.`,
@@ -1066,28 +1420,33 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     return true;
   }
   function syncActiveVariantBeatLines(nextMedia: TalkingHeadAvatarBackgroundSource[]) {
-    if (scriptVariants.length <= 1) {
-      updateSession((previous) => applySessionBackgroundMedia(previous, nextMedia));
-      return;
-    }
     const hasBeatLines = nextMedia.some((item) => item.scriptLine !== undefined);
-    const nextVariants = scriptVariants.map((item, idx) => {
-      if (idx !== activeVariantIndex) return item;
-      if (!hasBeatLines) {
-        const copy = { ...item };
-        delete copy.beatLines;
-        return copy;
-      }
-      return { ...item, beatLines: nextMedia.map((seg) => seg.scriptLine ?? "") };
+    const nextBeatLines = hasBeatLines ? nextMedia.map((seg) => seg.scriptLine ?? "") : null;
+    setScriptVariants((previous) => {
+      if (previous.length <= 1) return previous;
+      return previous.map((item, idx) => {
+        if (idx !== activeVariantIndex) return item;
+        if (!nextBeatLines) {
+          const copy = { ...item };
+          delete copy.beatLines;
+          return copy;
+        }
+        return { ...item, beatLines: nextBeatLines };
+      });
     });
-    setScriptVariants(nextVariants);
-    const sessionVariants = toSessionVariants(nextVariants);
     updateSession((previous) =>
       applySessionBackgroundMedia(
-        {
-          ...previous,
-          ...(sessionVariants ? { talkingHeadScriptVariants: sessionVariants } : {}),
-        },
+        patchSessionActiveVariant(previous, (item) => {
+          if (!nextBeatLines) {
+            const copy = { ...item };
+            delete copy.beatLines;
+            return copy;
+          }
+          return {
+            ...item,
+            beatLines: nextBeatLines.slice(0, 18).map((line) => line.slice(0, 300)),
+          };
+        }),
         nextMedia,
       ),
     );
@@ -1103,7 +1462,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       avatarBgUrlsRef.current.delete(target.url);
     }
     setAvatarBackgroundMedia(remaining);
-    const demoOnlyMode = !isCutoutWorkflow && (avatarMode === "talk_demo" || avatarMode === "sandwich");
+    const demoOnlyMode = activeAvatarMode === "talk_demo" || activeAvatarMode === "sandwich";
     const beatSyncActive =
       remaining.length > 0 &&
       (target.scriptLine !== undefined || remaining.some((item) => item.scriptLine !== undefined));
@@ -1188,7 +1547,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   }
   function updateAvatarBackgroundItem(
     id: string,
-    patch: Partial<Pick<TalkingHeadAvatarBackgroundSource, "trimStartSec" | "trimEndSec" | "scriptLine">>,
+    patch: Partial<
+      Pick<TalkingHeadAvatarBackgroundSource, "trimStartSec" | "trimEndSec" | "playbackSpeed" | "scriptLine">
+    >,
   ) {
     setAvatarBackgroundError(null);
     const nextMedia = avatarBackgroundMedia.map((item) => (item.id === id ? { ...item, ...patch } : item));
@@ -1199,9 +1560,60 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       updateSession((previous) => applySessionBackgroundMedia(previous, nextMedia));
     }
   }
+  function updateAvatarBackgroundBeatLine(id: string, value: string) {
+    setAvatarBackgroundError(null);
+    const nextMedia = avatarBackgroundMedia.map((item) =>
+      item.id === id ? { ...item, scriptLine: value } : item,
+    );
+    setAvatarBackgroundMedia(nextMedia);
+    const demoOnlyMode = activeAvatarMode === "talk_demo" || activeAvatarMode === "sandwich";
+    const joined = nextMedia
+      .map((item) => (item.scriptLine ?? "").trim())
+      .filter(Boolean)
+      .join(" ");
+    const beatLines = nextMedia.map((seg) => seg.scriptLine ?? "");
+    if (demoOnlyMode) {
+      setDemoScript(joined);
+    } else {
+      setLocalInstructions(joined);
+      if (demoScript.trim()) setDemoScript("");
+    }
+    setScriptVariants((previous) => {
+      if (previous.length <= 1) return previous;
+      return previous.map((item, idx) =>
+        idx === activeVariantIndex
+          ? {
+              ...item,
+              ...(demoOnlyMode ? { demoScript: joined } : { hookScript: joined, demoScript: "" }),
+              beatLines,
+            }
+          : item,
+      );
+    });
+    updateSession((previous) =>
+      applySessionBackgroundMedia(
+        patchSessionActiveVariant(
+          {
+            ...previous,
+            ...(demoOnlyMode
+              ? { talkingHeadDemoScript: joined }
+              : { instructions: joined, talkingHeadDemoScript: "" }),
+          },
+          (item) => ({
+            ...item,
+            ...(demoOnlyMode
+              ? { demoScript: joined.slice(0, 3000) }
+              : { hookScript: joined.slice(0, 3000), demoScript: "" }),
+            beatLines: beatLines.slice(0, 18).map((line) => line.slice(0, 300)),
+          }),
+        ),
+        nextMedia,
+      ),
+    );
+  }
   function duplicateAvatarBackgroundSlice(id: string) {
     setAvatarBackgroundError(null);
-    const maxBgItems = getTalkingHeadAvatarMaxBackgroundItems(avatarMode) || 6;
+    const maxBgItems = getTalkingHeadAvatarMaxBackgroundItems(activeAvatarMode) || 6;
     if (avatarBackgroundMedia.length >= maxBgItems) {
       setAvatarBackgroundError(`You can attach up to ${maxBgItems} demo clips or screenshots.`);
       return;
@@ -1233,6 +1645,74 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     setAvatarBackgroundMedia(next);
     syncActiveVariantBeatLines(next);
   }
+  function moveAvatarBackgroundItem(id: string, direction: -1 | 1) {
+    const idx = avatarBackgroundMedia.findIndex((item) => item.id === id);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= avatarBackgroundMedia.length) return;
+    setAvatarBackgroundError(null);
+    const nextMedia = [...avatarBackgroundMedia];
+    const [moved] = nextMedia.splice(idx, 1);
+    nextMedia.splice(targetIdx, 0, moved!);
+    setAvatarBackgroundMedia(nextMedia);
+    const demoOnlyMode = activeAvatarMode === "talk_demo" || activeAvatarMode === "sandwich";
+    const beatSyncActive = nextMedia.some((item) => item.scriptLine !== undefined);
+    const swapList = (lines: string[]) => {
+      if (idx >= lines.length || targetIdx >= lines.length) return lines;
+      const copy = [...lines];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(targetIdx, 0, item!);
+      return copy;
+    };
+    if (beatSyncActive) {
+      const joined = nextMedia.map((item) => item.scriptLine?.trim() ?? "").filter(Boolean).join(" ");
+      if (demoOnlyMode) {
+        setDemoScript(joined);
+      } else {
+        setLocalInstructions(joined);
+        if (demoScript.trim()) setDemoScript("");
+      }
+      let nextVariants: TalkingHeadScriptVariant[] | null = null;
+      if (scriptVariants.length > 1) {
+        nextVariants = scriptVariants.map((variant, vIdx) => {
+          if (vIdx === activeVariantIndex) {
+            return {
+              ...variant,
+              ...(demoOnlyMode ? { demoScript: joined } : { hookScript: joined, demoScript: "" }),
+              beatLines: nextMedia.map((seg) => seg.scriptLine ?? ""),
+            };
+          }
+          if (!variant.beatLines?.length) return variant;
+          const swapped = swapList(variant.beatLines);
+          const vJoined = swapped.map((line) => line.trim()).filter(Boolean).join(" ");
+          return {
+            ...variant,
+            ...(vJoined
+              ? demoOnlyMode
+                ? { demoScript: vJoined }
+                : { hookScript: vJoined, demoScript: "" }
+              : {}),
+            beatLines: swapped,
+          };
+        });
+        setScriptVariants(nextVariants);
+      }
+      const sessionVariants = nextVariants ? toSessionVariants(nextVariants) : undefined;
+      updateSession((previous) =>
+        applySessionBackgroundMedia(
+          {
+            ...previous,
+            ...(demoOnlyMode
+              ? { talkingHeadDemoScript: joined }
+              : { instructions: joined, talkingHeadDemoScript: "" }),
+            ...(sessionVariants ? { talkingHeadScriptVariants: sessionVariants } : {}),
+          },
+          nextMedia,
+        ),
+      );
+      return;
+    }
+    updateSession((previous) => applySessionBackgroundMedia(previous, nextMedia));
+  }
   function changeAutoSound(enabled: boolean) {
     setAutoSound(enabled);
     updateSession((previous) => ({
@@ -1242,33 +1722,30 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   }
   function changeAutoDeliveryStyle(value: string) {
     setAutoDeliveryStyle(value);
-    let nextVariants: TalkingHeadScriptVariant[] | null = null;
-    if (scriptVariants.length > 1) {
-      nextVariants = scriptVariants.map((item, idx) =>
+    setScriptVariants((previous) => {
+      if (previous.length <= 1) return previous;
+      return previous.map((item, idx) =>
         idx === activeVariantIndex ? { ...item, deliveryStyle: value } : item,
       );
-      setScriptVariants(nextVariants);
-    }
-    const sessionVariants = nextVariants ? toSessionVariants(nextVariants) : undefined;
-    updateSession((previous) => ({
-      ...previous,
-      talkingHeadDeliveryStyle: value,
-      ...(sessionVariants ? { talkingHeadScriptVariants: sessionVariants } : {}),
-    }));
+    });
+    updateSession((previous) =>
+      patchSessionActiveVariant(
+        { ...previous, talkingHeadDeliveryStyle: value },
+        (item) => ({ ...item, deliveryStyle: value.slice(0, 240) }),
+      ),
+    );
   }
   function handleAutoScriptChange(
     value: string,
     options?: { autoFill?: boolean; recommendDuration?: boolean },
   ) {
     setLocalInstructions(value);
-    let nextVariants: TalkingHeadScriptVariant[] | null = null;
-    if (scriptVariants.length > 1) {
-      nextVariants = scriptVariants.map((item, idx) =>
+    setScriptVariants((previous) => {
+      if (previous.length <= 1) return previous;
+      return previous.map((item, idx) =>
         idx === activeVariantIndex ? { ...item, hookScript: value } : item,
       );
-      setScriptVariants(nextVariants);
-    }
-    const sessionVariants = nextVariants ? toSessionVariants(nextVariants) : undefined;
+    });
     if (options?.recommendDuration && autoReference) {
       const availableModels = getWorkflowVideoModels().map((item) => item.value);
       const activeModel = isTalkingHeadAutoModel(generation.settings.model)
@@ -1287,19 +1764,24 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         aspectRatio: autoReferenceAspectRatio,
       });
       setGenerationSettings(nextSettings);
-      updateSession((previous) => ({
-        ...previous,
-        instructions: value,
-        ...(sessionVariants ? { talkingHeadScriptVariants: sessionVariants } : {}),
-        generationSettings: nextSettings,
-      }));
+      updateSession((previous) =>
+        patchSessionActiveVariant(
+          {
+            ...previous,
+            instructions: value,
+            generationSettings: nextSettings,
+          },
+          (item) => ({ ...item, hookScript: value.slice(0, 3000) }),
+        ),
+      );
       return;
     }
-    updateSession((previous) => ({
-      ...previous,
-      instructions: value,
-      ...(sessionVariants ? { talkingHeadScriptVariants: sessionVariants } : {}),
-    }));
+    updateSession((previous) =>
+      patchSessionActiveVariant(
+        { ...previous, instructions: value },
+        (item) => ({ ...item, hookScript: value.slice(0, 3000) }),
+      ),
+    );
   }
   function selectStartingFrame(frame: StartingFrameSelection) {
     if (frame.ownerId !== ownerId || !frameSelection.setFrame({ ...frame, generateAudio: true })) return false;
@@ -1355,7 +1837,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     else frameSelection.setFrame({ ...startingFrame, motionInstructions: text });
   }
   const [referenceReview, setReferenceReview] = useState(recovery.session.localReferences);
-  const hasLocalReferences = Boolean(creator.assets.some(image => !image.assetId) || videoReference.asset && !references.selectedId || hookAudio.asset || facePhotos.length);
+  const hasLocalReferences = Boolean(creator.assets.some(image => !image.assetId) || avatarBackgroundMedia.some((item) => !item.assetId) || videoReference.asset && !references.selectedId || hookAudio.asset || facePhotos.length);
   useEffect(() => {
     if (!referenceReview) updateSession(previous => ({ ...previous, localReferences: hasLocalReferences }));
   }, [referenceReview, hasLocalReferences, updateSession]);
@@ -1504,55 +1986,236 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   }
 
   const useAvatar6Composer = Boolean((autoReference || fromScratchMode || isCutoutWorkflow) && !startingFrame);
-  const activeAvatarMode: TalkingHeadAvatarMode = isCutoutWorkflow ? "cutout" : avatarMode;
+  const sourceAudioMotionSpec =
+    !isCutoutWorkflow && autoReference && !startingFrame
+      ? resolveTalkingHeadSourceAudioMotionSpec({
+          id: autoReference.id,
+          mode: activeAvatarMode,
+          durationSeconds: autoReference.durationSeconds,
+          cutMarkers: autoReference.cutMarkers,
+          hasVideoUrl: Boolean(autoReference.videoUrl),
+        })
+      : null;
+  const isSourceAudioMotionActive = Boolean(
+    sourceAudioMotionSpec && sourceAudioMode === "original_sound",
+  );
+  const formatSupportsDemoVideoModels = talkingHeadModeSupportsDemoVideoModel(
+    activeAvatarMode,
+    demoAudioMode,
+  );
   const formatRequiresHeyGen =
     activeAvatarMode === "talk_demo" ||
     activeAvatarMode === "sandwich" ||
     activeAvatarMode === "cutout";
+  const isSilentReactionCutout =
+    isCutoutWorkflow && activeAvatarMode === "cutout" && cutoutStyle === "silent_reaction";
   const effectiveGenerationSettings =
-    useAvatar6Composer &&
-    (isCutoutWorkflow || (fromScratchMode && !autoReference) || formatRequiresHeyGen) &&
-    generation.settings.model !== "heygen_avatar_6"
+    isSourceAudioMotionActive && sourceAudioMotionSpec
+      ? normalizeWorkflowGenerationSettings({
+          ...generation.settings,
+          model: "kling_motion_control",
+          resolution: "720p",
+          duration: sourceAudioMotionSpec.billedSeconds as WorkflowGenerationSettings["duration"],
+          aspectRatio: autoReferenceAspectRatio,
+          quantity: 1,
+        })
+      : isSilentReactionCutout
+    ? normalizeWorkflowGenerationSettings({
+        ...generation.settings,
+        model: "wan_3_0",
+        resolution: "720p",
+        duration: Math.max(2, Math.min(6, Math.ceil(reactionDurationSeconds))) as WorkflowGenerationSettings["duration"],
+        quantity: 1,
+      })
+    : useAvatar6Composer &&
+        isCutoutWorkflow &&
+        generation.settings.model !== "magi_2" &&
+        generation.settings.model !== "heygen_avatar_6"
+      ? normalizeWorkflowGenerationSettings({
+          ...generation.settings,
+          model: "magi_2",
+          resolution: "1080p",
+        })
+    : useAvatar6Composer &&
+        !isCutoutWorkflow &&
+        ((fromScratchMode && !autoReference && !formatSupportsDemoVideoModels) ||
+          formatRequiresHeyGen) &&
+        generation.settings.model !== "heygen_avatar_6"
       ? normalizeWorkflowGenerationSettings({
           ...generation.settings,
           model: "heygen_avatar_6",
           resolution: "1080p",
         })
       : generation.settings;
+  const isMagi2CutoutModelActive = Boolean(
+    useAvatar6Composer &&
+      !isSourceAudioMotionActive &&
+      !isSilentReactionCutout &&
+      activeAvatarMode === "cutout" &&
+      effectiveGenerationSettings.model === "magi_2",
+  );
+  const isReapiDemoVideoModel = Boolean(
+    useAvatar6Composer &&
+      !isSourceAudioMotionActive &&
+      !isCutoutWorkflow &&
+      formatSupportsDemoVideoModels &&
+      isTalkingHeadDemoVideoModel(effectiveGenerationSettings.model),
+  );
   const activeVariantsForDraft =
     generateAllVariants &&
     scriptVariants.length > 1 &&
     effectiveGenerationSettings.quantity === scriptVariants.length
-      ? scriptVariants
+      ? scriptVariants.map((variant) => {
+          if (!variant.beatLines) return variant;
+          const { beatLines: _omittedBeats, ...rest } = variant;
+          void _omittedBeats;
+          return rest;
+        })
       : undefined;
   const clampedBlueprintVoiceSpeed =
     typeof autoReference?.script?.blueprint?.voiceSpeed === "number" &&
     Number.isFinite(autoReference.script.blueprint.voiceSpeed)
       ? Math.min(1.2, Math.max(0.8, autoReference.script.blueprint.voiceSpeed))
       : undefined;
+  const effectiveAvatarVoiceSpeed = isMagi2CutoutModelActive
+    ? undefined
+    : (voiceSpeedOverride ?? clampedBlueprintVoiceSpeed);
+  const submittedAvatarBackgroundMedia = avatarBackgroundMedia.map((item) => {
+    if (item.scriptLine === undefined) return item;
+    const { scriptLine: _omittedLine, ...rest } = item;
+    void _omittedLine;
+    return rest;
+  });
+  const resolvedSilentReactionBeats: CutoutTextOverlayBeat[] = (() => {
+    if (!isSilentReactionCutout) return [];
+    const hookText = stripUnsupportedAssEmojis(instructions).slice(0, 120);
+    const hookEnd = Math.round(Math.max(0.5, reactionDurationSeconds) * 1000) / 1000;
+    const rawDemoBeats = textOverlayBeats
+      .slice(1)
+      .map((beat) => ({
+        ...beat,
+        text: stripUnsupportedAssEmojis(beat.text).slice(0, 120),
+      }))
+      .filter((beat) => Boolean(beat.text));
+    const resolved: CutoutTextOverlayBeat[] = [];
+    if (hookText) {
+      resolved.push({
+        startSec: 0,
+        endSec: hookEnd,
+        text: hookText,
+        position: textOverlayBeats[0]?.position ?? "middle",
+      });
+    }
+    if (rawDemoBeats.length > 0) {
+      const uploadedSpan =
+        avatarBackgroundMedia.length > 0
+          ? computeTalkingHeadBackgroundDemoSeconds(avatarBackgroundMedia)
+          : 0;
+      if (uploadedSpan > 0) {
+        const targetEnd = Math.min(30, Math.max(hookEnd + rawDemoBeats.length * 0.8, uploadedSpan));
+        const demoWindow = Math.max(0.5, targetEnd - hookEnd);
+        const perBeat = demoWindow / rawDemoBeats.length;
+        rawDemoBeats.forEach((beat, idx) => {
+          const startSec = Math.round((hookEnd + idx * perBeat) * 1000) / 1000;
+          const endSec =
+            idx === rawDemoBeats.length - 1
+              ? Math.round(targetEnd * 1000) / 1000
+              : Math.round((hookEnd + (idx + 1) * perBeat) * 1000) / 1000;
+          if (endSec > startSec + 0.1) {
+            resolved.push({ ...beat, startSec, endSec });
+          }
+        });
+      } else {
+        const originalBeat0End = textOverlayBeats[0]?.endSec ?? hookEnd;
+        const shiftSec = Math.max(0, Math.round((hookEnd - originalBeat0End) * 1000) / 1000);
+        let cursor = hookEnd;
+        rawDemoBeats.forEach((beat) => {
+          const duration = Math.max(0.8, beat.endSec - beat.startSec);
+          const startSec = Math.round(Math.max(cursor, beat.startSec + shiftSec) * 1000) / 1000;
+          const endSec = Math.round(Math.min(30, startSec + duration) * 1000) / 1000;
+          if (endSec > startSec + 0.1) {
+            resolved.push({ ...beat, startSec, endSec });
+            cursor = endSec;
+          }
+        });
+      }
+    }
+    return resolved;
+  })();
   const talkingHeadAvatarDraft =
-    useAvatar6Composer && effectiveGenerationSettings.model === "heygen_avatar_6"
-      ? {
-          mode: isCutoutWorkflow ? ("cutout" as const) : avatarMode,
-          voiceId,
-          ...(clampedBlueprintVoiceSpeed !== undefined
-            ? { voiceSpeed: clampedBlueprintVoiceSpeed }
-            : {}),
-          hookScript: instructions,
-          ...(demoScript.trim() ? { demoScript } : {}),
-          ...(outroScript.trim() ? { outroScript } : {}),
-          ...(activeVariantsForDraft ? { variants: activeVariantsForDraft } : {}),
-          ...(!autoReference && !isCutoutWorkflow && avatarMode !== "cutout" ? { sceneSetting } : {}),
-          cutoutLayout,
-          ...(isCutoutWorkflow || avatarMode === "cutout" ? { cutoutOutline } : {}),
-          ...(isCutoutWorkflow || avatarMode === "cutout" ? { maxTotalSeconds: 30 } : {}),
-          burnCaptions,
-          ...(burnCaptions ? { captionStyle } : {}),
-          ...(autoDeliveryStyle.trim() ? { deliveryStyle: autoDeliveryStyle.trim() } : {}),
-          ...(autoReference ? { referenceId: autoReference.id, sourceSha256: autoReference.sourceSha256 } : {}),
-          aspectRatio: autoReference ? autoReferenceAspectRatio : effectiveGenerationSettings.aspectRatio,
-          backgroundMedia: avatarMode === "full" ? [] : avatarBackgroundMedia,
-        }
+    useAvatar6Composer &&
+    (isSourceAudioMotionActive ||
+      isSilentReactionCutout ||
+      isMagi2CutoutModelActive ||
+      effectiveGenerationSettings.model === "heygen_avatar_6" ||
+      isReapiDemoVideoModel)
+      ? isSourceAudioMotionActive && sourceAudioMotionSpec && autoReference
+        ? {
+            mode: activeAvatarMode,
+            useSourceAudioMotion: true as const,
+            sourceMotionBilledSeconds: sourceAudioMotionSpec.billedSeconds,
+            ...(activeAvatarMode !== "full" ? { demoAudioMode: "original" as const } : {}),
+            voiceId: "",
+            hookScript: "",
+            cutoutLayout,
+            burnCaptions: false,
+            referenceId: autoReference.id,
+            sourceSha256: autoReference.sourceSha256,
+            aspectRatio: autoReferenceAspectRatio,
+            backgroundMedia: activeAvatarMode === "full" ? [] : submittedAvatarBackgroundMedia,
+          }
+        : isSilentReactionCutout
+        ? {
+            mode: "cutout" as const,
+            cutoutStyle: "silent_reaction" as const,
+            ...(demoAudioMode === "original" ? { demoAudioMode: "original" as const } : {}),
+            reactionModel: "wan_3_0" as const,
+            voiceId: "",
+            hookScript: "",
+            cutoutLayout,
+            cutoutOutline,
+            cutoutEndsAtSplit,
+            reactionDurationSeconds,
+            ...(reactionMotionPrompt.trim() ? { reactionMotionPrompt: reactionMotionPrompt.trim() } : {}),
+            ...(resolvedSilentReactionBeats.length > 0 ? { textOverlayBeats: resolvedSilentReactionBeats } : {}),
+            usePairedAudio: Boolean(demoAudioMode !== "original" && usePairedAudio && autoReference?.pairedAudio),
+            maxTotalSeconds: 30,
+            burnCaptions: resolvedSilentReactionBeats.length > 0,
+            ...(resolvedSilentReactionBeats.length > 0 ? { captionStyle } : {}),
+            ...(autoReference ? { referenceId: autoReference.id, sourceSha256: autoReference.sourceSha256 } : {}),
+            aspectRatio: autoReference ? autoReferenceAspectRatio : effectiveGenerationSettings.aspectRatio,
+            backgroundMedia: submittedAvatarBackgroundMedia,
+          }
+        : {
+            mode: activeAvatarMode,
+            ...(talkingHeadModeSupportsOriginalDemoAudio(activeAvatarMode) && demoAudioMode === "original"
+              ? { demoAudioMode: "original" as const }
+              : {}),
+            voiceId: isReapiDemoVideoModel || isMagi2CutoutModelActive ? "" : voiceId,
+            ...(effectiveAvatarVoiceSpeed !== undefined
+              ? { voiceSpeed: effectiveAvatarVoiceSpeed }
+              : {}),
+            hookScript: instructions,
+            ...(!(talkingHeadModeSupportsOriginalDemoAudio(activeAvatarMode) && demoAudioMode === "original") &&
+            demoScript.trim()
+              ? { demoScript }
+              : {}),
+            ...(outroScript.trim() ? { outroScript } : {}),
+            ...(activeVariantsForDraft ? { variants: activeVariantsForDraft } : {}),
+            ...(!autoReference && activeAvatarMode !== "cutout" ? { sceneSetting } : {}),
+            cutoutLayout,
+            ...(activeAvatarMode === "cutout" ? { cutoutOutline } : {}),
+            ...(activeAvatarMode === "cutout" && autoReference?.script?.blueprint?.cutoutGestureCue
+              ? { cutoutGestureCue: autoReference.script.blueprint.cutoutGestureCue }
+              : {}),
+            ...(activeAvatarMode === "cutout" ? { maxTotalSeconds: 30 } : {}),
+            burnCaptions: isReapiDemoVideoModel ? false : burnCaptions,
+            ...(!isReapiDemoVideoModel && burnCaptions ? { captionStyle } : {}),
+            ...(autoDeliveryStyle.trim() ? { deliveryStyle: autoDeliveryStyle.trim() } : {}),
+            ...(autoReference ? { referenceId: autoReference.id, sourceSha256: autoReference.sourceSha256 } : {}),
+            aspectRatio: autoReference ? autoReferenceAspectRatio : effectiveGenerationSettings.aspectRatio,
+            backgroundMedia: activeAvatarMode === "full" ? [] : submittedAvatarBackgroundMedia,
+          }
       : null;
   const talkingHeadAutoDraft =
     autoReference && !talkingHeadAvatarDraft
@@ -1565,12 +2228,12 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           ...(autoDeliveryStyle.trim() ? { deliveryStyle: autoDeliveryStyle.trim() } : {}),
         }
       : null;
-  return <WorkflowGenerationBoundary enabled={generationEnabled} ownerId={ownerId} draftId={draftId} restoredSelection={selection.mode === "generate" ? { assetId: recovery.session.generatedAssetId, asset: recovery.assets.source, ready: recovery.loaded && !recovery.session.pendingSource, allowAutomaticSelection: !recovery.session.generatedSelectionCleared } : undefined} onSelectionChange={rememberGenerated} draft={{ kind: "hook", workflow: "talking_head", instructions, ...(talkingHeadAvatarDraft ? { talkingHeadAvatar: talkingHeadAvatarDraft } : talkingHeadAutoDraft ? { talkingHeadAutoReference: talkingHeadAutoDraft, talkingHeadScript: instructions, talkingHeadScriptReviewed: true } : startingFrame && scriptMode ? { talkingHeadScript: instructions, talkingHeadScriptReviewed: scriptReviewed && scriptMatchesSource } : {}), referenceInstructions: talkingHeadAvatarDraft || talkingHeadAutoDraft ? undefined : frameDirections ?? references.instructions, settings: effectiveGenerationSettings, startingFrame, startingFramePhotos: activeFacePhotos.map(photo => ({ name: photo.asset.title, url: photo.asset.url, assetId: photo.asset.id })), creator: creator.asset, referenceImages: creator.assets, videoReference: talkingHeadAvatarDraft || talkingHeadAutoDraft ? null : videoReference.asset, audioReference: talkingHeadAvatarDraft ? null : hookAudio.asset, referencesPending: recentInfluencer.pending || autoReferencePending || framePhotos.pending || facePending || Boolean(preparation) || !frameSelection.ready || creator.loading || videoReference.loading || hookAudio.loading, referencesError: autoReferenceError || framePhotos.error || faceError || frameSelection.error || creator.error || videoReference.error || hookAudio.error || (referenceReview ? "Review your generation references. Browser files must be chosen again after returning to this workflow." : null) }}>{(run) => {
+  return <WorkflowGenerationBoundary enabled={generationEnabled} ownerId={ownerId} draftId={draftId} restoredSelection={selection.mode === "generate" ? { assetId: recovery.session.generatedAssetId, asset: recovery.assets.source, ready: recovery.loaded && !recovery.session.pendingSource, allowAutomaticSelection: !recovery.session.generatedSelectionCleared } : undefined} onSelectionChange={rememberGenerated} draft={{ kind: "hook", workflow: "talking_head", instructions, ...(talkingHeadAvatarDraft ? { talkingHeadAvatar: talkingHeadAvatarDraft } : talkingHeadAutoDraft ? { talkingHeadAutoReference: talkingHeadAutoDraft, talkingHeadScript: instructions, talkingHeadScriptReviewed: true } : startingFrame && scriptMode ? { talkingHeadScript: instructions, talkingHeadScriptReviewed: scriptReviewed && scriptMatchesSource } : {}), referenceInstructions: talkingHeadAvatarDraft || talkingHeadAutoDraft ? undefined : frameDirections ?? references.instructions, settings: effectiveGenerationSettings, startingFrame, startingFramePhotos: activeFacePhotos.map(photo => ({ name: photo.asset.title, url: photo.asset.url, assetId: photo.asset.id })), creator: creator.asset, referenceImages: creator.assets, videoReference: talkingHeadAvatarDraft || talkingHeadAutoDraft ? null : videoReference.asset, audioReference: hookAudio.asset, referencesPending: recentInfluencer.pending || autoReferencePending || framePhotos.pending || facePending || Boolean(preparation) || !frameSelection.ready || creator.loading || videoReference.loading || (effectiveGenerationSettings.model !== "heygen_avatar_6" && !isSilentReactionCutout && hookAudio.loading), referencesError: autoReferenceError || framePhotos.error || faceError || frameSelection.error || creator.error || videoReference.error || (effectiveGenerationSettings.model !== "heygen_avatar_6" && !isSilentReactionCutout ? hookAudio.error : null) || (referenceReview ? "Review your generation references. Browser files must be chosen again after returning to this workflow." : null) }}>{(run) => {
     const source = selection.mode === "generate" ? run?.selected ?? null : videoSelection.source;
     const sourcePreview = selection.mode === "generate" ? previewAsset(source) : videoSelection.preview;
     const generationView = run ? { ...run, onGenerate: () => { setCreateView("videos"); setShowGenerationResults(true); run.onGenerate(); } } : null;
     const showTalkingHeadReview = selection.mode === "generate" && Boolean(run && (showGenerationResults || run.results.length));
-    const outputAspect = source?.width && source.height ? source.width / source.height : generation.settings.aspectRatio === "16:9" ? 16 / 9 : 9 / 16;
+    const outputAspect = source?.width && source.height ? source.width / source.height : effectiveGenerationSettings.aspectRatio === "16:9" ? 16 / 9 : 9 / 16;
     const framingError = demoFramingEnabled && demoFraming && Math.abs(demoFraming.aspect / outputAspect - 1) > .015 ? "Video shape changed. Record framing again for this shape, or reset it." : null;
     const demoSelectionError = openingReplacementPending ? "Wait for your replacement hook to finish uploading." : videoSelection.error ?? (demo.loading || demoAudio.loading ? "Wait for your selected demo media to finish loading." : demo.error || demoAudio.error || null);
     const currentFraming = demoFramingEnabled && !framingError ? demoFraming?.frame ?? null : null;
@@ -1585,7 +2248,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             selection.mode === "generate" &&
               talkingHeadAvatarDraft &&
               talkingHeadAvatarDraft.mode !== "full" &&
-              (!source?.metadata?.model || source.metadata.model === "heygen_avatar_6"),
+              (!source?.metadata?.model ||
+                source.metadata.model === "heygen_avatar_6" ||
+                source.metadata.model === "magi_2"),
           );
     const singleClipMode = isCutoutWorkflow || activeAssetIncludesDemo;
     const editTabLabel = singleClipMode ? "Edit" : "Demo";
@@ -1598,7 +2263,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           (isCutoutWorkflow ||
             sourceAvatarMode !== null ||
             (Boolean(talkingHeadAvatarDraft) &&
-              (!source?.metadata?.model || source.metadata.model === "heygen_avatar_6")))),
+              (!source?.metadata?.model ||
+                source.metadata.model === "heygen_avatar_6" ||
+                source.metadata.model === "magi_2")))),
     );
     const previewVisible = true;
     return <TalkingHeadClipEditing enabled={generationEnabled} ownerId={ownerId} draftId={draftId} source={source} sourcePreview={sourcePreview} demo={demo} demoSource={recovery.assets.demo} onDemoSourceReady={rememberDemo} demoFraming={currentFraming} active={overviewActive} backgroundScheduling={backgroundScheduling} onDirty={markClipsDirty} remixReferences={references.query.data} clipTitle={isCutoutWorkflow ? "Cutout video" : activeAssetIncludesDemo ? "Your video" : "Hook video"}>{(clips) => {
@@ -1640,7 +2307,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
 
       <div className={sections.layout}>
         <div className={sections.stage} data-preview-visible={previewVisible} data-focused-workflow data-stage={section} data-editing={clips.editing}>
-        <WorkflowCreationPanel kind="hook" section={section} generation={selection.mode === "generate" ? generationView ?? undefined : undefined} create={selection.mode === "generate" ? undefined : { disabled: !videoSelection.ready, busy: selection.busy, message: videoSelection.ready ? "Your selected video is ready. Continue to add optional edits." : "Upload or choose a video to continue. Up to 120 seconds.", onAction: () => changeSection("edit") }} edit={generationEnabled ? finish.edit : undefined} schedule={generationEnabled ? finish.schedule : undefined}
+        <WorkflowCreationPanel kind="hook" section={section} generateActionLabel={isCutoutWorkflow ? "Generate cutout video" : undefined} generation={selection.mode === "generate" ? generationView ?? undefined : undefined} create={selection.mode === "generate" ? undefined : { disabled: !videoSelection.ready, busy: selection.busy, message: videoSelection.ready ? "Your selected video is ready. Continue to add optional edits." : "Upload or choose a video to continue. Up to 120 seconds.", onAction: () => changeSection("edit") }} edit={generationEnabled ? finish.edit : undefined} schedule={generationEnabled ? finish.schedule : undefined}
           navigation={clips.editing ? undefined : <WorkflowSectionNavigation presentation="panel" editLabel={editTabLabel} />}
           actionContent={section === "schedule" ? <div ref={setScheduleActionsTarget} data-schedule-action-slot /> : clips.editing ? clips.actions : undefined}
           editFooter={!clips.editing ? <div className="space-y-2">
@@ -1652,15 +2319,21 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           </div> : undefined}
           >
           <Tabs.Panel value="create" keepMounted className={creation.sectionPanel}>
-            <WorkflowVideoSourceSection kind="hook" label="Talking head video" hideHeading selection={videoSelection} />
+            <WorkflowVideoSourceSection kind="hook" label={isCutoutWorkflow ? "Cutout video" : "Talking head video"} presentation={isCutoutWorkflow ? "compact" : "classic"} hideHeading selection={videoSelection} />
             <div className={creation.generationFields} hidden={selection.mode !== "generate"}>
             {autoReferencePending ? (
-              <p role="status" className="py-4 text-xs text-muted">Restoring your selected Talking Head reference…</p>
+              <p role="status" className="py-4 text-xs text-muted">Restoring your selected {referenceKindLabel} reference…</p>
             ) : autoReferenceError ? (
               <div role="alert" className="space-y-2 rounded-xl border border-border p-3 text-xs">
                 <p className="text-destructive">{autoReferenceError}</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => { void references.query.refetch(); }}>Retry</Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {autoReferenceLocked ? (
+                    <Link href="/pricing" className="inline-flex h-8 items-center justify-center rounded-lg bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90">
+                      Upgrade
+                    </Link>
+                  ) : (
+                    <Button type="button" variant="outline" size="sm" onClick={() => { void references.query.refetch(); }}>Retry</Button>
+                  )}
                   <Button type="button" variant="ghost" size="sm" onClick={clearAutoTalkingHeadReference}>Clear reference</Button>
                 </div>
               </div>
@@ -1673,7 +2346,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 draftId={draftId}
                 script={instructions}
                 onScriptChange={handleAutoScriptChange}
-                avatarMode={isCutoutWorkflow ? "cutout" : avatarMode}
+                avatarMode={activeAvatarMode}
                 onAvatarModeChange={isCutoutWorkflow ? undefined : changeAvatarMode}
                 sceneSetting={sceneSetting}
                 onSceneSettingChange={changeSceneSetting}
@@ -1686,6 +2359,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 onClearScriptVariants={clearScriptVariants}
                 voiceId={voiceId}
                 onVoiceIdChange={changeVoiceId}
+                voiceSpeed={effectiveAvatarVoiceSpeed}
+                onVoiceSpeedChange={changeVoiceSpeed}
                 demoScript={demoScript}
                 onDemoScriptChange={changeDemoScript}
                 outroScript={outroScript}
@@ -1694,10 +2369,27 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 onCutoutLayoutChange={changeCutoutLayout}
                 cutoutOutline={cutoutOutline}
                 onCutoutOutlineChange={changeCutoutOutline}
+                cutoutStyle={cutoutStyle}
+                onCutoutStyleChange={isCutoutWorkflow ? changeCutoutStyle : undefined}
+                reactionMotionPrompt={reactionMotionPrompt}
+                onReactionMotionPromptChange={isCutoutWorkflow ? changeReactionMotionPrompt : undefined}
+                reactionDurationSeconds={reactionDurationSeconds}
+                onReactionDurationSecondsChange={isCutoutWorkflow ? changeReactionDurationSeconds : undefined}
+                cutoutEndsAtSplit={cutoutEndsAtSplit}
+                onCutoutEndsAtSplitChange={isCutoutWorkflow ? changeCutoutEndsAtSplit : undefined}
+                usePairedAudio={usePairedAudio}
+                onUsePairedAudioChange={isCutoutWorkflow ? changeUsePairedAudio : undefined}
+                textOverlayBeats={textOverlayBeats}
+                onTextOverlayBeatsChange={isCutoutWorkflow ? changeTextOverlayBeats : undefined}
                 targetDurationSeconds={targetDuration}
                 onTargetDurationChange={changeTargetDuration}
                 demoDurationSeconds={demoDuration}
                 onDemoDurationChange={changeDemoDuration}
+                demoAudioMode={demoAudioMode}
+                onDemoAudioModeChange={changeDemoAudioMode}
+                sourceAudioMotionSpec={sourceAudioMotionSpec}
+                sourceAudioMode={sourceAudioMode}
+                onSourceAudioModeChange={isCutoutWorkflow ? undefined : changeSourceAudioMode}
                 demoNotes={demoNotes}
                 onDemoNotesChange={changeDemoNotes}
                 burnCaptions={burnCaptions}
@@ -1709,7 +2401,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 onChooseSavedBackground={generationEnabled ? () => setAssetTarget("avatar_bg") : undefined}
                 onRemoveBackgroundItem={removeAvatarBackgroundItem}
                 onUpdateBackgroundItem={updateAvatarBackgroundItem}
+                onBeatLineChange={updateAvatarBackgroundBeatLine}
                 onDuplicateBackgroundSlice={duplicateAvatarBackgroundSlice}
+                onMoveBackgroundItem={moveAvatarBackgroundItem}
                 onReplaceBackgroundMedia={replaceAvatarBackgroundMedia}
                 backgroundError={avatarBackgroundError}
                 soundOn={autoSound}
@@ -1764,7 +2458,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           <Tabs.Panel value="schedule" keepMounted className={creation.sectionPanel}>
             <div className={scheduleReview.panel}>
             {finish.pendingComposition && !finish.output && ownerId ? <PendingExploreSchedulePanel owner={ownerId} actionsTarget={scheduleActionsTarget} scope={isCutoutWorkflow ? (draftId ? `cutout-explainer:${draftId}` : "cutout-explainer") : (draftId ? `talking-head-demo:${draftId}` : "talking-head-demo")} onScheduled={recovery.complete} composition={finish.pendingComposition}
-              draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone ?? "UTC"} active={section === "schedule"} onBackToEdit={() => changeSection("edit")} /> : <div><WorkflowSchedulingPanel ownerId={ownerId} captionEnabled={generationEnabled && section === "schedule"} captionDefaultEnabled={generationEnabled && section === "schedule" && !finish.schedule.busy && !finish.schedule.completed} captionScope={isCutoutWorkflow ? (draftId ? `cutout:${draftId}` : "cutout") : (draftId ?? "talking-head")} draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone} presentation="review" footerTarget={section === "schedule" && !(finish.pendingComposition && !finish.output) ? scheduleActionsTarget : null} footer={<TalkingHeadScheduleActions action={finish.schedule} preparation={finish.output ? undefined : finish.edit} outputReady={Boolean(finish.output)} prepareDisabled={Boolean(scheduleAccountError) || !clips.source} enabled={generationEnabled} help={finish.output ? undefined : scheduleAccountError ?? (!clips.source ? (isCutoutWorkflow ? "Choose or generate a cutout video first." : "Choose or generate a talking-head video first.") : finish.edit.busy || finish.edit.processing ? "Preparing your final video. It will be scheduled when ready." : finish.edit.disabled ? finish.edit.message : "Choose your accounts and time, then click Post now.")} onBackToEdit={() => changeSection("edit")} />} accountsControl={<WorkflowConnectedAccounts enabled={generationEnabled} active={section === "schedule"} ownerId={ownerId} platforms={workflowSelectedPlatforms(scheduleDraft)} selectedIds={workflowSelectedAccountIds(scheduleDraft)} onSelect={(platform, id) => setScheduleDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>}
+              draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone ?? "UTC"} active={section === "schedule"} onBackToEdit={() => changeSection("edit")} /> : <div><WorkflowSchedulingPanel ownerId={ownerId} captionEnabled={generationEnabled && section === "schedule"} captionDefaultEnabled={generationEnabled && section === "schedule" && !finish.schedule.busy && !finish.schedule.completed} captionScope={isCutoutWorkflow ? (draftId ? `cutout:${draftId}` : "cutout") : (draftId ?? "talking-head")} draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone} presentation="review" footerTarget={section === "schedule" && !(finish.pendingComposition && !finish.output) ? scheduleActionsTarget : null} footer={<TalkingHeadScheduleActions action={finish.schedule} preparation={finish.output ? undefined : finish.edit} outputReady={Boolean(finish.output)} prepareDisabled={Boolean(scheduleAccountError) || !clips.source} enabled={generationEnabled} publishNow={scheduleDraft.publishMode === "now" || (!scheduleDraft.publishMode && !scheduleDraft.date && !scheduleDraft.time)} help={finish.output ? undefined : scheduleAccountError ?? (!clips.source ? (isCutoutWorkflow ? "Choose or generate a cutout video first." : "Choose or generate a talking-head video first.") : finish.edit.busy || finish.edit.processing ? "Preparing your final video. It will be scheduled when ready." : finish.edit.disabled ? finish.edit.message : "Choose your accounts and time, then click Post now.")} onBackToEdit={() => changeSection("edit")} />} accountsControl={<WorkflowConnectedAccounts enabled={generationEnabled} active={section === "schedule"} ownerId={ownerId} platforms={workflowSelectedPlatforms(scheduleDraft)} selectedIds={workflowSelectedAccountIds(scheduleDraft)} onSelect={(platform, id) => setScheduleDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>}
             {!(finish.pendingComposition && !finish.output) ? <TalkingHeadScheduleSummary draft={scheduleDraft} timezone={scheduleDraft.timezone ?? timezone} /> : null}
             </div>
           </Tabs.Panel>
@@ -1785,7 +2479,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           <div hidden={section !== "create" || createView !== "references"}>
             <TalkingHeadReferences workflowVariant={workflowVariant} previewUnlimited={Boolean(previewReferences && !generationEnabled)} startingFrameEnabled={startingFrameEnabled} ownerId={ownerId} items={galleryReferenceItems} loading={!previewReferences && references.query.isPending && generationEnabled} failed={!previewReferences && references.query.isError} selectedId={autoReferenceId ?? startingFrame?.referenceId ?? references.selectedId} model={generationSettings.model} disabled={Boolean(run?.busy || videoReference.loading || !frameSelection.ready)} onChoose={id => {
               const reference = galleryReferenceItems.find(item => item.id === id);
-              if (reference && (reference.sourceSha256 || reference.fromUnifiedLibrary)) {
+              if (!reference || reference.mediaLocked) return;
+              if (reference.sourceSha256 || reference.fromUnifiedLibrary) {
                 selectAutoTalkingHeadReference(reference);
                 return;
               }
@@ -1815,8 +2510,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     </Tabs.Root>
     {preparation ? <HookStartingFrameWorkspace reference={preparation.reference} ownerId={generationEnabled ? ownerId : null} draftId={preparation.draftId} preparationFormat="talking_head" presentation="recreation" initialSection={preparation.initialSection} onClose={() => setPreparation(null)} onUseStartingFrame={approveStartingFrame}
       scriptSection={generationEnabled && ownerId && preparation.reference.sourceSha256 ? <TalkingHeadScriptSection key={`${ownerId}:${preparation.draftId}:${preparation.reference.id}`} ownerId={ownerId} referenceId={preparation.reference.id} sourceSha256={preparation.reference.sourceSha256} draftId={preparation.draftId} initialScript={instructions} preferInitialScript={scriptMode && canApplyPreparation && scriptMatchesSource} useSourceDraft={preparation.reference.durationSeconds > 4} targetDurationSeconds={preparationDuration} sceneDirections={canApplyPreparation ? frameDirections ?? preparation.reference.generationPrompt : preparation.reference.generationPrompt} onChange={onPreparationScriptChange} onApply={canApplyPreparation ? applyPreparation : undefined} /> : undefined} /> : null}
-    <WorkflowVideoAssetPicker library="generation_history" workflow="talking_head" open={historyOpen} onOpenChange={setHistoryOpen} ownerId={ownerId} selectedId={source?.id} description="Choose an earlier generated talking-head video. Your Demo and script stay unchanged." onSelect={asset => { if (run?.busy || openingReplacementPending || selection.busy) return false; videoSelection.setMode("generate"); acceptAsset("source", asset, "generate"); setCreateView("videos"); setShowGenerationResults(false); return true; }} />
-    <WorkflowVideoAssetPicker library={assetTarget === "demo" ? "content" : assetTarget === "avatar_bg" ? "saved_demos" : "creative_assets"} maxDurationSeconds={assetTarget === "avatar_bg" ? 60 : undefined} open={Boolean(assetTarget)} onOpenChange={open => { if (!open) setAssetTarget(null); }} ownerId={ownerId} selectedId={assetTarget === "demo" ? recovery.assets.demo?.id : assetTarget === "avatar_bg" ? undefined : recovery.assets.source?.id} description={assetTarget === "avatar_bg" ? "Choose a previously uploaded or edited demo video to weave into your Talking Head video." : assetTarget === "demo" ? "Choose a previously uploaded video from the Demo screen." : "Choose your talking head video from Creative Assets."} onSelect={asset => { if (openingReplacementPending || selection.busy || demo.loading) return false; if (assetTarget === "avatar_bg") return chooseSavedAvatarBackground(asset); const accepted = assetTarget === "demo" ? chooseDemoAsset(asset) : selection.selectAsset(asset); if (accepted && assetTarget === "opening") selection.setMode("assets"); return accepted; }} />
+    <WorkflowVideoAssetPicker library="generation_history" workflow="talking_head" open={historyOpen} onOpenChange={setHistoryOpen} ownerId={ownerId} selectedId={source?.id} description={isCutoutWorkflow ? "Choose an earlier generated video. Your edits and script stay unchanged." : "Choose an earlier generated talking-head video. Your Demo and script stay unchanged."} onSelect={asset => { if (run?.busy || openingReplacementPending || selection.busy) return false; videoSelection.setMode("generate"); acceptAsset("source", asset, "generate"); setCreateView("videos"); setShowGenerationResults(false); return true; }} />
+    <WorkflowVideoAssetPicker library={assetTarget === "demo" ? "content" : assetTarget === "avatar_bg" ? "saved_demos" : "creative_assets"} maxDurationSeconds={assetTarget === "avatar_bg" ? 60 : undefined} open={Boolean(assetTarget)} onOpenChange={open => { if (!open) setAssetTarget(null); }} ownerId={ownerId} selectedId={assetTarget === "demo" ? recovery.assets.demo?.id : assetTarget === "avatar_bg" ? undefined : recovery.assets.source?.id} description={assetTarget === "avatar_bg" ? (isCutoutWorkflow ? "Choose a previously uploaded or edited demo video for your Cutout explainer." : "Choose a previously uploaded or edited demo video to weave into your Talking Head video.") : assetTarget === "demo" ? "Choose a previously uploaded video from the Demo screen." : "Choose your talking head video from Creative Assets."} onSelect={asset => { if (openingReplacementPending || selection.busy || demo.loading) return false; if (assetTarget === "avatar_bg") return chooseSavedAvatarBackground(asset); const accepted = assetTarget === "demo" ? chooseDemoAsset(asset) : selection.selectAsset(asset); if (accepted && assetTarget === "opening") selection.setMode("assets"); return accepted; }} />
 
   </section>}</WorkflowFinishingBoundary>; }}</TalkingHeadClipEditing>;
   }}</WorkflowGenerationBoundary>;

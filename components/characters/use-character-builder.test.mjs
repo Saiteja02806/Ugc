@@ -334,3 +334,46 @@ test("signed-out accounts cannot issue generation or selection API requests", as
   assert.equal(builder.access.__options.enabled, false);
   assert.equal(builder.jobs.__options.enabled, false);
 });
+
+test("transient status fetch errors back off to 10s up to 5 failures instead of halting polling on the first error", () => {
+  setSession("account-a", { jobs: [receipt] });
+  const builder = useCharacterBuilder("account-a");
+  const interval = builder.jobs.__options.refetchInterval;
+  assert.equal(interval({ state: { error: new Error("503"), errorUpdateCount: 1, data: undefined } }), 10_000);
+  assert.equal(interval({ state: { error: new Error("503"), errorUpdateCount: 4, data: undefined } }), 10_000);
+  assert.equal(interval({ state: { error: new Error("503"), errorUpdateCount: 5, data: undefined } }), false);
+  assert.equal(
+    interval({
+      state: {
+        error: new Error("503"),
+        errorUpdateCount: 1,
+        data: [{ id: JOB_ONE, status: "completed", isTerminal: true, error: null, retryable: false, output: { url: publicCharacter.url, mediaAssetId: CHARACTER_ID, generationId: GENERATION_ID } }],
+      },
+    }),
+    false,
+  );
+});
+
+test("retryJob posts to /api/jobs/:id/retry, resets terminal cache so polling resumes, and exposes failedJobs shape", async () => {
+  setSession("account-a", { jobs: [receipt] });
+  const failedJob = { id: JOB_ONE, status: "failed", isTerminal: true, error: "Provider timed out.", retryable: true, output: null };
+  cache.set(serializeKey(["character-job", "account-a", JOB_ONE]), failedJob);
+  cache.set(serializeKey(["character-jobs", "account-a", [JOB_ONE]]), [failedJob]);
+  const builder = useCharacterBuilder("account-a");
+  assert.deepEqual(builder.failedJobs, [{ jobId: JOB_ONE, error: "Provider timed out.", retryable: true }]);
+
+  responseFor = async (path, init) => {
+    assert.equal(path, `/api/jobs/${JOB_ONE}/retry`);
+    assert.equal(init.method, "POST");
+    return Response.json({ ok: true, job: { id: JOB_ONE, status: "queued" } });
+  };
+  await builder.retry.mutateAsync(JOB_ONE);
+  const refreshed = cache.get(serializeKey(["character-job", "account-a", JOB_ONE]));
+  assert.equal(refreshed.status, "queued");
+  assert.equal(refreshed.isTerminal, false);
+  assert.equal(refreshed.error, null);
+  assert.equal(refreshed.retryable, false);
+  assert.equal(useCharacterBuilder("account-a").inProgress, true);
+  assert.ok(invalidated.some((key) => serializeKey(key) === serializeKey(["character-jobs", "account-a"])));
+  assert.ok(invalidated.some((key) => serializeKey(key) === serializeKey(["billing-subscription", "account-a"])));
+});

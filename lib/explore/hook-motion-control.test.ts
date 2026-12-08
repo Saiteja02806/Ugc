@@ -57,4 +57,36 @@ test("resolveMotionControlSceneTimeSeconds resolves only verified SHA-256 matche
   assert.equal(resolveMotionControlSceneTimeSeconds(null, sample.sourceSha256), 0);
   assert.equal(resolveMotionControlSceneTimeSeconds(sample.referenceId, null), 0);
   assert.equal(resolveMotionControlSceneTimeSeconds(sample.referenceId, "not-a-hash"), 0);
+
+  // DB blueprint clarityFrameSeconds fallback applies when no static curated match exists
+  assert.equal(
+    resolveMotionControlSceneTimeSeconds("hook-db-occluded-01", "1".repeat(64), {
+      clarityFrameSeconds: 1.8567,
+      sourceDurationSeconds: 5.2,
+    }),
+    1.857,
+  );
+  // Out-of-bounds DB clarityFrameSeconds falls back to 0
+  assert.equal(
+    resolveMotionControlSceneTimeSeconds("hook-db-occluded-01", "1".repeat(64), {
+      clarityFrameSeconds: 5.2,
+      sourceDurationSeconds: 5.2,
+    }),
+    0,
+  );
+  assert.equal(
+    resolveMotionControlSceneTimeSeconds("hook-db-occluded-01", "1".repeat(64), {
+      clarityFrameSeconds: 0,
+      sourceDurationSeconds: 5.2,
+    }),
+    0,
+  );
+  // Curated static clarity entry takes precedence over options.clarityFrameSeconds
+  assert.equal(
+    resolveMotionControlSceneTimeSeconds(sample.referenceId, sample.sourceSha256, {
+      clarityFrameSeconds: 2.5,
+      sourceDurationSeconds: 10,
+    }),
+    sample.clarityFrame.timeSeconds,
+  );
 });

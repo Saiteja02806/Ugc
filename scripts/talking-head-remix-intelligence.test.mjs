@@ -27,10 +27,10 @@ import {
 } from "../worker/dist/lib/talking-head-auto-prompt.js";
 import { inferElevenLabsStabilityFromDeliveryStyle } from "../worker/dist/lib/talking-head-avatar-job.js";
 
-test("all 13 visible static Talking Head cards carry complete Viral Blueprints, cutMarkers, and clean visual-only scenePrompt", () => {
+test("all 11 visible static Talking Head cards carry complete Viral Blueprints, cutMarkers, and clean visual-only scenePrompt", () => {
   const allStatic = getTalkingHeadReferences();
   const visible = visibleTalkingHeadReferences(allStatic);
-  assert.equal(visible.length, 13);
+  assert.equal(visible.length, 11);
 
   for (const item of visible) {
     const profile = STATIC_TALKING_HEAD_FORMATS[item.id];
@@ -205,14 +205,26 @@ test("composer, preview, API, and worker wiring prevent competitor-script poison
   assert.match(composerSrc, /matchesReferenceSourceScript/);
   assert.match(composerSrc, /hasUserCustomDraft = !reference && hasWrittenDraft/);
   assert.match(composerSrc, /useReferenceSectionsRemix/);
-  assert.match(composerSrc, /shortBusinessLabel\s*\?\s*shortBusinessLabel/);
+  assert.match(composerSrc, /shortBusinessLabel\s*\?\s*`Remix · \$\{shortBusinessLabel\}`/);
   assert.match(composerSrc, /AI Remix/);
   assert.match(composerSrc, /Add your business context in Settings first/);
   assert.match(composerSrc, /effectiveVoiceSpeed/);
   assert.match(composerSrc, /speed: effectiveVoiceSpeed/);
-  assert.match(composerSrc, /absolute bottom-2 right-2 inline-flex h-6 max-w-\[164px\] items-center gap-1 rounded-full/);
-  assert.doesNotMatch(composerSrc, /border-t border-border\/50 bg-card\/60 px-2 py-1\.5/);
-  assert.doesNotMatch(composerSrc, /flex items-center justify-end px-2 pb-1\.5 pt-0\.5/);
+  assert.match(composerSrc, /absolute bottom-2 right-2[\s\S]*?data-talking-head-ai-write|data-talking-head-ai-write[\s\S]*?absolute bottom-2 right-2/);
+  assert.doesNotMatch(composerSrc, /data-talking-head-script-footer/);
+  assert.match(composerSrc, /data-cutout-target-auto/);
+  assert.match(composerSrc, /resolveCutoutTargetDuration/);
+  assert.match(composerSrc, /data-cutout-style-toggle/);
+  assert.match(composerSrc, /data-cutout-silent-reaction-composer/);
+  assert.match(composerSrc, /data-cutout-reaction-motion/);
+  assert.match(composerSrc, /data-cutout-ends-at-split-toggle/);
+  assert.match(composerSrc, /activeAvatarMode === "full" && \(reference\?\.silentDemo \|\| reference\?\.script\?\.blueprint\?\.demoCoachingTip\)/);
+  assert.match(composerSrc, /data-talking-head-presenter-card/);
+  assert.match(composerSrc, /CutoutLayoutMiniIcon/);
+  assert.match(composerSrc, /data-talking-head-timeline-bar/);
+  assert.match(composerSrc, /data-unremixed-script-nudge/);
+  assert.match(composerSrc, /data-talking-head-tone-presets/);
+  assert.match(composerSrc, /data-talking-head-voice-pace/);
   assert.match(composerSrc, /\{reference \? \(\s*<div\s+data-talking-head-selected-reference=\{reference\.id\}/);
   assert.doesNotMatch(composerSrc, /data-talking-head-selected-reference=\{reference\?\.id \?\? `from-scratch-/);
   assert.match(composerSrc, />Influencer position</);
@@ -318,41 +330,40 @@ test("short-hook cutMarkers, re-tagged Talk+Demo+CTA cards, and long-reference w
   );
   assert.match(shortFull.wordTargets.hookScript, /^8-14 words$/);
 
-  // Full audio + frame verified Talk + Demo + CTA cards carry complete Hook + Demo + CTA splits & 3 cutMarkers
+  // Kept multi-part Talking Head cards now run cleanly as 2-part Talk + Voice Demo (Hook + Demo with CTA merged, 2 cutMarkers)
   for (const id of [
     "talking-tessam-bible",
-    "talking-studyfetchlauren",
     "talking-mug-story",
+    "talking-room-explainer-full",
     "talking-emmgr4c3",
-    "talking-katiemeidt8",
     "talking-studywithsawyer",
   ]) {
     const profile = getStaticTalkingHeadFormat(id);
     assert.ok(profile, `Missing profile for ${id}`);
-    assert.equal(profile.workflowRecipe, "talking_head_sandwich", `${id} must be talking_head_sandwich`);
+    assert.equal(profile.workflowRecipe, "talking_head_demo", `${id} must run as 2-part talking_head_demo`);
     assert.equal(profile.silentDemo, undefined, `${id} must not be marked silentDemo`);
-    assert.ok(profile.script?.hook?.trim() && profile.script?.demo?.trim() && profile.script?.outro?.trim(), `${id} needs hook+demo+outro`);
-    assert.equal(profile.cutMarkers?.length, 3, `${id} needs Hook/Demo/CTA cutMarkers`);
-    const combinedLen = `${profile.script.hook} ${profile.script.demo} ${profile.script.outro}`.length;
+    assert.ok(profile.script?.hook?.trim() && profile.script?.demo?.trim(), `${id} needs hook+demo`);
+    assert.equal(profile.script?.outro, undefined, `${id} should merge CTA into demo instead of a 3rd CTA clip`);
+    assert.equal(profile.cutMarkers?.length, 2, `${id} needs 2-part Hook/Demo cutMarkers`);
+    const combinedLen = `${profile.script.hook} ${profile.script.demo}`.length;
     assert.ok(combinedLen <= 1500, `${id} combined script (${combinedLen}) must stay <= 1,500 chars`);
   }
 
-  // Spot-check verbatim audio fixes
+  // Spot-check verbatim audio & merged CTA fixes on kept cards
   const sawyer = getStaticTalkingHeadFormat("talking-studywithsawyer");
   assert.equal(sawyer?.cutMarkers?.[0]?.endSeconds, 14.3);
   assert.match(sawyer?.script?.hook ?? "", /there's a new button\./i);
   const mug = getStaticTalkingHeadFormat("talking-mug-story");
   assert.match(mug?.script?.demo ?? "", /take a ton of practice tests, 15 minutes a day/i);
   const emm = getStaticTalkingHeadFormat("talking-emmgr4c3");
-  assert.equal(emm?.cutMarkers?.[2]?.startSeconds, 28.3);
-  assert.match(emm?.script?.outro ?? "", /^and just continue to get money back/i);
+  assert.equal(emm?.cutMarkers?.[1]?.endSeconds, 33.9);
+  assert.match(emm?.script?.demo ?? "", /continue to get money back/i);
   const tessa = getStaticTalkingHeadFormat("talking-tessam-bible");
-  assert.equal(tessa?.cutMarkers?.[2]?.startSeconds, 13.2);
+  assert.equal(tessa?.cutMarkers?.[1]?.endSeconds, 15.8);
   assert.match(tessa?.script?.demo ?? "", /Holy trust fall/i);
-  const lauren = getStaticTalkingHeadFormat("talking-studyfetchlauren");
-  assert.equal(lauren?.cutMarkers?.[2]?.startSeconds, 53.3);
-  assert.match(lauren?.script?.outro ?? "", /give it a try, let me know/i);
+  assert.match(tessa?.script?.demo ?? "", /you have to try this/i);
 
+  // Archived/hidden legacy long-form reference still respects word ceiling caps if invoked in historical recovery
   const katie = getStaticTalkingHeadFormat("talking-katiemeidt8");
   assert.ok(katie?.script);
   const katiePayload = JSON.parse(
@@ -566,8 +577,8 @@ test("Track 2 regressions: Cutout strict <=30s cap with voiceSpeed, demoDuration
 
 test("Track 2 regressions: composer merged Cutout restore, 3-version Tighten, non-business Tighten/fitDemoOnly, and preview ref-switch/remove-clip/model coercion", () => {
   const composerSrc = readFileSync("components/explore/talking-head-auto-composer.tsx", "utf8");
-  // Merged Cutout reference display hook & restore
-  assert.match(composerSrc, /const isCutoutMerged =\s*activeAvatarMode === "cutout" && cutoutLayout !== "center_to_bottom_left"/);
+  // Merged Cutout reference display hook & restore (Cutout always stays 1 continuous script box)
+  assert.match(composerSrc, /const isCutoutMerged = activeAvatarMode === "cutout";/);
   assert.match(composerSrc, /const referenceDisplayHook = source/);
   assert.match(composerSrc, /normalizeScriptCompare\(script\) !== normalizeScriptCompare\(referenceDisplayHook\)/);
   assert.match(composerSrc, /onScriptChange\(referenceDisplayHook, \{ recommendDuration: true \}\)/);
@@ -608,4 +619,29 @@ test("Track 2 regressions: composer merged Cutout restore, 3-version Tighten, no
   const apiSrc = readFileSync("lib/explore/talking-head-script-api.ts", "utf8");
   assert.match(apiSrc, /function formatRemixCatchErrorMessage\(/);
   assert.match(apiSrc, /The AI draft ran too long for your target duration\./);
+});
+
+test("Track 2 hardening: ReAPI card switch resets sticky heygen_avatar_6 and beat-line edits update script + variants atomically", () => {
+  const previewSrc = readFileSync("components/explore/hook-workflow-preview.tsx", "utf8");
+  // Switching to a ReAPI-capable reference card resets sticky heygen_avatar_6 from HeyGen-locked/From Scratch/silentDemo state
+  assert.match(previewSrc, /const reapiAutoModels = \(\["seedance_2_5", "wan_3_0", "kling_4_0"\] as const\)\.filter/);
+  assert.match(previewSrc, /const defaultReapiAutoModel = reapiAutoModels\[0\] \?\? \("heygen_avatar_6" as const\)/);
+  assert.match(
+    previewSrc,
+    /const resetStickyAvatar6 =\s*generation\.settings\.model === "heygen_avatar_6" &&[\s\S]*?previousAvatarMode !== "full"[\s\S]*?!autoReference[\s\S]*?fromScratchMode[\s\S]*?Boolean\(reference\.silentDemo\)/,
+  );
+  assert.match(
+    previewSrc,
+    /isTalkingHeadAutoModel\(generation\.settings\.model\) && !resetStickyAvatar6\s*\?\s*generation\.settings\.model\s*:\s*defaultReapiAutoModel/,
+  );
+
+  // Atomic beat-line updater + functional setScriptVariants + patchSessionActiveVariant prevent stale-closure clobbering
+  assert.match(previewSrc, /function updateAvatarBackgroundBeatLine\(id: string, value: string\)/);
+  assert.match(previewSrc, /onBeatLineChange=\{updateAvatarBackgroundBeatLine\}/);
+  assert.match(previewSrc, /const patchSessionActiveVariant = useCallback/);
+  assert.match(previewSrc, /setScriptVariants\(\(previous\) => \{/);
+
+  const composerSrc = readFileSync("components/explore/talking-head-auto-composer.tsx", "utf8");
+  assert.match(composerSrc, /onBeatLineChange\?: \(id: string, value: string\) => void/);
+  assert.match(composerSrc, /const handleBeatLineChange = \(id: string, value: string\) => \{\s*if \(onBeatLineChange\) \{\s*onBeatLineChange\(id, value\);\s*return;\s*\}/);
 });

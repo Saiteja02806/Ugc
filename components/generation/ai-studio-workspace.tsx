@@ -15,6 +15,7 @@ import {
   type AIStudioAccessState,
 } from "@/lib/ai-studio/access-policy";
 import { DEFAULT_VIDEO_GENERATION_CREDITS_PER_SECOND } from "@/lib/billing/generation-credit-policy";
+import { isPaidBillingPlan } from "@/lib/billing/policy";
 import { cn } from "@/lib/utils";
 
 function AIStudioPanelLoading() {
@@ -103,6 +104,7 @@ export function AIStudioWorkspace({
               </h1>
               <AIStudioAccessBadge
                 state={subscription ? accessState : "checking"}
+                isPaidPlan={Boolean(subscription?.isActive && isPaidBillingPlan(subscription.planKey))}
                 hasFreeCredits={!subscription?.isActive && (subscription?.freeGenerationCredits?.granted ?? 0) > 0}
               />
               <Link
@@ -227,8 +229,16 @@ function AIStudioModeToggle({
   );
 }
 
-function AIStudioAccessBadge({ state, hasFreeCredits = false }: { state: AIStudioAccessState; hasFreeCredits?: boolean }) {
-  if (state !== "pro") {
+function AIStudioAccessBadge({
+  state,
+  isPaidPlan = false,
+  hasFreeCredits = false,
+}: {
+  state: AIStudioAccessState;
+  isPaidPlan?: boolean;
+  hasFreeCredits?: boolean;
+}) {
+  if (state !== "pro" || (!isPaidPlan && !hasFreeCredits)) {
     return null;
   }
 

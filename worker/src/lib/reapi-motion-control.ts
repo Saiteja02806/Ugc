@@ -11,6 +11,7 @@ import {
   ProviderOutputCollectionError,
   ProviderRequestNotSubmittedError,
 } from "./generation-provider.js";
+import { isProviderBalanceFailure } from "./provider-balance.js";
 import { getRequiredProviderEnv } from "./provider-env.js";
 import { readMp4DurationSeconds } from "./video-reference-input.js";
 
@@ -509,7 +510,7 @@ async function executeReapiSceneFrameGeneration(
     await input.onOperationCreated(id);
   }
 
-  const deadline = Date.now() + (options.timeoutMs ?? 8 * 60_000);
+  const deadline = Date.now() + (options.timeoutMs ?? 6 * 60_000);
   while (true) {
     const task = await fetchJson(`${API_ROOT}/tasks/${encodeURIComponent(id)}`, apiKey, fetchImpl);
     if (task.id !== undefined && task.id !== id) {
@@ -518,9 +519,15 @@ async function executeReapiSceneFrameGeneration(
     if (task.status === "failed" || task.status === "cancelled" || task.status === "expired") {
       const error = asRecord(task.error);
       const moderated = Number(error?.code) === 80006;
-      throw new ProviderOperationTerminalError("The automatic scene-frame preparation failed.", {
-        failureCode: moderated ? "SAFETY.REAPI" : "REAPI.SCENE_FRAME_FAILED",
-      });
+      const detail = sanitizeProviderDetail(task, apiKey);
+      throw new ProviderOperationTerminalError(
+        detail
+          ? `The automatic scene-frame preparation failed: ${detail}`
+          : "The automatic scene-frame preparation failed.",
+        {
+          failureCode: moderated ? "SAFETY.REAPI" : "REAPI.SCENE_FRAME_FAILED",
+        },
+      );
     }
     if (task.status === "completed") {
       const urls = asRecord(task.output)?.image_urls;
@@ -583,7 +590,7 @@ export async function generateReapiMotionControlVideoBuffer(
     await input.onOperationCreated(id);
   }
 
-  const deadline = Date.now() + (options.timeoutMs ?? 24 * 60_000);
+  const deadline = Date.now() + (options.timeoutMs ?? 18 * 60_000);
   while (true) {
     const task = await fetchJson(`${API_ROOT}/tasks/${encodeURIComponent(id)}`, apiKey, fetchImpl);
     if (task.id !== undefined && task.id !== id) {
@@ -592,9 +599,15 @@ export async function generateReapiMotionControlVideoBuffer(
     if (task.status === "failed" || task.status === "cancelled" || task.status === "expired") {
       const error = asRecord(task.error);
       const moderated = Number(error?.code) === 80006;
-      throw new ProviderOperationTerminalError("The saved ReAPI motion-control video generation failed.", {
-        failureCode: moderated ? "SAFETY.REAPI" : "REAPI.GENERATION_FAILED",
-      });
+      const detail = sanitizeProviderDetail(task, apiKey);
+      throw new ProviderOperationTerminalError(
+        detail
+          ? `The saved ReAPI motion-control video generation failed: ${detail}`
+          : "The saved ReAPI motion-control video generation failed.",
+        {
+          failureCode: moderated ? "SAFETY.REAPI" : "REAPI.GENERATION_FAILED",
+        },
+      );
     }
     if (task.status === "completed") {
       const urls = asRecord(task.output)?.video_urls;
@@ -649,12 +662,42 @@ async function downloadImageToBuffer(url: string, fetchImpl: typeof fetch) {
 }
 
 class ReapiMotionControlApiError extends Error {
+  readonly retryAfterSeconds?: number;
   constructor(
     readonly status: number,
     readonly code: string,
+    detail?: string | null,
+    retryAfterSeconds?: number,
   ) {
-    super(`ReAPI request failed (${status}).`);
+    super(detail ? `ReAPI request failed (${status}): ${detail}` : `ReAPI request failed (${status}).`);
+    this.name = "ReapiMotionControlApiError";
+    if (retryAfterSeconds !== undefined) {
+      this.retryAfterSeconds = retryAfterSeconds;
+    }
   }
+}
+
+function sanitizeProviderDetail(body: Record<string, unknown> | null, apiKey: string): string | null {
+  const errorObj = asRecord(body?.error);
+  const raw =
+    typeof errorObj?.message === "string"
+      ? errorObj.message
+      : typeof body?.message === "string"
+        ? body.message
+        : null;
+  if (!raw) return null;
+  const redacted = apiKey ? raw.replaceAll(apiKey, "[redacted]") : raw;
+  const cleaned = redacted.replace(/\s+/g, " ").trim().slice(0, 400);
+  return cleaned || null;
+}
+
+function parseRetryAfterSeconds(response: Response): number | undefined {
+  if (response.status !== 429) return undefined;
+  const raw = response.headers.get("retry-after")?.trim();
+  if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) return undefined;
+  const seconds = Math.ceil(Number(raw));
+  if (!Number.isFinite(seconds)) return undefined;
+  return Math.max(5, Math.min(300, seconds));
 }
 
 async function fetchJson(
@@ -676,15 +719,28 @@ async function fetchJson(
   }
   const body = asRecord(await response.json().catch(() => null));
   if (!response.ok) {
-    if (Number(asRecord(body?.error)?.code) === 80006) {
+    const errorObj = asRecord(body?.error);
+    const detail = sanitizeProviderDetail(body, apiKey);
+    if (Number(errorObj?.code) === 80006) {
       throw new ProviderOperationTerminalError(
-        "ReAPI rejected the generation through content moderation.",
+        detail
+          ? `ReAPI rejected the generation through content moderation: ${detail}`
+          : "ReAPI rejected the generation through content moderation.",
         { failureCode: "SAFETY.REAPI" },
       );
     }
+    const rawCode =
+      typeof errorObj?.code === "string"
+        ? errorObj.code
+        : typeof body?.code === "string"
+          ? body.code
+          : null;
+    const isBalance = response.status === 402 || isProviderBalanceFailure(rawCode, detail);
     throw new ReapiMotionControlApiError(
       response.status,
-      response.status === 402 ? "insufficient_credits" : `reapi_http_${response.status}`,
+      isBalance ? "insufficient_credits" : `reapi_http_${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response),
     );
   }
   if (!body) throw new Error("ReAPI returned an unreadable response.");

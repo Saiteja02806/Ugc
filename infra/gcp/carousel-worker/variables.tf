@@ -149,9 +149,9 @@ variable "carousel_disable_category_fallback" {
 }
 
 variable "internal_app_url" {
-  description = "Production app base URL used for authenticated Trending reconciliation calls."
+  description = "Canonical production app base URL used for authenticated Trending reconciliation calls."
   type        = string
-  default     = "https://www.getugcpilot.com"
+  default     = "https://getugcpilot.com"
 }
 
 variable "scheduling_secret_id" {

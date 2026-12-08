@@ -1,9 +1,10 @@
 export type GeneratedVideoHistoryMetadata = {
-  model?: "google_omni" | "seedance_2_5" | "wan_3_0" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "flux_3" | "heygen_avatar_6";
+  model?: "google_omni" | "seedance_2_5" | "wan_3_0" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "flux_3" | "heygen_avatar_6" | "magi_2";
   prompt?: string;
   resolution?: "480p" | "720p" | "1080p";
   workflow?: "talking_head" | "hook" | "wall_text" | "phone";
   talkingHeadAvatarMode?: "full" | "talk_demo" | "sandwich" | "cutout";
+  burnCaptions?: boolean;
   variantLabel?: string;
   variantAngle?: string;
   deliveryStyle?: string;
@@ -76,6 +77,12 @@ export function getGeneratedVideoHistoryMetadata(
         .join(" ")
         .slice(0, 1800) || undefined
     : undefined;
+  const burnCaptions =
+    typeof output?.burnCaptions === "boolean"
+      ? output.burnCaptions
+      : typeof rawAvatar?.burnCaptions === "boolean"
+        ? rawAvatar.burnCaptions
+        : undefined;
   const resolvedPrompt =
     variantLabel && typeof input.hookIdea === "string" && input.hookIdea.trim()
       ? input.hookIdea.trim()
@@ -84,13 +91,14 @@ export function getGeneratedVideoHistoryMetadata(
         : undefined;
 
   return {
-    ...(model === "google_omni" || model === "seedance_2_5" || model === "wan_3_0" || model === "kling_3_0" || model === "kling_4_0" || model === "kling_motion_control" || model === "flux_3" || model === "heygen_avatar_6" ? { model } : {}),
+    ...(model === "google_omni" || model === "seedance_2_5" || model === "wan_3_0" || model === "kling_3_0" || model === "kling_4_0" || model === "kling_motion_control" || model === "flux_3" || model === "heygen_avatar_6" || model === "magi_2" ? { model } : {}),
     ...(resolvedPrompt ? { prompt: resolvedPrompt } : {}),
     ...(resolution === "480p" || resolution === "720p" || resolution === "1080p"
       ? { resolution }
       : {}),
     ...(workflow ? { workflow } : {}),
     ...(talkingHeadAvatarMode ? { talkingHeadAvatarMode } : {}),
+    ...(typeof burnCaptions === "boolean" ? { burnCaptions } : {}),
     ...(variantLabel ? { variantLabel } : {}),
     ...(variantAngle ? { variantAngle } : {}),
     ...(deliveryStyle ? { deliveryStyle } : {}),

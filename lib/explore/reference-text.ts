@@ -16,6 +16,7 @@ export const ReferenceTextSchema = z.object({
   extractedAt: z.string().datetime(),
   model: z.string().min(1).max(100),
   notes: z.string().max(1000),
+  captionStyle: z.enum(["snapchat-classic", "reference-social"]).optional(),
 }).strict().refine(r => r.status !== "ready" || r.blocks.length > 0, "Ready extraction needs text.")
   .refine(r => r.format === "slideshow" ? r.slideId !== null && r.blocks.every(b => b.startMs === null) : r.slideId === null && r.blocks.every(b => b.startMs !== null), "Source and text timing do not match.");
 export type ReferenceText = z.infer<typeof ReferenceTextSchema>;

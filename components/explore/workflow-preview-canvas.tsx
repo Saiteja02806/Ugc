@@ -23,16 +23,41 @@ export function WorkflowPreviewCanvas({ kind, generation, source, mode = "genera
         </div>
       </article>)}
     </div> : null}
-    {generation.results.map((asset, index) => <section key={asset.id} className={resultLayout.card} data-compact aria-label={`Generated video ${index + 1}`}>
-      <div className={resultLayout.row} data-ratio={asset.ratio}>
-        <div className={resultLayout.media}>
-          <WorkflowMediaPlayer asset={{ name: asset.title, url: asset.url, duration: asset.durationSeconds }} kind="video" label={`Generated video ${index + 1} preview`} className={`h-auto w-auto max-w-full rounded-lg ${resultLayout.canvasPlayer}`} />
-          <Button type="button" className="mt-3" variant={generation.selected?.id === asset.id ? "default" : "outline"} aria-pressed={generation.selected?.id === asset.id} onClick={() => generation.selectResult(asset.id)}>Use video {index + 1}</Button>
+    {generation.results.map((asset, index) => {
+      const slotNumber = generation.resultSlotNumbers?.[asset.id] ?? index + 1;
+      return <section key={asset.id} className={resultLayout.card} data-compact aria-label={`Generated video ${slotNumber}`}>
+        <div className={resultLayout.row} data-ratio={asset.ratio}>
+          <div className={resultLayout.media}>
+            <WorkflowMediaPlayer asset={{ name: asset.title, url: asset.url, duration: asset.durationSeconds }} kind="video" label={`Generated video ${slotNumber} preview`} className={`h-auto w-auto max-w-full rounded-lg ${resultLayout.canvasPlayer}`} />
+            <Button type="button" className="mt-3" variant={generation.selected?.id === asset.id ? "default" : "outline"} aria-pressed={generation.selected?.id === asset.id} onClick={() => generation.selectResult(asset.id)}>Use video {slotNumber}</Button>
+          </div>
+          {typeof asset.metadata?.prompt === "string" && asset.metadata.prompt ? <div className={resultLayout.prompt}><VideoPromptBubble createdAt={asset.createdAt} prompt={asset.metadata.prompt} /></div> : null}
         </div>
-        {typeof asset.metadata?.prompt === "string" && asset.metadata.prompt ? <div className={resultLayout.prompt}><VideoPromptBubble createdAt={asset.createdAt} prompt={asset.metadata.prompt} /></div> : null}
+      </section>;
+    })}
+    {generation.error ? (
+      <div role="alert" className="flex flex-col gap-2 text-sm leading-6 text-destructive">
+        <p className="m-0">{generation.error}</p>
+        {generation.failedJobId || (generation.canRetryFailedJob && generation.onRetryFailedJob) ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {generation.failedJobId ? (
+              <span className="font-mono text-xs text-muted select-all">Job ID: {generation.failedJobId}</span>
+            ) : null}
+            {generation.canRetryFailedJob && generation.onRetryFailedJob ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={Boolean(generation.retryingFailedJob)}
+                onClick={generation.onRetryFailedJob}
+              >
+                {generation.retryingFailedJob ? "Retrying…" : "Retry"}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-    </section>)}
-    {generation.error ? <p role="alert" className="text-sm leading-6 text-destructive">{generation.error}</p> : null}
+    ) : null}
   </section>;
   return <section aria-label={phone ? "Generated phone video preview" : "Generated talking-head preview"} className={creation.preview}>
     <h2 className={creation.previewLabel}>Workspace</h2>

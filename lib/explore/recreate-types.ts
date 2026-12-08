@@ -1,5 +1,10 @@
 import { sortReferenceViews } from "./video-reference-feed.ts";
-import type { ExploreProductFit, ExploreWorkflowRecipe } from "./workflow-recipes.ts";
+import type {
+  CutoutStyle,
+  CutoutTextOverlayBeat,
+  ExploreProductFit,
+  ExploreWorkflowRecipe,
+} from "./workflow-recipes.ts";
 
 export const RECREATE_FORMATS = ["slideshow", "wall_text", "hook"] as const;
 export type RecreateFormat = (typeof RECREATE_FORMATS)[number];
@@ -49,6 +54,8 @@ export type RecreateReference = {
   sourceKind?: "post" | "profile";
   /** True when the server stripped sourceUrl/instagramUrl for a free viewer while preserving platform/view metadata. */
   sourceLocked?: true;
+  /** True when the server redacted playable media, audio, prompts and scripts for a free viewer. */
+  mediaLocked?: true;
   previewVideoUrl?: string;
   /** Reviewed hook cut for reference playback. Keep the canonical video for source operations. */
   hookPreviewVideoUrl?: string;
@@ -82,6 +89,17 @@ export type RecreateReference = {
         | "corner_hop"
         | "bottom_center_fixed";
       avoidCopying?: string;
+      cutoutStyle?: CutoutStyle;
+      cutoutOutlineDefault?: boolean;
+      cutoutGestureCue?: string;
+      reactionMotionPrompt?: string;
+      reactionDurationSeconds?: number;
+      cutoutEndsAtSplit?: boolean;
+      overlayHook?: string;
+      textOverlayBeats?: CutoutTextOverlayBeat[];
+      clarityFrameSeconds?: number;
+      hookCaptionStyle?: string;
+      defaultDemoAudioMode?: "voiceover" | "original";
     };
   };
   cutMarkers?: Array<{ label: string; startSeconds: number; endSeconds?: number }>;

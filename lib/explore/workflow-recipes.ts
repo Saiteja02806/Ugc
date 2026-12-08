@@ -1,9 +1,11 @@
 export {
   AVATAR_CAPTION_STYLES,
   CUTOUT_AVATAR_LAYOUTS,
+  CUTOUT_STYLES,
   DEFAULT_AVATAR_CAPTION_STYLE,
   DEFAULT_ELEVENLABS_AVATAR_MODEL_ID,
   MAX_AVATAR_DEMO_SPEED_FIT,
+  SILENT_REACTION_CUTOUT_MODELS,
   TALKING_HEAD_AVATAR_MAX_BACKGROUND_ITEMS,
   TALKING_HEAD_AVATAR_MAX_BG_SCRIPT_LINE_CHARS,
   TALKING_HEAD_AVATAR_MAX_ON_CAMERA_SECONDS,
@@ -15,9 +17,11 @@ export {
   TALKING_HEAD_AVATAR_MODES,
   TALKING_HEAD_AVATAR_VOICE_STORAGE_KEY,
   TALKING_HEAD_BLUEPRINT_CONCEPTS,
+  TALKING_HEAD_CUTOUT_DEFAULT_AUTO_SECONDS,
   TALKING_HEAD_CUTOUT_MAX_BACKGROUND_ITEMS,
   TALKING_HEAD_CUTOUT_MAX_DEMO_SECONDS,
   TALKING_HEAD_CUTOUT_MAX_TOTAL_SECONDS,
+  TALKING_HEAD_CUTOUT_MIN_TARGET_SECONDS,
   TALKING_HEAD_CUTOUT_TARGET_DURATIONS,
   TALKING_HEAD_DEMO_TARGET_DURATIONS,
   TALKING_HEAD_SCENE_SETTINGS,
@@ -31,17 +35,24 @@ export {
   getTalkingHeadSceneSettingLabel,
   isAvatarCaptionStyle,
   isCutoutAvatarLayout,
+  isCutoutStyle,
   isCutoutTargetDuration,
+  isSilentReactionCutoutModel,
   isTalkingHeadAvatarMode,
   isTalkingHeadBlueprintConcept,
   isTalkingHeadSceneSetting,
   planAvatarBackgroundSlotDurations,
+  resolveCutoutTargetDuration,
   talkingHeadAvatarModeRequiresBackgroundMedia,
   talkingHeadAvatarModeRequiresSceneReference,
   type AvatarCaptionStyle,
   type CutoutAvatarLayout,
   type CutoutDemoPacingGuidance,
+  type CutoutStyle,
   type CutoutTargetDuration,
+  type CutoutTextOverlayBeat,
+  type ResolvedCutoutTargetDuration,
+  type SilentReactionCutoutModel,
   type TalkingHeadDemoDuration,
   type DemoVideoSpeedFitPlan,
   type TalkingHeadAvatarDurationEstimate,
@@ -50,7 +61,12 @@ export {
   type TalkingHeadSceneSetting,
   type TalkingHeadScriptVariant,
 } from "./talking-head-auto-scene.ts";
-import type { CutoutAvatarLayout, TalkingHeadAvatarMode } from "./talking-head-auto-scene.ts";
+import type {
+  CutoutAvatarLayout,
+  CutoutStyle,
+  CutoutTextOverlayBeat,
+  TalkingHeadAvatarMode,
+} from "./talking-head-auto-scene.ts";
 
 export const EXPLORE_WORKFLOW_RECIPES = [
   "hook_action",
@@ -94,6 +110,13 @@ export type TalkingHeadAvatarDraftConfig = {
   outroScript?: string;
   cutoutLayout?: CutoutAvatarLayout;
   cutoutOutline?: boolean;
+  cutoutStyle?: CutoutStyle;
+  cutoutGestureCue?: string;
+  reactionMotionPrompt?: string;
+  reactionDurationSeconds?: number;
+  cutoutEndsAtSplit?: boolean;
+  textOverlayBeats?: CutoutTextOverlayBeat[];
+  usePairedAudio?: boolean;
   burnCaptions?: boolean;
   backgroundMedia: TalkingHeadAvatarBackgroundItem[];
 };
@@ -198,7 +221,11 @@ export function getTalkingHeadAvatarModeBadgeLabel(mode: TalkingHeadAvatarMode):
 export function getTalkingHeadReferenceFormatBadge(
   recipe?: string | null,
   silentDemo?: boolean,
+  cutoutStyle?: CutoutStyle,
 ): string {
+  if (recipe === "cutout_avatar" && cutoutStyle === "silent_reaction") {
+    return "Silent Reaction";
+  }
   return getTalkingHeadReferenceFormatTagLabel(
     getTalkingHeadReferenceFormatTag({ workflowRecipe: recipe, silentDemo }),
   );

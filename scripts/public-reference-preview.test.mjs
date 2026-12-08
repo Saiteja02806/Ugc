@@ -40,10 +40,10 @@ test("public endpoint returns twelve fixed published references per workflow and
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
     assert.equal(body.ok, true);
-    assert.equal(body.items.length, 12, workflow);
+    assert.equal(body.items.length, workflow === "talking_head" ? 11 : 12, workflow);
     if (workflow === "talking_head") {
       assert.ok(!body.items.some(item => item.id === "talking-studywithsab"));
-      for (const removedId of ["talking-mumtipswithginny", "talking-sidghst", "talking-car-story-full", "talking-sophia-designsthings", "talking-websites-explainer"]) {
+      for (const removedId of ["talking-mumtipswithginny", "talking-sidghst", "talking-car-story-full", "talking-sophia-designsthings", "talking-websites-explainer", "talking-katiemeidt8", "talking-studyfetchlauren"]) {
         assert.ok(!body.items.some(item => item.id === removedId), `${removedId} must not appear in public talking_head preview`);
       }
       const fullCards = body.items.filter(item => item.durationSeconds > 5);

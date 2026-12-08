@@ -130,6 +130,39 @@ export function isTerminalBackgroundJobStatus(status: BackgroundJobStatus) {
   );
 }
 
+const NON_RETRYABLE_JOB_ERROR_CODES = new Set([
+  "PROVIDER_CONTENT_MODERATION",
+  "PROVIDER_REFERENCE_IMAGE_REJECTED",
+  "PROVIDER_INSUFFICIENT_CREDITS",
+  "provider_submission_uncertain",
+  "provider_operation_failed",
+  "provider_image_missing",
+  "audio_not_configured",
+  "elevenlabs_error",
+  "request_not_submitted",
+  "reapi_http_400",
+  "reapi_http_401",
+  "reapi_http_403",
+  "reapi_http_404",
+  "reapi_http_422",
+  "heygen_http_400",
+  "heygen_http_401",
+  "heygen_http_403",
+  "heygen_http_404",
+  "heygen_http_422",
+  "audio_error",
+  "explore_finish_invalid",
+  "explore_finish_transcript_invalid",
+  "NO_AUDIO",
+  "NO_SPEECH",
+  "SUBTITLE_LANGUAGE_UNSUPPORTED",
+  "SUBTITLE_DURATION_UNSUPPORTED",
+  "FONT_UNAVAILABLE",
+  "PROVIDER_AUTH_FAILED",
+  "PROVIDER_KEY_MISSING",
+  "TEXT_DOES_NOT_FIT",
+]);
+
 export function isRetryableBackgroundJob(job: BackgroundJobRecord) {
   if (isProviderOutputRecoveryCandidate(job)) return true;
   const errorCode = getPublicJobErrorCode(job);
@@ -140,11 +173,7 @@ export function isRetryableBackgroundJob(job: BackgroundJobRecord) {
   // A provider's terminal failure needs a new, explicitly requested generation.
   // Replaying this job cannot revive its saved provider operation.
   if (
-    errorCode === "PROVIDER_CONTENT_MODERATION" ||
-    errorCode === "PROVIDER_REFERENCE_IMAGE_REJECTED" ||
-    errorCode === "PROVIDER_INSUFFICIENT_CREDITS" ||
-    errorCode === "provider_submission_uncertain" ||
-    errorCode === "provider_operation_failed" ||
+    NON_RETRYABLE_JOB_ERROR_CODES.has(errorCode) ||
     isProviderBalanceFailure(job.errorMessage) ||
     /ended with status (?:failed|moderated|nsfw|canceled|cancelled)/i.test(job.errorMessage ?? "")
   ) {
@@ -244,6 +273,66 @@ function getSafeJobErrorMessage(
       return "The provider could not confirm this request. Contact support to check its status before starting another generation to avoid a duplicate charge.";
     case "provider_operation_failed":
       return "The model provider could not complete this generation. This request cannot be resumed. Start a new generation, or contact support if it fails again.";
+    case "provider_image_missing":
+      return "The image provider did not return a usable image for this generation. Review your prompt and reference photos before starting a new generation.";
+    case "portrait_stage_transient_error":
+      return `Portrait preparation is temporarily unavailable. ${getRetryGuidance(retryable)}`;
+    case "provider_submission_rejected":
+      return `The generation provider is busy right now. ${getRetryGuidance(retryable)}`;
+    case "audio_not_configured":
+      return "Voice generation is not configured right now. Contact support before starting a new generation.";
+    case "elevenlabs_error":
+      return "Voice generation could not complete with the selected voice or script. Try another voice or review your script before starting a new generation.";
+    case "request_not_submitted":
+      return "This request could not be submitted with the selected settings or media. Review your inputs before starting a new generation.";
+    case "request_not_submitted_retryable":
+      return `The generation provider could not be reached before submitting your request. ${getRetryGuidance(retryable)}`;
+    case "reapi_http_400":
+    case "reapi_http_422":
+    case "heygen_http_400":
+    case "heygen_http_422":
+      return "The video provider rejected this request's settings or reference media. Review your inputs before starting a new generation.";
+    case "reapi_http_401":
+    case "reapi_http_403":
+    case "heygen_http_401":
+    case "heygen_http_403":
+      return "The video provider is currently unavailable due to a service authorization issue. Contact support before starting a new generation.";
+    case "reapi_http_404":
+    case "heygen_http_404":
+      return "The video provider could not find the requested model or task. Start a new generation, or contact support if this repeats.";
+    case "audio_error":
+      return "Audio processing could not complete for this clip. Check the selected audio or script before starting a new generation.";
+    case "audio_storage_error":
+      return `The generated voiceover could not be saved to storage. ${getRetryGuidance(retryable)}`;
+    case "explore_finish_invalid":
+      return "This video edit request is no longer valid. Review your clips and settings before preparing the video again.";
+    case "explore_finish_transcript_invalid":
+      return "The caption transcript could not be validated for this video. Review the captions before trying again.";
+    case "explore_finish_storage_error":
+      return `The finished video could not be saved to storage. ${getRetryGuidance(retryable)}`;
+    case "explore_schedule_finalization_pending":
+      return `Your scheduled video is still being finalized. ${getRetryGuidance(retryable)}`;
+    case "explore_finish_finalization_pending":
+      return `Your finished video was rendered, but its final record is still pending. ${getRetryGuidance(retryable)}`;
+    case "explore_finish_upload_uncertain":
+      return `The finished video upload could not be confirmed. ${getRetryGuidance(retryable)}`;
+    case "image_stage_persistence_pending":
+      return `An intermediate image stage could not be saved yet. ${getRetryGuidance(retryable)}`;
+    case "NO_AUDIO":
+      return "No audio track was found in this video. Add speech audio before generating captions.";
+    case "NO_SPEECH":
+      return "No speech was detected in this video's audio. Your original video is unchanged.";
+    case "SUBTITLE_LANGUAGE_UNSUPPORTED":
+      return "Auto subtitles support English speech only.";
+    case "SUBTITLE_DURATION_UNSUPPORTED":
+      return "Auto subtitles support up to 60 seconds in total. Your video was not shortened.";
+    case "FONT_UNAVAILABLE":
+      return "The selected caption or overlay font is unavailable on the renderer. Choose another style or contact support.";
+    case "PROVIDER_AUTH_FAILED":
+    case "PROVIDER_KEY_MISSING":
+      return "This generation provider is temporarily unavailable due to a server configuration issue. Contact support before starting a new generation.";
+    case "TEXT_DOES_NOT_FIT":
+      return "The text overlay is too long to fit cleanly inside the video frame. Shorten the text or adjust its layout before trying again.";
     case "PROVIDER_OUTPUT_COLLECTION_FAILED":
       return retryable
         ? "The provider finished your video, but we could not collect the result. Retry to recover the existing video."
@@ -257,9 +346,12 @@ function getSafeJobErrorMessage(
     case "INPUT_INVALID":
       return "The job input is no longer valid.";
     case "OUTPUT_UPLOAD_FAILED":
+    case "job_completion_persistence_failed":
       return `The generated output could not be saved. ${getRetryGuidance(retryable)}`;
     case "PROVIDER_TIMEOUT":
       return `The generation provider timed out. ${getRetryGuidance(retryable)}`;
+    case "ELEVENLABS_TRANSIENT_ERROR":
+      return `Voice generation is temporarily unavailable. ${getRetryGuidance(retryable)}`;
     case "QUEUE_DELIVERY_FAILED":
       return `The job could not be started. ${getRetryGuidance(retryable)}`;
     case "WORKER_STALLED":

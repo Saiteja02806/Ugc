@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildTalkingHeadAutoStage2Prompt,
+  buildTalkingHeadPersonalizerUserPrompt,
   resolveTalkingHeadAutoStage2Prompt,
   TALKING_HEAD_AUTO_SCENE_PROFILES,
   validatePersonalizedPerformanceDirection,
@@ -118,4 +119,35 @@ test("prompt validator rejects role overrides and falls back safely on invalid o
   assert.equal(errorFallback.source, "fallback");
   assert.equal(errorFallback.fallbackReason, "provider_error");
   assert.match(errorFallback.prompt, /Astonished discovery reaction/);
+});
+
+test("DB customScenePrompt strips screen/demo cutaway phrasing and talking-katiemeidt8 uses verified water cup + flavor bottle props", () => {
+  const dbCutawayScene =
+    "Eye-level kitchen counter shot in soft daylight, natural conversational pauses before cutting cleanly into the laptop app walkthrough. Then cut directly to a quick overhead mobile app screen reveal.";
+  const stage2 = buildTalkingHeadAutoStage2Prompt({
+    referenceId: "th-db-custom-1",
+    referenceScenePrompt: dbCutawayScene,
+    script: "Here is the shortcut nobody talks about.",
+    durationSeconds: 6,
+    generateAudio: true,
+    identityPhotoCount: 1,
+  });
+  assert.match(stage2, /CAMERA & SCENE: Eye-level kitchen counter shot in soft daylight, natural conversational pauses\./);
+  assert.doesNotMatch(stage2, /cutting cleanly|laptop app walkthrough|screen reveal/i);
+
+  const personalizer = buildTalkingHeadPersonalizerUserPrompt({
+    referenceId: "th-db-custom-1",
+    referenceScenePrompt: dbCutawayScene,
+    script: "Here is the shortcut nobody talks about.",
+    durationSeconds: 6,
+    generateAudio: true,
+    identityPhotoCount: 1,
+  });
+  assert.match(personalizer, /SCENE: Eye-level kitchen counter shot in soft daylight, natural conversational pauses\./);
+  assert.doesNotMatch(personalizer, /cutting cleanly|laptop app walkthrough|screen reveal/i);
+
+  const katieProfile = TALKING_HEAD_AUTO_SCENE_PROFILES["talking-katiemeidt8"];
+  assert.ok(katieProfile);
+  assert.match(katieProfile.propsLocked, /clear water cup and blue flavor squeeze bottle/i);
+  assert.doesNotMatch(katieProfile.propsLocked, /small plain packet/i);
 });

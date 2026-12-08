@@ -372,3 +372,110 @@ test("padShortMotionControlVideo pads shorter video stream (2.17s video / 2.73s 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("motion control preserves sanitized error details, detects non-402 balance failures, and clamps 429 Retry-After", async () => {
+  const apiKey = "reapi-mc-secret-key";
+
+  // HTTP 400 preserves redacted/truncated provider message.
+  await assert.rejects(
+    generateReapiMotionControlSceneFrameBuffer(
+      {
+        sourceFrameUrl,
+        referenceImageUrls: [photo1],
+        aspectRatio: "9:16",
+        onOperationCreated: async () => {},
+        onOperationSucceeded: async () => {},
+      },
+      {
+        apiKey,
+        pollIntervalMs: 1,
+        fetchImpl: async () =>
+          Response.json(
+            { error: { message: `Image ratio unsupported with ${apiKey} ${"q".repeat(500)}` } },
+            { status: 400 },
+          ),
+      },
+    ),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as { code?: string }).code === "reapi_http_400" &&
+      err.message.includes("Image ratio unsupported with [redacted]") &&
+      !err.message.includes(apiKey) &&
+      err.message.length <= 440,
+  );
+
+  // Terminal failed tasks in Stage 1 and Stage 2 preserve sanitized detail.
+  await assert.rejects(
+    generateReapiMotionControlVideoBuffer(
+      {
+        sceneFrameUrl,
+        drivingVideoUrl,
+        providerOperationId: "task_failed_detail",
+        onOperationCreated: async () => {},
+        onOperationSucceeded: async () => {},
+      },
+      {
+        apiKey,
+        pollIntervalMs: 1,
+        fetchImpl: async () =>
+          Response.json({
+            id: "task_failed_detail",
+            status: "failed",
+            error: { message: `Driving clip unreadable for ${apiKey}` },
+          }),
+      },
+    ),
+    (err: unknown) =>
+      err instanceof ProviderOperationTerminalError &&
+      err.message.includes("Driving clip unreadable for [redacted]") &&
+      !err.message.includes(apiKey),
+  );
+
+  // Non-402 HTTP error with balance exhaustion body sets code = insufficient_credits.
+  await assert.rejects(
+    generateReapiMotionControlVideoBuffer(
+      {
+        sceneFrameUrl,
+        drivingVideoUrl,
+        onOperationCreated: async () => {},
+        onOperationSucceeded: async () => {},
+      },
+      {
+        apiKey,
+        pollIntervalMs: 1,
+        fetchImpl: async () =>
+          Response.json({ error: { message: "Your credit balance is too low." } }, { status: 403 }),
+      },
+    ),
+    (err: unknown) =>
+      err instanceof Error && (err as { code?: string }).code === "insufficient_credits",
+  );
+
+  // HTTP 429 parses numeric Retry-After clamped to [5, 300].
+  for (const [retryHeader, expected] of [["1", 5], ["60", 60], ["600", 300]] as const) {
+    await assert.rejects(
+      generateReapiMotionControlSceneFrameBuffer(
+        {
+          sourceFrameUrl,
+          referenceImageUrls: [photo1],
+          aspectRatio: "9:16",
+          onOperationCreated: async () => {},
+          onOperationSucceeded: async () => {},
+        },
+        {
+          apiKey,
+          pollIntervalMs: 1,
+          fetchImpl: async () =>
+            new Response(JSON.stringify({ message: "Too many requests" }), {
+              status: 429,
+              headers: { "content-type": "application/json", "retry-after": retryHeader },
+            }),
+        },
+      ),
+      (err: unknown) =>
+        err instanceof Error &&
+        (err as { code?: string }).code === "reapi_http_429" &&
+        (err as { retryAfterSeconds?: number }).retryAfterSeconds === expected,
+    );
+  }
+});

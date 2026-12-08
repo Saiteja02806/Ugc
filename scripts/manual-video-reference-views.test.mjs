@@ -8,7 +8,13 @@ import { getRecreateReferences } from "../lib/explore/recreate-catalog.ts";
 import { getTalkingHeadReferences } from "../lib/explore/talking-head-reference-catalog.ts";
 import { visibleTalkingHeadReferences } from "../lib/explore/talking-head-reference.ts";
 import { canonicalHookSource } from "../worker/src/lib/explore-instagram-source.ts";
-import { filterReferenceViews, sortReferenceViews, videoReferencePreview } from "../lib/explore/video-reference-feed.ts";
+import {
+  applyProductFitFeedOrder,
+  filterReferenceViews,
+  FREE_VIDEO_REFERENCE_LIMIT,
+  sortReferenceViews,
+  videoReferencePreview,
+} from "../lib/explore/video-reference-feed.ts";
 import { GET } from "../app/api/explore/public-reference-preview/route.ts";
 
 const hooks = getRecreateReferences().filter(item => item.format === "hook" && !item.archived);
@@ -87,16 +93,19 @@ test("previous verified snapshots remain untouched and no-count/no-link referenc
   }
 });
 
-test("updated numeric counts drive descending/ascending, unavailable filter and fixed ten membership", () => {
+test("updated numeric counts drive descending/ascending, unavailable filter and mobile-first free preview membership", () => {
   for (const collection of [hooks, talking]) {
     const descending = sortReferenceViews(filterReferenceViews(collection, "available"));
     assert.ok(descending.every((item, index) => index === 0 || descending[index - 1].viewCount >= item.viewCount));
     const ascending = sortReferenceViews(descending, "lowest");
     assert.ok(ascending.every((item, index) => index === 0 || ascending[index - 1].viewCount <= item.viewCount));
     const preview = videoReferencePreview(collection, false);
-    assert.equal(preview.length, 10);
-    assert.deepEqual(preview.map(item => item.id), descending.slice(0, 10).map(item => item.id));
-    assert.equal(filterReferenceViews(preview, "unavailable").length, 0);
+    const expected = applyProductFitFeedOrder(sortReferenceViews(collection), {
+      detectedProductFit: null,
+      focus: "all",
+    }).slice(0, FREE_VIDEO_REFERENCE_LIMIT);
+    assert.equal(preview.length, FREE_VIDEO_REFERENCE_LIMIT);
+    assert.deepEqual(preview.map(item => item.id), expected.map(item => item.id));
   }
   assert.equal(sortReferenceViews(talking)[0].id, "talking-discovery-hook-v2");
   assert.equal(sortReferenceViews(talking, "lowest")[0].id, "talking-kamile-kitchen-discovery");

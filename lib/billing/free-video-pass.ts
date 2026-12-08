@@ -10,6 +10,8 @@ export const FREE_VIDEO_PASS_ALLOWED_FORMATS = [
 export const FREE_VIDEO_PASS_MAX_DURATION_SECONDS = 10;
 
 export const FREE_VIDEO_PASS_EXCLUDED_VIDEO_MODELS = [
+  "heygen_avatar_6",
+  "magi_2",
   "kling_4_0",
   "google_omni",
   "seedance_2_5",

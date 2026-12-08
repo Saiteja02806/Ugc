@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { SupabaseJobStore } from "../lib/supabase.js";
+import { RetryableJobError } from "../retryable-job-error.js";
 import type { BackgroundJobRow } from "../types.js";
 import {
   reconcileRenderEditVideoJobFailure,
@@ -80,6 +81,45 @@ test("a retry reuses and repairs an already-completed persisted render", async (
       userId: "user-1",
     },
   ]);
+});
+
+test("a retryable error before the final attempt does not mark the persisted edit render failed", async () => {
+  const failures: Array<Record<string, string>> = [];
+  const store = {
+    markEditRenderFailed: async (failure: Record<string, string>) => {
+      failures.push(failure);
+      return true;
+    },
+    markEditRenderRendering: async () => {
+      throw new RetryableJobError("Temporary render storage outage", {
+        code: "RENDER_TEMP_FAILURE",
+        retryAfterSeconds: 15,
+      });
+    },
+  } as unknown as SupabaseJobStore;
+
+  const nonFinalJob = {
+    ...createRenderJob({}),
+    attempt_count: 0,
+    max_attempts: 3,
+  } as unknown as BackgroundJobRow;
+  await assert.rejects(
+    () => runRenderEditVideoJob(nonFinalJob, { store }),
+    /Temporary render storage outage/i,
+  );
+  assert.equal(failures.length, 0);
+
+  const finalJob = {
+    ...createRenderJob({}),
+    attempt_count: 2,
+    max_attempts: 3,
+  } as unknown as BackgroundJobRow;
+  await assert.rejects(
+    () => runRenderEditVideoJob(finalJob, { store }),
+    /Temporary render storage outage/i,
+  );
+  assert.equal(failures.length, 1);
+  assert.equal(failures[0]?.renderId, "render-1");
 });
 
 function createRenderJob(draft: unknown) {

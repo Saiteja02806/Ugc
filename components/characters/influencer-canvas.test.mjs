@@ -60,3 +60,32 @@ test('optional Character sheet action appears after Save and Download without ch
  actions[2].props.onClick();
  assert.deepEqual(handedOff,['job-owned']);
 });
+test('failed state shows Job ID and compact Retry only when retryable; idle/completed stay clean',()=>{
+ const retried=[];
+ const retryableFailed={id:'job-failed-retryable',isTerminal:true,status:'failed',error:'Timed out.',retryable:true,output:null};
+ const terminalFailed={id:'job-failed-terminal',isTerminal:true,status:'failed',error:'Moderation blocked.',retryable:false,output:null};
+ const retryRender=render({activeJobs:[retryableFailed],onRetryJob:id=>retried.push(id)});
+ assert(retryRender.nodes.some(n=>String(n.props?.children??'').includes('job-failed-retryable')));
+ const retryBtn=retryRender.nodes.find(n=>n.type==='button'&&n.props['data-retry-character-job']==='job-failed-retryable');
+ assert(retryBtn);
+ retryBtn.props.onClick();
+ assert.deepEqual(retried,['job-failed-retryable']);
+
+ const terminalRender=render({activeJobs:[terminalFailed],onRetryJob:id=>retried.push(id)});
+ assert(terminalRender.nodes.some(n=>String(n.props?.children??'').includes('job-failed-terminal')));
+ assert(!terminalRender.nodes.some(n=>n.type==='button'&&n.props['data-retry-character-job']));
+
+ const cleanRender=render({activeJobs:[job],onRetryJob:id=>retried.push(id)});
+ assert(!cleanRender.nodes.some(n=>n.props?.['data-character-failed-jobs']));
+ assert(!cleanRender.nodes.some(n=>n.type==='button'&&n.props['data-retry-character-job']));
+});
+test('partial-batch running keeps completed and failed items visible while another job in the session runs',()=>{
+ const queued={id:'job-running',isTerminal:false,status:'queued',error:null,retryable:false,output:null};
+ const failed={id:'job-failed',isTerminal:true,status:'failed',error:'Provider busy.',retryable:true,output:null};
+ const {nodes}=render({activeJobs:[job,failed,queued],isGenerating:true,onRetryJob:()=>{}});
+ assert(nodes.some(n=>n.props?.className==='generatingState'));
+ assert(nodes.some(n=>n.props?.className==='resultsGrid'));
+ assert(nodes.some(n=>n.type==='Download'));
+ assert(nodes.some(n=>n.props?.['data-character-failed-jobs']));
+ assert(nodes.some(n=>n.type==='button'&&n.props['data-retry-character-job']==='job-failed'));
+});

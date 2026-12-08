@@ -124,7 +124,7 @@ export const TALKING_HEAD_SECTIONS_TIGHTEN_INSTRUCTIONS =
   "TIGHTEN MODE: Preserve the user's exact core message, product claims, tone, and structure while editing concisely so the entire spoken script fits naturally within targetDurationSeconds (comfortably below maxTotalWords, and strictly <= 30 seconds for cutout). Do not invent new product claims or drop the ending.";
 
 export function getTalkingHeadSectionDurationWordTargets(params: {
-  targetDurationSeconds: 15 | 20 | 30;
+  targetDurationSeconds: number;
   avatarMode: "full" | "talk_demo" | "sandwich" | "cutout";
   needDemo: boolean;
   needOutro: boolean;
@@ -138,9 +138,13 @@ export function getTalkingHeadSectionDurationWordTargets(params: {
   demoRange: string;
   outroRange: string;
 } {
+  const safeTarget = Math.max(
+    10,
+    Math.min(30, Math.round(Number.isFinite(params.targetDurationSeconds) ? params.targetDurationSeconds : 15)),
+  );
   const safeSpeed = clampRemixVoiceSpeed(params.voiceSpeed);
   const speedScale = safeSpeed < 1 ? safeSpeed : 1;
-  const maxTotalWords = Math.floor(((params.targetDurationSeconds * 14) / 5) * speedScale);
+  const maxTotalWords = Math.floor(((safeTarget * 14) / 5) * speedScale);
   if (!params.needDemo && !params.needOutro) {
     const low = Math.max(12, Math.round(maxTotalWords * 0.78));
     return {
@@ -155,7 +159,7 @@ export function getTalkingHeadSectionDurationWordTargets(params: {
   }
   if (!params.needOutro) {
     const hookMaxWords = Math.max(8, Math.round(maxTotalWords * 0.32));
-    const demoMaxWords = Math.max(14, maxTotalWords - hookMaxWords);
+    const demoMaxWords = Math.max(12, maxTotalWords - hookMaxWords);
     return {
       maxTotalWords,
       hookMaxWords,
@@ -166,17 +170,17 @@ export function getTalkingHeadSectionDurationWordTargets(params: {
       outroRange: "0 words (empty string)",
     };
   }
-  const hookMaxWords = Math.max(8, Math.round(maxTotalWords * 0.28));
-  const outroMaxWords = Math.max(6, Math.round(maxTotalWords * 0.2));
-  const demoMaxWords = Math.max(12, maxTotalWords - hookMaxWords - outroMaxWords);
+  const hookMaxWords = Math.max(7, Math.round(maxTotalWords * 0.28));
+  const outroMaxWords = Math.max(5, Math.round(maxTotalWords * 0.2));
+  const demoMaxWords = Math.max(10, maxTotalWords - hookMaxWords - outroMaxWords);
   return {
     maxTotalWords,
     hookMaxWords,
     demoMaxWords,
     outroMaxWords,
-    hookRange: `${Math.max(6, Math.round(hookMaxWords * 0.72))}-${hookMaxWords} words`,
-    demoRange: `${Math.max(10, Math.round(demoMaxWords * 0.75))}-${demoMaxWords} words`,
-    outroRange: `${Math.max(5, Math.round(outroMaxWords * 0.7))}-${outroMaxWords} words`,
+    hookRange: `${Math.max(5, Math.round(hookMaxWords * 0.72))}-${hookMaxWords} words`,
+    demoRange: `${Math.max(8, Math.round(demoMaxWords * 0.75))}-${demoMaxWords} words`,
+    outroRange: `${Math.max(4, Math.round(outroMaxWords * 0.7))}-${outroMaxWords} words`,
   };
 }
 
@@ -194,8 +198,77 @@ export type ReferenceScriptContext = {
     deliveryStyle?: string;
     recommendedCutoutLayout?: string;
     avoidCopying?: string;
+    cutoutStyle?: "talking" | "silent_reaction";
+    cutoutOutlineDefault?: boolean;
+    cutoutGestureCue?: string;
+    reactionMotionPrompt?: string;
+    reactionDurationSeconds?: number;
+    cutoutEndsAtSplit?: boolean;
+    overlayHook?: string;
+    textOverlayBeats?: Array<{
+      startSec: number;
+      endSec: number;
+      text: string;
+      position?: "top" | "middle" | "bottom";
+    }>;
+    clarityFrameSeconds?: number;
+    hookCaptionStyle?: string;
+    defaultDemoAudioMode?: "voiceover" | "original";
   };
 };
+
+export function resolveReferenceSectionTimings(
+  cutMarkers?: ReferenceScriptContext["cutMarkers"],
+): { hookSeconds?: number; demoSeconds?: number; outroSeconds?: number } | null {
+  if (!cutMarkers?.length) return null;
+  let hookSeconds: number | undefined;
+  let demoSeconds: number | undefined;
+  let outroSeconds: number | undefined;
+  for (const marker of cutMarkers) {
+    const label = String(marker.label ?? "").toLowerCase();
+    const span =
+      typeof marker.endSeconds === "number" && Number.isFinite(marker.endSeconds) && marker.endSeconds > marker.startSeconds
+        ? Math.round((marker.endSeconds - marker.startSeconds) * 10) / 10
+        : undefined;
+    if (span === undefined || span <= 0) continue;
+    if (hookSeconds === undefined && /(?:hook|talking|reaction)/u.test(label)) {
+      hookSeconds = span;
+    } else if (demoSeconds === undefined && /(?:demo|walkthrough|cut)/u.test(label)) {
+      demoSeconds = span;
+    } else if (outroSeconds === undefined && /(?:cta|outro|ending|payoff|close)/u.test(label)) {
+      outroSeconds = span;
+    }
+  }
+  if (hookSeconds === undefined && demoSeconds === undefined && outroSeconds === undefined) {
+    return null;
+  }
+  return {
+    ...(hookSeconds !== undefined ? { hookSeconds } : {}),
+    ...(demoSeconds !== undefined ? { demoSeconds } : {}),
+    ...(outroSeconds !== undefined ? { outroSeconds } : {}),
+  };
+}
+
+function resolveFirstHookMarkerDuration(
+  cutMarkers?: ReferenceScriptContext["cutMarkers"],
+): number | null {
+  const first = cutMarkers?.[0];
+  if (!first) return null;
+  const label = String(first.label ?? "").toLowerCase();
+  if (typeof first.endSeconds === "number" && /(?:hook|talking)/u.test(label)) {
+    const span = first.endSeconds - first.startSeconds;
+    return Number.isFinite(span) && span > 0 && span <= 6 ? span : null;
+  }
+  if (
+    /(?:cut_1|demo)/u.test(label) &&
+    Number.isFinite(first.startSeconds) &&
+    first.startSeconds > 0 &&
+    first.startSeconds <= 6
+  ) {
+    return first.startSeconds;
+  }
+  return null;
+}
 
 export function talkingHeadSectionsRemixPayload(params: {
   avatarMode: "full" | "talk_demo" | "sandwich" | "cutout";
@@ -204,18 +277,28 @@ export function talkingHeadSectionsRemixPayload(params: {
   outroScript?: string;
   businessContext: unknown;
   referenceContext?: ReferenceScriptContext | null;
-  targetDurationSeconds?: 15 | 20 | 30;
+  targetDurationSeconds?: number;
   demoDurationSeconds?: number;
+  voiceSpeed?: number;
+  demoAudioMode?: "voiceover" | "original";
   demoNotes?: string;
   demoBeats?: DemoBeatPromptInput[];
   tighten?: boolean;
 }) {
-  const needDemo =
-    params.avatarMode === "talk_demo" ||
-    params.avatarMode === "sandwich" ||
-    Boolean(params.demoScript?.trim());
+  const keepOriginalDemoAudio =
+    (params.avatarMode === "talk_demo" || params.avatarMode === "sandwich") &&
+    params.demoAudioMode === "original";
+  const needDemo = keepOriginalDemoAudio
+    ? false
+    : params.avatarMode === "talk_demo" ||
+      params.avatarMode === "sandwich" ||
+      Boolean(params.demoScript?.trim());
   const needOutro = params.avatarMode === "sandwich";
-  const referenceVoiceSpeed = params.referenceContext?.blueprint?.voiceSpeed;
+  const referenceVoiceSpeed =
+    params.voiceSpeed ?? params.referenceContext?.blueprint?.voiceSpeed;
+  const referenceCutTimings = resolveReferenceSectionTimings(
+    params.referenceContext?.cutMarkers,
+  );
   const durationPlan = params.targetDurationSeconds
     ? getTalkingHeadSectionDurationWordTargets({
         targetDurationSeconds: params.targetDurationSeconds,
@@ -230,14 +313,9 @@ export function talkingHeadSectionsRemixPayload(params: {
       ? getTalkingHeadDemoDurationWordTarget(params.demoDurationSeconds, referenceVoiceSpeed)
       : null;
   const sourceHookWords = talkingHeadScriptWords(params.hookScript);
-  const firstHookMarkerDuration = (() => {
-    const first = params.referenceContext?.cutMarkers?.[0];
-    if (!first || typeof first.endSeconds !== "number") return null;
-    const label = String(first.label ?? "").toLowerCase();
-    if (!/(?:hook|talking)/u.test(label)) return null;
-    const span = first.endSeconds - first.startSeconds;
-    return Number.isFinite(span) && span > 0 && span <= 6 ? span : null;
-  })();
+  const firstHookMarkerDuration = resolveFirstHookMarkerDuration(
+    params.referenceContext?.cutMarkers,
+  );
   const shortFullRefDuration =
     params.avatarMode === "full"
       ? firstHookMarkerDuration ??
@@ -257,19 +335,19 @@ export function talkingHeadSectionsRemixPayload(params: {
             18,
             Math.min(145, Math.ceil(Math.max(12, sourceHookWords) * 1.35)),
           );
-  let demoWordCeiling = demoDurationPlan
-    ? demoDurationPlan.maxWords
-    : durationPlan
-      ? durationPlan.demoMaxWords
-      : needDemo
-        ? Math.max(
+  let demoWordCeiling = !needDemo
+    ? 0
+    : demoDurationPlan
+      ? demoDurationPlan.maxWords
+      : durationPlan
+        ? durationPlan.demoMaxWords
+        : Math.max(
             25,
             Math.min(
               145,
               Math.ceil(Math.max(24, talkingHeadScriptWords(params.demoScript ?? "")) * 1.35),
             ),
-          )
-        : 0;
+          );
   let outroWordCeiling = durationPlan
     ? durationPlan.outroMaxWords
     : needOutro
@@ -294,9 +372,17 @@ export function talkingHeadSectionsRemixPayload(params: {
     avatarMode: params.avatarMode,
     needDemo,
     needOutro,
+    ...(keepOriginalDemoAudio
+      ? {
+          demoAudioMode: "original",
+          demoAudioNote:
+            "Demo voiceover is OFF: the user's uploaded demo clip plays with its own real sound in the middle. Return demoScript as empty string \"\" and write hookScript (plus outroScript in sandwich mode) to transition naturally into and out of the demo.",
+        }
+      : {}),
+    ...(referenceCutTimings ? { referenceCutTimings } : {}),
     sourceSections: {
       hookScript: params.hookScript.trim(),
-      demoScript: (params.demoScript ?? "").trim(),
+      demoScript: keepOriginalDemoAudio ? "" : (params.demoScript ?? "").trim(),
       outroScript: (params.outroScript ?? "").trim(),
     },
     wordCeilings: {
@@ -309,11 +395,11 @@ export function talkingHeadSectionsRemixPayload(params: {
     ...(params.targetDurationSeconds !== undefined
       ? { targetDurationSeconds: params.targetDurationSeconds }
       : {}),
-    ...(typeof params.demoDurationSeconds === "number"
+    ...(!keepOriginalDemoAudio && typeof params.demoDurationSeconds === "number"
       ? { demoDurationSeconds: Math.round(params.demoDurationSeconds) }
       : {}),
-    ...(params.demoNotes?.trim() ? { demoNotes: params.demoNotes.trim() } : {}),
-    ...(params.demoBeats?.length ? { demoBeats: params.demoBeats } : {}),
+    ...(!keepOriginalDemoAudio && params.demoNotes?.trim() ? { demoNotes: params.demoNotes.trim() } : {}),
+    ...(!keepOriginalDemoAudio && params.demoBeats?.length ? { demoBeats: params.demoBeats } : {}),
     ...(params.tighten ? { tighten: true } : {}),
     ...(params.referenceContext ? { referenceContext: params.referenceContext } : {}),
     businessContext: params.businessContext ?? null,
@@ -472,15 +558,24 @@ export function talkingHeadBlueprintVersionsPayload(params: {
   };
   referenceContext?: ReferenceScriptContext | null;
   businessContext: unknown;
-  targetDurationSeconds?: 15 | 20 | 30;
+  targetDurationSeconds?: number;
   demoDurationSeconds?: number;
+  voiceSpeed?: number;
+  demoAudioMode?: "voiceover" | "original";
   demoNotes?: string;
   demoBeats?: DemoBeatPromptInput[];
   tighten?: boolean;
 }) {
-  const needDemo = params.avatarMode !== "full";
+  const keepOriginalDemoAudio =
+    (params.avatarMode === "talk_demo" || params.avatarMode === "sandwich") &&
+    params.demoAudioMode === "original";
+  const needDemo = keepOriginalDemoAudio ? false : params.avatarMode !== "full";
   const needOutro = params.avatarMode === "sandwich";
-  const referenceVoiceSpeed = params.referenceContext?.blueprint?.voiceSpeed;
+  const referenceVoiceSpeed =
+    params.voiceSpeed ?? params.referenceContext?.blueprint?.voiceSpeed;
+  const referenceCutTimings = resolveReferenceSectionTimings(
+    params.referenceContext?.cutMarkers,
+  );
   const durationPlan = params.targetDurationSeconds
     ? getTalkingHeadSectionDurationWordTargets({
         targetDurationSeconds: params.targetDurationSeconds,
@@ -494,14 +589,9 @@ export function talkingHeadBlueprintVersionsPayload(params: {
     needDemo && typeof params.demoDurationSeconds === "number"
       ? getTalkingHeadDemoDurationWordTarget(params.demoDurationSeconds, referenceVoiceSpeed)
       : null;
-  const firstHookMarkerDuration = (() => {
-    const first = params.referenceContext?.cutMarkers?.[0];
-    if (!first || typeof first.endSeconds !== "number") return null;
-    const label = String(first.label ?? "").toLowerCase();
-    if (!/(?:hook|talking)/u.test(label)) return null;
-    const span = first.endSeconds - first.startSeconds;
-    return Number.isFinite(span) && span > 0 && span <= 6 ? span : null;
-  })();
+  const firstHookMarkerDuration = resolveFirstHookMarkerDuration(
+    params.referenceContext?.cutMarkers,
+  );
   const shortFullRefDuration =
     params.avatarMode === "full"
       ? firstHookMarkerDuration ??
@@ -534,15 +624,23 @@ export function talkingHeadBlueprintVersionsPayload(params: {
     concept: params.concept,
     needDemo,
     needOutro,
+    ...(keepOriginalDemoAudio
+      ? {
+          demoAudioMode: "original",
+          demoAudioNote:
+            "Demo voiceover is OFF: the user's uploaded demo clip plays with its own real sound in the middle. Return demoScript as empty string \"\" on every version and write hookScript (plus outroScript in sandwich mode) to transition cleanly into and out of the demo.",
+        }
+      : {}),
+    ...(referenceCutTimings ? { referenceCutTimings } : {}),
     userInstructions: params.customInstructions?.trim() ?? "",
     ...(params.sourceSections &&
     (params.sourceSections.hookScript?.trim() ||
-      params.sourceSections.demoScript?.trim() ||
+      (!keepOriginalDemoAudio && params.sourceSections.demoScript?.trim()) ||
       params.sourceSections.outroScript?.trim())
       ? {
           sourceSections: {
             hookScript: params.sourceSections.hookScript?.trim() ?? "",
-            demoScript: params.sourceSections.demoScript?.trim() ?? "",
+            demoScript: keepOriginalDemoAudio ? "" : (params.sourceSections.demoScript?.trim() ?? ""),
             outroScript: params.sourceSections.outroScript?.trim() ?? "",
           },
         }
@@ -550,7 +648,11 @@ export function talkingHeadBlueprintVersionsPayload(params: {
     wordTargets: durationPlan
       ? {
           hookScript: durationPlan.hookRange,
-          demoScript: demoDurationPlan ? demoDurationPlan.range : durationPlan.demoRange,
+          demoScript: !needDemo
+            ? "0 words (empty string)"
+            : demoDurationPlan
+              ? demoDurationPlan.range
+              : durationPlan.demoRange,
           outroScript: durationPlan.outroRange,
           maxTotalWords: durationPlan.maxTotalWords,
         }
@@ -569,11 +671,11 @@ export function talkingHeadBlueprintVersionsPayload(params: {
     ...(params.targetDurationSeconds !== undefined
       ? { targetDurationSeconds: params.targetDurationSeconds }
       : {}),
-    ...(typeof params.demoDurationSeconds === "number"
+    ...(!keepOriginalDemoAudio && typeof params.demoDurationSeconds === "number"
       ? { demoDurationSeconds: Math.round(params.demoDurationSeconds) }
       : {}),
-    ...(params.demoNotes?.trim() ? { demoNotes: params.demoNotes.trim() } : {}),
-    ...(params.demoBeats?.length ? { demoBeats: params.demoBeats } : {}),
+    ...(!keepOriginalDemoAudio && params.demoNotes?.trim() ? { demoNotes: params.demoNotes.trim() } : {}),
+    ...(!keepOriginalDemoAudio && params.demoBeats?.length ? { demoBeats: params.demoBeats } : {}),
     ...(params.tighten ? { tighten: true } : {}),
     ...(params.referenceContext ? { referenceContext: params.referenceContext } : {}),
     businessContext: params.businessContext ?? null,
@@ -690,4 +792,84 @@ export function validateTalkingHeadBlueprintVersionsOutput(
     }
   }
   return { versions: cleaned };
+}
+
+/** Strips pictograph emojis / variation selectors that headless Linux ASS fonts render as tofu boxes. */
+export function stripUnsupportedAssEmojis(text: string): string {
+  return text
+    .replace(/[\p{Extended_Pictographic}\uFE0E\uFE0F\u200D]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+export const SILENT_REACTION_BEATS_PROMPT_VERSION = 1;
+
+export const SilentReactionBeatsOutputSchema = z
+  .object({
+    hookText: z.string().trim().min(1).max(120),
+    demoBeats: z.array(z.string().trim().min(1).max(120)).min(1).max(6),
+  })
+  .strict();
+
+export type SilentReactionBeatsRemixOutput = z.infer<
+  typeof SilentReactionBeatsOutputSchema
+>;
+
+export const SILENT_REACTION_BEATS_SYSTEM = `Write ultra-short, scroll-stopping on-screen text overlays for a Silent Emotion Cutout UGC video (a 2.5s silent amazed "wow" reaction cutout over the opening frame, followed by a fast product demo with short punchy text beats and music — ZERO spoken voiceover).
+Return ONLY valid JSON with:
+- hookText: 1 punchy on-screen hook line shown during the creator's amazed silent reaction (<= 80 chars ideal, hard max 120 chars). Make it feel like a genuine friend-to-friend discovery ("I just found...", "Wait how did nobody tell me about...", etc.).
+- demoBeats: EXACTLY beatCount short on-screen caption lines shown sequentially across the product demo (each 3–9 words, <= 65 chars ideal, hard max 120 chars), building from problem/setup -> instant tap/reveal -> satisfying payoff for the supplied business.
+Rules:
+- Ground every product detail strictly in businessContext (and demoNotes when provided). Never copy competitor brand names, clothing/dress claims, fake discounts, or anything in referenceContext.blueprint.avoidCopying.
+- Never invent fake statistics, fake prices, guaranteed outcomes, or unverified features.
+- Do NOT use emojis, hashtags, bullet labels, timestamps, or stage directions (plain crisp text only so captions render cleanly on every device).`;
+
+export function silentReactionBeatsRemixPayload(params: {
+  hookText?: string;
+  demoBeats?: string[];
+  beatCount: number;
+  demoNotes?: string;
+  businessContext: unknown;
+  referenceContext?: ReferenceScriptContext | null;
+}) {
+  const safeCount = Math.max(1, Math.min(6, Math.round(params.beatCount)));
+  return JSON.stringify({
+    beatCount: safeCount,
+    ...(params.hookText?.trim() ? { currentHookText: params.hookText.trim().slice(0, 120) } : {}),
+    ...(params.demoBeats?.length
+      ? { currentDemoBeats: params.demoBeats.slice(0, 6).map((b) => b.trim().slice(0, 120)) }
+      : {}),
+    ...(params.demoNotes?.trim() ? { demoNotes: params.demoNotes.trim().slice(0, 600) } : {}),
+    ...(params.referenceContext ? { referenceContext: params.referenceContext } : {}),
+    businessContext: params.businessContext,
+  });
+}
+
+export function validateSilentReactionBeatsOutput(
+  value: unknown,
+  expectedBeatCount: number,
+): SilentReactionBeatsRemixOutput {
+  const parsed = SilentReactionBeatsOutputSchema.parse(value);
+  const controlChars = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u;
+  if (
+    controlChars.test(parsed.hookText) ||
+    parsed.demoBeats.some((line) => controlChars.test(line))
+  ) {
+    throw new Error("Generated overlay text contained unsupported control characters.");
+  }
+  const cleanHook = stripUnsupportedAssEmojis(parsed.hookText).slice(0, 120);
+  const cleanBeats = parsed.demoBeats
+    .map((line) => stripUnsupportedAssEmojis(line).slice(0, 120))
+    .filter(Boolean);
+  if (!cleanHook) {
+    throw new Error("Generated on-screen hook text was empty.");
+  }
+  const targetCount = Math.max(1, Math.min(6, Math.round(expectedBeatCount)));
+  if (cleanBeats.length !== targetCount) {
+    throw new Error(`Expected ${targetCount} demo overlay line(s), received ${cleanBeats.length}.`);
+  }
+  return {
+    hookText: cleanHook,
+    demoBeats: cleanBeats,
+  };
 }

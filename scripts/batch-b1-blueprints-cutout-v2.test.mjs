@@ -413,7 +413,7 @@ test("workflow-session and workflow-generation-client preserve corner_hop, scene
 
   assert.equal(getWorkflowGenerationDraftError(draft), null);
   const billed = getWorkflowGenerationBilledDuration(draft);
-  assert.equal(billed, 7, "17-word V2 hook bills 7s across the 3-video batch");
+  assert.equal(billed, 5, "Fair 3-video batch (3s + 7s + 3s = 13s) bills ceil(13/3) = 5s per video instead of 7s max*3");
 
   // Mismatched quantity vs variants fails client validation before submit
   assert.match(
@@ -433,7 +433,7 @@ test("UI source contracts: Video-first format badges, smart format filters, zero
   assert.doesNotMatch(refsSrc, /data-talking-head-blueprint-strip/, "Cluttered 4-card Start from scratch strip must stay removed");
   assert.doesNotMatch(refsSrc, /Start from scratch/, "Cluttered Start from scratch heading must stay removed");
   assert.match(refsSrc, /data-talking-head-format-filter/);
-  assert.match(refsSrc, /formatBadge=\{getTalkingHeadReferenceFormatBadge\(item\.workflowRecipe, item\.silentDemo\)\}/);
+  assert.match(refsSrc, /formatBadge=\{getTalkingHeadReferenceFormatBadge\(item\.workflowRecipe, item\.silentDemo/);
 
   const recreateSrc = readFileSync(
     new URL("../components/explore/recreate-workspace.tsx", import.meta.url),

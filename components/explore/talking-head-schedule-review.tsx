@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useDeviceTimeFormat } from "@/components/scheduling/use-device-time-format";
 import { displayScheduleTime } from "@/lib/scheduling/time-display";
@@ -28,8 +29,8 @@ export function TalkingHeadScheduleSummary({ draft, timezone }: { draft: Workflo
 }
 
 /** The Schedule action schedules, and prepares the video first when it is not ready yet. */
-export function TalkingHeadScheduleActions({ action, preparation, outputReady = true, prepareDisabled = false, enabled, help, onBackToEdit }: {
-  action?: WorkflowAction; preparation?: WorkflowAction; outputReady?: boolean; prepareDisabled?: boolean; enabled: boolean; help?: string; onBackToEdit: () => void;
+export function TalkingHeadScheduleActions({ action, preparation, outputReady = true, prepareDisabled = false, enabled, help, publishNow = false, onBackToEdit }: {
+  action?: WorkflowAction; preparation?: WorkflowAction; outputReady?: boolean; prepareDisabled?: boolean; enabled: boolean; help?: string; publishNow?: boolean; onBackToEdit: () => void;
 }) {
   const prepareThenSchedule = useRef(false);
   const submitted = useRef(false);
@@ -62,12 +63,12 @@ export function TalkingHeadScheduleActions({ action, preparation, outputReady = 
     preparation?.onAction();
   }
   return <div className={reviewStyles.actions} aria-label="Schedule actions">
-    {error ? <p role="alert" className="text-xs leading-5 text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="text-xs leading-5 text-destructive">{error}{error.includes("Settings") ? <> <Link href="/settings#preferences" className="underline underline-offset-4">Open publishing defaults</Link></> : null}</p> : null}
     <div className={reviewStyles.actionRow}>
       <Button type="button" variant="outline" disabled={busy} className={reviewStyles.backButton} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />Back to Edit</Button>
       <div className={reviewStyles.reviewAction}>
         <div className={`${reviewStyles.actionHelp} ${reviewStyles.confirmation}`}><p role="status">{enabled && (action || preparation) ? message : "Preview · scheduling disabled"}</p>{action?.completed ? <a href="/scheduling" className={`${reviewStyles.schedulingLink} ${reviewStyles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></a> : null}</div>
-        <Button type="button" size="lg" className={reviewStyles.reviewButton} disabled={disabled} aria-busy={busy} onClick={run}>{preparing ? "Preparing video…" : schedulingBusy ? "Scheduling…" : action?.label ?? (error ? "Try again" : "Schedule post")}<ArrowRight size={16} aria-hidden="true" /></Button>
+        <Button type="button" size="lg" className={reviewStyles.reviewButton} disabled={disabled} aria-busy={busy} onClick={run}>{preparing ? "Preparing video…" : schedulingBusy ? "Scheduling…" : action?.label ?? (error ? "Try again" : publishNow ? "Post now" : "Schedule post")}<ArrowRight size={16} aria-hidden="true" /></Button>
       </div>
     </div>
     {preparation?.error && preparation.refresh ? <div className="flex justify-end"><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={preparation.refresh}>Refresh status</Button></div> : null}

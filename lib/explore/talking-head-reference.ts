@@ -13,6 +13,8 @@ export const REMOVED_TALKING_HEAD_DISCOVERY_IDS = new Set([
   "talking-car-story-full",
   "talking-sophia-designsthings",
   "talking-websites-explainer",
+  "talking-katiemeidt8",
+  "talking-studyfetchlauren",
 ]);
 
 export function visibleTalkingHeadReferences<T extends { id: string }>(items: T[]): T[] {

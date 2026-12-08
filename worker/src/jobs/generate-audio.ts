@@ -122,6 +122,23 @@ export async function runGenerateAudioJob(job: BackgroundJobRow, context: Worker
     return await saveReadyAsset(request, bytes, finalKey);
   } catch (error) {
     if (error instanceof RetryableJobError) throw error;
+    const isTransientElevenLabsError =
+      error instanceof ElevenLabsError &&
+      !error.uncertain &&
+      (error.status === 429 ||
+        error.status === 408 ||
+        (!started && error.status >= 500));
+    if (isTransientElevenLabsError) {
+      // A confirmed non-billed 429/408 rejection never executed on ElevenLabs.
+      // Clear provider_started_at before retrying so the next attempt can re-submit safely.
+      if (started) {
+        await patchAudioRequest(id, { provider_started_at: null, status: "queued" });
+      }
+      throw new RetryableJobError(error.message, {
+        code: "ELEVENLABS_TRANSIENT_ERROR",
+        retryAfterSeconds: error.status === 429 ? 30 : 15,
+      });
+    }
     const knownRejection = error instanceof ElevenLabsError && !error.uncertain;
     if (request.kind === "clone" && (!started || knownRejection)) {
       await audioDb().from("audio_voice_profiles").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", id).eq("user_id", job.user_id).is("provider_voice_id", null);

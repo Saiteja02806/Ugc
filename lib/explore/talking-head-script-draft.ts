@@ -23,8 +23,10 @@ export const TalkingHeadSectionsScriptRequestSchema = z.object({
   hookScript: scriptText.trim().min(1).max(3000),
   demoScript: scriptText.max(3000).optional(),
   outroScript: scriptText.max(3000).optional(),
-  targetDurationSeconds: z.union([z.literal(15), z.literal(20), z.literal(30)]).optional(),
+  targetDurationSeconds: z.number().int().min(10).max(30).optional(),
   demoDurationSeconds: z.number().int().min(5).max(30).optional(),
+  voiceSpeed: z.number().finite().min(0.8).max(1.2).optional(),
+  demoAudioMode: z.enum(["voiceover", "original"]).optional(),
   demoNotes: scriptText.trim().max(600).optional(),
   demoBeats: z.array(demoBeatSchema).max(18).optional(),
   tighten: z.boolean().optional(),
@@ -47,11 +49,23 @@ export const TalkingHeadBlueprintVersionsRequestSchema = z.object({
     .strict()
     .optional(),
   businessProfileVersion: z.number().int().nonnegative().nullable().optional(),
-  targetDurationSeconds: z.union([z.literal(15), z.literal(20), z.literal(30)]).optional(),
+  targetDurationSeconds: z.number().int().min(10).max(30).optional(),
   demoDurationSeconds: z.number().int().min(5).max(30).optional(),
+  voiceSpeed: z.number().finite().min(0.8).max(1.2).optional(),
+  demoAudioMode: z.enum(["voiceover", "original"]).optional(),
   demoNotes: scriptText.trim().max(600).optional(),
   demoBeats: z.array(demoBeatSchema).max(18).optional(),
   tighten: z.boolean().optional(),
+}).strict();
+export const SilentReactionBeatsRequestSchema = z.object({
+  requestKey: z.uuid(),
+  mode: z.literal("silent_reaction_beats"),
+  referenceId: z.string().regex(/^[a-z0-9][a-z0-9_-]{1,79}$/).optional(),
+  businessProfileVersion: z.number().int().nonnegative(),
+  hookText: scriptText.max(120).optional(),
+  demoBeats: z.array(scriptText.max(120)).max(6).optional(),
+  beatCount: z.number().int().min(1).max(6),
+  demoNotes: scriptText.trim().max(600).optional(),
 }).strict();
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 const videoPrompt = z.object({ version: z.literal(1), text: z.string().max(24000).regex(/^[^\u0000-\u0008\u000b\u000c\u000e-\u001f]*$/u), script: scriptText, sceneDirections: scriptText, selectionSha256: fingerprint, durationSeconds: z.number().int().positive(), targetDurationSeconds: targetDuration, businessProfileVersion: z.number().int().nonnegative().optional(), requestKey: z.uuid().optional() }).strict();

@@ -6,6 +6,7 @@ import {
 } from "./generation-provider.js";
 import { OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL } from "./openrouter-gemini-image.js";
 import {
+  assertSafeOpenRouterRedirectUrl,
   generateOpenRouterVideoBuffer,
   type OpenRouterVideoClientOptions,
   type OpenRouterVideoOperation,
@@ -14,7 +15,7 @@ import { getRequiredProviderEnv } from "./provider-env.js";
 
 const API_ROOT = "https://openrouter.ai/api/v1";
 const MAX_IMAGE_RESPONSE_BYTES = 48 * 1024 * 1024;
-const MAX_PROMPT_LENGTH = 2_000;
+const MAX_PROMPT_LENGTH = 1_200;
 
 export const OPENROUTER_HEYGEN_AVATAR_6_TURBO_MODEL = "heygen/heygen-avatar-6-turbo";
 export const OPENROUTER_AVATAR_6_1080P_COST_PER_SECOND_USD = 0.05;
@@ -50,10 +51,13 @@ export type OpenRouterAvatar6Input = {
 };
 
 export const DEFAULT_AVATAR_6_PROMPT =
-  "Natural authentic UGC creator speaking directly to the camera with subtle, realistic head movement, warm eye contact, and expressive natural gestures. Keep the exact person, hair, clothing, lighting, and background steady throughout.";
+  "Natural, energetic, authentic UGC creator speaking directly to the camera with lively facial expressions, expressive eyebrows, warm eye contact, natural head tilts, and active conversational hand gestures synchronized with the speech. Keep the exact person, hair, clothing, lighting, and background steady throughout.";
 
 export const CUTOUT_AVATAR_6_PROMPT =
-  "Natural authentic UGC creator speaking directly to the camera in front of a completely solid, flat, bright chroma-key green screen background (#00FF00). Expressive natural talking, subtle head nods, and occasional hand emphasis kept near chest height. Keep the green screen background completely uniform, flat, motionless, and artifact-free throughout.";
+  "Natural, energetic, authentic UGC creator speaking directly to the camera in front of a completely solid, flat, bright chroma-key green screen background (#00FF00). Lively, genuine facial emotions with expressive eyebrows, warm smiles, natural head tilts, subtle lean-ins on key points, and active conversational hand gestures (open palms, counting/pointing emphasis, natural hand motion matching the vocal rhythm) kept cleanly within the frame margins. Keep the green screen background completely uniform, flat, motionless, and artifact-free throughout.";
+
+export const CUTOUT_AVATAR_6_CALM_PROMPT =
+  "Authentic, composed UGC creator speaking directly to the camera in front of a completely solid, flat, bright chroma-key green screen background (#00FF00). Steady direct eye contact, relaxed composed posture, subtle natural eyebrow and head micro-movements, and minimal restrained conversational gestures kept cleanly within the frame margins — zero forced smiles, zero exaggerated hype, zero theatrical over-gesturing. Keep the green screen background completely uniform, flat, motionless, and artifact-free throughout.";
 
 function isSupportedMediaUrl(value: string): boolean {
   if (typeof value !== "string" || !value.trim()) return false;
@@ -162,23 +166,58 @@ export function detectImageMimeFromMagicBytes(buffer: Buffer): "image/png" | "im
   return "image/jpeg";
 }
 
-/** Deterministic cache key so repeat Cutout Explainer videos for the same influencer skip Stage 1 ($0). */
-export function buildCutoutGreenScreenCacheKey(userId: string, photoBuffers: Buffer[]): string {
+/** Deterministic cache key so repeat MAGI-2 Cutout videos for the same influencer skip Stage 1 ($0). */
+export function buildCutoutNeutralBackdropCacheKey(userId: string, photoBuffers: Buffer[]): string {
   const hash = createHash("sha256");
-  hash.update("cutout-greenscreen-v2-wide-shoulders:");
+  hash.update("cutout-neutral-v1-png:");
   for (const buf of photoBuffers) {
     hash.update(String(buf.byteLength));
     hash.update(":");
     hash.update(buf);
   }
   const safeUser = userId.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80) || "user";
-  return `videos/hooks/${safeUser}/cutout-portraits/v2/${hash.digest("hex")}.jpg`;
+  return `videos/hooks/${safeUser}/cutout-portraits/v5-neutral/${hash.digest("hex")}.png`;
+}
+
+/**
+ * Stage 1 prompt for MAGI-2 Cutout Explainer mode (RVM ONNX background matting).
+ * Uses a clean, uncluttered matte light-grey studio backdrop instead of neon green so
+ * MAGI-2 renders natural UGC lighting with zero green color spill while RVM cleanly
+ * separates hair strands, hands, and shoulders at $0 API cost.
+ */
+export function buildCutoutNeutralBackdropPortraitPrompt(personImageCount: number): string {
+  const supportingNote =
+    personImageCount > 1
+      ? ` Images 2 through ${personImageCount} show additional angles of that exact same person; use them only to strengthen facial likeness.`
+      : "";
+  return [
+    `Create a photorealistic candid UGC studio portrait of the EXACT person shown in Image 1.${supportingNote}`,
+    "IDENTITY LOCK: Preserve 100% of the person's exact face, eye shape, iris color, eyebrows, nose, lips, jawline, natural skin tone, real skin pores, and exact hairstyle/hair color from Image 1. Dress them in natural casual everyday clothing with clean visual contrast against a light neutral grey backdrop (avoid pale light-grey tops that blend into the wall; prefer charcoal, navy, black, warm earth tones, or saturated casual apparel).",
+    "WIDER WAIST-UP FRAMING WITH VISIBLE HANDS FOR EXPRESSIVE CUTOUT: Frame the person from the waist up in a 3:4 portrait, zoomed out roughly 10% wider than a tight selfie so BOTH shoulders, arms, elbows, and both hands sit comfortably inside the frame with generous empty backdrop margin on the left, right, and above the head. Never crop off either shoulder or sleeve against the left or right frame edge.",
+    "NATURAL HAND-READY CREATOR POSE: Position both hands naturally raised and relaxed near lower-chest / mid-torso height in an open, conversational mid-explanation pose (never stiff arms pinned straight down at the sides out of frame), ready to gesture naturally while speaking.",
+    "CLEAN UNCLUTTERED STUDIO BACKDROP (#D8DCE2): Place the person in front of a completely plain, smooth, evenly lit matte light-grey studio wall (#D8DCE2) extending cleanly to all four edges and corners. Zero furniture, zero door frames, zero pillows, zero headrests, zero plants, zero wall art, zero harsh drop shadows behind the head or shoulders. Clean soft natural daylight front lighting with sharp edge separation on hair and clothing.",
+    "EXPRESSION: Looking straight into the camera lens with a warm, animated, authentic creator expression and lively eyes, ready to speak naturally. Zero text, zero captions, zero props, zero watermarks.",
+  ].join(" ");
+}
+
+/** Deterministic cache key so repeat Cutout Explainer videos for the same influencer skip Stage 1 ($0). */
+export function buildCutoutGreenScreenCacheKey(userId: string, photoBuffers: Buffer[]): string {
+  const hash = createHash("sha256");
+  hash.update("cutout-greenscreen-v4-png:");
+  for (const buf of photoBuffers) {
+    hash.update(String(buf.byteLength));
+    hash.update(":");
+    hash.update(buf);
+  }
+  const safeUser = userId.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 80) || "user";
+  return `videos/hooks/${safeUser}/cutout-portraits/v4/${hash.digest("hex")}.png`;
 }
 
 /**
  * Stage 1 prompt for Cutout Avatar Explainer mode.
- * Includes the ~10% wider shoulder/upper-arm green margin verified in live PoC QA
- * so FFmpeg chroma-key composites cleanly without hard vertical sleeve crops.
+ * Frames the creator waist-up with relaxed, visible hands ready to gesture and generous
+ * left/right green margin (~10% wider than a tight selfie) so HeyGen Avatar 6 animates
+ * expressive hands & emotions cleanly without clipping edges or green halos.
  */
 export function buildCutoutGreenScreenPortraitPrompt(personImageCount: number): string {
   const supportingNote =
@@ -188,9 +227,10 @@ export function buildCutoutGreenScreenPortraitPrompt(personImageCount: number): 
   return [
     `Create a photorealistic candid UGC studio portrait of the EXACT person shown in Image 1.${supportingNote}`,
     "IDENTITY LOCK: Preserve 100% of the person's exact face, eye shape, iris color, eyebrows, nose, lips, jawline, natural skin tone, real skin pores, and exact hairstyle/hair color from Image 1. Keep their casual everyday clothing style. If Image 1's clothing is bright, lime, or chroma-key green, shift the garment to a matte neutral charcoal, cream, or navy so clothing never matches the green backdrop.",
-    "WIDER CHEST-UP FRAMING FOR CLEAN CUTOUT: Frame the person from the mid-torso / waist up in a 3:4 portrait, zoomed out roughly 10% wider than a tight selfie so BOTH shoulders, upper arms, and elbows sit comfortably inside the frame with generous solid green margin on the left, right, and above the head. Never crop off either shoulder or sleeve against the left or right frame edge.",
-    "SOLID FLAT CHROMA-KEY GREEN SCREEN (#00FF00): Place the person in front of a completely uniform, flat, evenly lit pure bright chroma-key green screen background (#00FF00) extending all the way to every edge and corner. Zero shadows cast on the backdrop, zero gradient, zero studio floor, zero wrinkles, zero room objects, and ZERO green color spill on skin, hair, or clothing edges. Natural soft white front key light with clean hair/shoulder edge separation.",
-    "EXPRESSION & POSE: Looking straight into the camera lens with a warm, approachable, ready-to-speak expression and relaxed posture. Zero text, zero captions, zero props, zero watermarks.",
+    "WIDER WAIST-UP FRAMING WITH VISIBLE HANDS FOR EXPRESSIVE CUTOUT: Frame the person from the waist up in a 3:4 portrait, zoomed out roughly 10% wider than a tight selfie so BOTH shoulders, arms, elbows, and both hands sit comfortably inside the frame with generous solid green margin on the left, right, and above the head. Never crop off either shoulder or sleeve against the left or right frame edge.",
+    "NATURAL HAND-READY CREATOR POSE: Position both hands naturally raised and relaxed near lower-chest / mid-torso height in an open, conversational mid-explanation pose (never stiff arms pinned straight down at the sides out of frame), ready to gesture naturally while speaking.",
+    "SOLID FLAT CHROMA-KEY GREEN SCREEN (#00FF00): Place the person in front of a completely uniform, flat, evenly lit pure bright chroma-key green screen background (#00FF00) extending all the way to every edge and corner. Zero shadows cast on the backdrop, zero gradient, zero studio floor, zero wrinkles, zero room objects, and ZERO green color spill on skin, hair, hands, or clothing edges. Natural soft white front key light with clean hair/shoulder edge separation.",
+    "EXPRESSION: Looking straight into the camera lens with a warm, animated, excited, approachable expression and lively eyes, ready to speak enthusiastically. Zero text, zero captions, zero props, zero watermarks.",
   ].join(" ");
 }
 
@@ -341,7 +381,7 @@ async function generateOpenRouterPortraitWithPrompt(
     const errorText = await response.text().catch(() => "");
     throw Object.assign(
       new Error(`OpenRouter ${input.errorLabel} failed with HTTP ${response.status}: ${errorText.slice(0, 400)}`),
-      { status: response.status },
+      { status: response.status, ...(response.status === 402 ? { code: "insufficient_credits" } : {}) },
     );
   }
 
@@ -372,8 +412,28 @@ async function generateOpenRouterPortraitWithPrompt(
   if (!rawUrl) {
     throw new Error(`OpenRouter ${input.errorLabel} URL was empty.`);
   }
-  const b64Data = rawUrl.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "");
-  const buffer = Buffer.from(b64Data, "base64");
+  const trimmedUrl = rawUrl.trim();
+  let buffer: Buffer;
+  if (/^https:\/\//i.test(trimmedUrl)) {
+    const safeUrl = assertSafeOpenRouterRedirectUrl(trimmedUrl, API_ROOT);
+    const imgResponse = await fetchImpl(safeUrl, {
+      redirect: "error",
+      signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
+    });
+    if (!imgResponse.ok) {
+      await imgResponse.body?.cancel().catch(() => undefined);
+      throw new Error(`OpenRouter ${input.errorLabel} image download failed with HTTP ${imgResponse.status}.`);
+    }
+    const contentLength = Number(imgResponse.headers.get("content-length") ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_RESPONSE_BYTES) {
+      await imgResponse.body?.cancel().catch(() => undefined);
+      throw new Error(`Invalid OpenRouter ${input.errorLabel} size: ${contentLength} bytes.`);
+    }
+    buffer = Buffer.from(await imgResponse.arrayBuffer());
+  } else {
+    const b64Data = trimmedUrl.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "");
+    buffer = Buffer.from(b64Data, "base64");
+  }
   if (buffer.byteLength < 64 || buffer.byteLength > MAX_IMAGE_RESPONSE_BYTES) {
     throw new Error(`Invalid OpenRouter ${input.errorLabel} size: ${buffer.byteLength} bytes.`);
   }
@@ -384,6 +444,27 @@ async function generateOpenRouterPortraitWithPrompt(
     model: data.model || payload.model,
     requestId: data.id,
   };
+}
+
+export async function generateCutoutNeutralBackdropPortraitBuffer(
+  input: {
+    influencerImages: Array<{ data: string; mimeType: string }>;
+  },
+  options: {
+    apiKey?: string;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+  } = {},
+): Promise<{ buffer: Buffer; contentType: "image/png" | "image/jpeg" | "image/webp"; model: string; requestId?: string }> {
+  return generateOpenRouterPortraitWithPrompt(
+    {
+      prompt: buildCutoutNeutralBackdropPortraitPrompt(input.influencerImages.length),
+      aspectRatio: "3:4",
+      influencerImages: input.influencerImages,
+      errorLabel: "cutout neutral portrait generation",
+    },
+    options,
+  );
 }
 
 export async function generateCutoutGreenScreenPortraitBuffer(

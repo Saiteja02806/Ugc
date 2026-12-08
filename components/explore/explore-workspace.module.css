@@ -9,6 +9,26 @@
 .headerActions { grid-area: actions; flex-wrap: wrap; min-width: 0; }
 .mcpComingSoon { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; margin-inline: 6px; color: var(--muted); font-size: 11px; font-weight: 500; line-height: 14px; white-space: nowrap; }
 .comingSoonLabel { font-size: 8px; font-weight: 400; line-height: 10px; }
+@keyframes freeBundlesGentleGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgb(52 211 153 / 35%), 0 0 14px rgb(16 185 129 / 22%);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgb(52 211 153 / 65%), 0 0 22px rgb(16 185 129 / 40%);
+  }
+}
+.freeBundlesButton {
+  border: 1px solid rgb(52 211 153 / 48%);
+  background: rgb(16 185 129 / 14%);
+  color: #ecfdf5;
+  box-shadow: 0 0 0 1px rgb(52 211 153 / 35%), 0 0 14px rgb(16 185 129 / 22%);
+  animation: freeBundlesGentleGlow 2.8s ease-in-out infinite;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+.freeBundlesButton:hover {
+  border-color: rgb(52 211 153 / 78%);
+  background: rgb(16 185 129 / 24%);
+}
 .description { grid-area: description; }
 .shortcuts { grid-area: shortcuts; display: flex; align-items: center; gap: 16px; min-width: 0; overflow-x: auto; overscroll-behavior-inline: contain; padding: 4px 2px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .shortcut { display: inline-flex; align-items: center; flex-shrink: 0; min-height: 36px; color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; border-radius: 4px; }
@@ -204,6 +224,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .characterVideo { display: none; }
+
+  .freeBundlesButton {
+    animation: none;
+    transition: none;
+  }
 
   .cover video,
   .characterVideo,

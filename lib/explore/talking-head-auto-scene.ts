@@ -1,15 +1,32 @@
 import {
   getAIStudioVideoModelLabel,
+  getMotionControlBilledDuration,
   type AIStudioVideoModel,
 } from "../ai-studio/generation-settings.ts";
 import { estimateTalkingHeadSpeechSeconds } from "./talking-head-script-remix.ts";
 
 export const TALKING_HEAD_AUTO_MODELS = [
+  "magi_2",
   "heygen_avatar_6",
   "seedance_2_5",
   "wan_3_0",
   "kling_4_0",
 ] as const;
+
+export const TALKING_CUTOUT_MODELS = [
+  "magi_2",
+  "heygen_avatar_6",
+] as const;
+
+export type TalkingCutoutModel = (typeof TALKING_CUTOUT_MODELS)[number];
+
+export function isTalkingCutoutModel(value: unknown): value is TalkingCutoutModel {
+  return value === "magi_2" || value === "heygen_avatar_6";
+}
+
+export function isMagi2CutoutModel(value: unknown): value is "magi_2" {
+  return value === "magi_2";
+}
 
 export type TalkingHeadAutoModel = (typeof TALKING_HEAD_AUTO_MODELS)[number];
 
@@ -20,6 +37,21 @@ export const TALKING_HEAD_VOICE_MODELS = [
   "seedance_2_5",
   "wan_3_0",
 ] as const;
+
+export const TALKING_HEAD_DEMO_VIDEO_MODELS = [
+  "seedance_2_5",
+  "wan_3_0",
+  "kling_4_0",
+] as const;
+
+export type TalkingHeadDemoVideoModel =
+  (typeof TALKING_HEAD_DEMO_VIDEO_MODELS)[number];
+
+export function isTalkingHeadDemoVideoModel(
+  value: unknown,
+): value is TalkingHeadDemoVideoModel {
+  return value === "seedance_2_5" || value === "wan_3_0" || value === "kling_4_0";
+}
 
 export const TALKING_HEAD_AVATAR_MODES = [
   "full",
@@ -40,18 +72,386 @@ export const CUTOUT_AVATAR_LAYOUTS = [
 
 export type CutoutAvatarLayout = (typeof CUTOUT_AVATAR_LAYOUTS)[number];
 
-export const TALKING_HEAD_CUTOUT_TARGET_DURATIONS = [15, 20, 30] as const;
+export const CUTOUT_STYLES = ["talking", "silent_reaction"] as const;
+export type CutoutStyle = (typeof CUTOUT_STYLES)[number];
+
+export function isCutoutStyle(value: unknown): value is CutoutStyle {
+  return value === "talking" || value === "silent_reaction";
+}
+
+export const TALKING_HEAD_DEMO_AUDIO_MODES = ["voiceover", "original"] as const;
+export type TalkingHeadDemoAudioMode = (typeof TALKING_HEAD_DEMO_AUDIO_MODES)[number];
+
+export function isTalkingHeadDemoAudioMode(
+  value: unknown,
+): value is TalkingHeadDemoAudioMode {
+  return value === "voiceover" || value === "original";
+}
+
+export function talkingHeadModeSupportsOriginalDemoAudio(
+  mode: TalkingHeadAvatarMode,
+): boolean {
+  return mode === "talk_demo" || mode === "sandwich";
+}
+
+export function talkingHeadModeSupportsDemoVideoModel(
+  _mode: TalkingHeadAvatarMode,
+  _demoAudioMode?: TalkingHeadDemoAudioMode,
+): boolean {
+  void _mode;
+  void _demoAudioMode;
+  return false;
+}
+
+export function resolveTalkingHeadDemoClipDurationSeconds(
+  model: TalkingHeadDemoVideoModel,
+  script: string,
+  speed?: number,
+): number {
+  const safeSpeed =
+    typeof speed === "number" && Number.isFinite(speed) && speed >= 0.8 && speed <= 1.2
+      ? speed
+      : 1;
+  const minSeconds = model === "seedance_2_5" ? 4 : 3;
+  const cleaned = typeof script === "string" ? script.replace(/\s+/gu, " ").trim() : "";
+  if (!cleaned) return minSeconds;
+  const estimated = estimateTalkingHeadSpeechSeconds(cleaned) / safeSpeed;
+  return Math.max(minSeconds, Math.min(15, Math.ceil(estimated)));
+}
+
+export function talkingHeadModeSupportsDemoAudioToggle(
+  mode: TalkingHeadAvatarMode,
+): boolean {
+  return mode === "talk_demo" || mode === "sandwich" || mode === "cutout";
+}
+
+export const TALKING_HEAD_SOURCE_AUDIO_MODES = ["custom_script", "original_sound"] as const;
+export type TalkingHeadSourceAudioMode = (typeof TALKING_HEAD_SOURCE_AUDIO_MODES)[number];
+
+export function isTalkingHeadSourceAudioMode(
+  value: unknown,
+): value is TalkingHeadSourceAudioMode {
+  return value === "custom_script" || value === "original_sound";
+}
+
+export type TalkingHeadSourceMotionSegment = {
+  role: "hook" | "outro";
+  startSec: number;
+  endSec: number;
+};
+
+export type TalkingHeadSourceAudioMotionSpec = {
+  segments: TalkingHeadSourceMotionSegment[];
+  billedSeconds: number;
+  defaultOriginalSound: boolean;
+  audioPreviewLabel: string;
+  hookStartSec: number;
+  hookEndSec: number;
+};
+
+/**
+ * Only the 3 pure universal Talk + Silent Demo hooks default to Original sound.
+ * Every other eligible reference defaults to Custom script while keeping
+ * Original sound available in 1 click.
+ */
+export const TALKING_HEAD_DEFAULT_ORIGINAL_SOUND_IDS: ReadonlySet<string> = new Set([
+  "talking-discovery-hook-v2",
+  "talking-bittenbyaturtle-hook-v2",
+  "talking-kamile-kitchen-discovery",
+]);
+
+/** Precision edge trims for source hooks with a trailing sound artifact. */
+export const TALKING_HEAD_SOURCE_AUDIO_TRIM_OVERRIDES: Readonly<Record<string, number>> = {
+  "talking-bittenbyaturtle-hook-v2": 2.83,
+};
+
+export const TALKING_HEAD_SOURCE_AUDIO_LABELS: Readonly<Record<string, string>> = {
+  "talking-discovery-hook-v2": "\"Um, this is crazy.\"",
+  "talking-bittenbyaturtle-hook-v2": "\"Okay, I actually cannot believe this right now.\"",
+  "talking-kamile-kitchen-discovery": "\"Are you joking?\"",
+  "talking-nicki-kitchen-reaction": "Kitchen reaction audio",
+};
+
+function roundMotionSeconds(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+export function resolveTalkingHeadSourceAudioMotionSpec(input: {
+  id: string;
+  mode: TalkingHeadAvatarMode;
+  durationSeconds: number;
+  cutMarkers?: ReadonlyArray<{
+    label: string;
+    startSeconds: number;
+    endSeconds?: number;
+  }>;
+  hasVideoUrl?: boolean;
+}): TalkingHeadSourceAudioMotionSpec | null {
+  if (input.mode === "cutout" || input.hasVideoUrl === false) {
+    return null;
+  }
+  const sourceDuration = input.durationSeconds;
+  if (!Number.isFinite(sourceDuration) || sourceDuration < 0.5) {
+    return null;
+  }
+
+  let segments: TalkingHeadSourceMotionSegment[] = [];
+  if (input.mode === "full") {
+    const trimmedEnd = Math.min(
+      sourceDuration,
+      TALKING_HEAD_SOURCE_AUDIO_TRIM_OVERRIDES[input.id] ?? sourceDuration,
+    );
+    if (!Number.isFinite(trimmedEnd) || trimmedEnd < 0.5 || trimmedEnd > 30) {
+      return null;
+    }
+    segments = [{ role: "hook", startSec: 0, endSec: roundMotionSeconds(trimmedEnd) }];
+  } else {
+    const markers = (input.cutMarkers ?? []).filter(
+      (item) =>
+        typeof item.startSeconds === "number" &&
+        Number.isFinite(item.startSeconds) &&
+        item.startSeconds >= 0 &&
+        typeof item.endSeconds === "number" &&
+        Number.isFinite(item.endSeconds) &&
+        item.endSeconds > item.startSeconds,
+    );
+    const isDemoLabel = (label: string) => /\b(?:demo|walkthrough|screen|cutaway|app)\b/iu.test(label);
+    const hookMarker =
+      markers.find((item) => /\b(?:hook|intro|opening)\b/iu.test(item.label) && !isDemoLabel(item.label)) ??
+      markers.find((item) => item.startSeconds <= 0.5 && !isDemoLabel(item.label));
+    const outroMarker =
+      input.mode === "sandwich"
+        ? markers.find(
+            (item) =>
+              item !== hookMarker &&
+              /\b(?:cta|outro|closing|close|return|back)\b/iu.test(item.label) &&
+              !isDemoLabel(item.label),
+          ) ??
+          (markers.length >= 3 && !isDemoLabel(markers[markers.length - 1]!.label)
+            ? markers[markers.length - 1]
+            : undefined)
+        : undefined;
+
+    if (hookMarker && (input.mode === "talk_demo" || outroMarker)) {
+      const hookStart = Math.max(0, Math.min(sourceDuration, hookMarker.startSeconds));
+      const hookEnd = Math.min(sourceDuration, hookMarker.endSeconds!);
+      segments = [{ role: "hook", startSec: roundMotionSeconds(hookStart), endSec: roundMotionSeconds(hookEnd) }];
+      if (input.mode === "sandwich" && outroMarker) {
+        const outroStart = Math.max(hookEnd, Math.min(sourceDuration, outroMarker.startSeconds));
+        const outroEnd = Math.min(sourceDuration, outroMarker.endSeconds!);
+        segments.push({
+          role: "outro",
+          startSec: roundMotionSeconds(outroStart),
+          endSec: roundMotionSeconds(outroEnd),
+        });
+      }
+    } else {
+      return null;
+    }
+  }
+
+  if (input.mode === "sandwich" && segments.length !== 2) {
+    return null;
+  }
+  if (input.mode !== "sandwich" && segments.length !== 1) {
+    return null;
+  }
+
+  let billedSeconds = 0;
+  for (const seg of segments) {
+    const dur = seg.endSec - seg.startSec;
+    if (!Number.isFinite(dur) || dur < 0.5 || dur > 30) {
+      return null;
+    }
+    billedSeconds += getMotionControlBilledDuration(dur);
+  }
+  if (!Number.isInteger(billedSeconds) || billedSeconds < 3 || billedSeconds > 30) {
+    return null;
+  }
+
+  const hookSegment = segments[0]!;
+  return {
+    segments,
+    billedSeconds,
+    defaultOriginalSound: TALKING_HEAD_DEFAULT_ORIGINAL_SOUND_IDS.has(input.id),
+    audioPreviewLabel: TALKING_HEAD_SOURCE_AUDIO_LABELS[input.id] ?? "Original reference sound",
+    hookStartSec: hookSegment.startSec,
+    hookEndSec: hookSegment.endSec,
+  };
+}
+
+export const TALKING_HEAD_DEMO_PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2] as const;
+export type TalkingHeadDemoPlaybackSpeed =
+  (typeof TALKING_HEAD_DEMO_PLAYBACK_SPEEDS)[number];
+
+export function isTalkingHeadDemoPlaybackSpeed(
+  value: unknown,
+): value is TalkingHeadDemoPlaybackSpeed {
+  return value === 1 || value === 1.25 || value === 1.5 || value === 2;
+}
+
+export function computeTalkingHeadBackgroundDemoSeconds(
+  items: ReadonlyArray<{
+    kind: "image" | "video";
+    durationSeconds?: number | null;
+    trimStartSec?: number | null;
+    trimEndSec?: number | null;
+    playbackSpeed?: number | null;
+  }>,
+): number {
+  let total = 0;
+  for (const item of items) {
+    if (item.kind === "video") {
+      const raw =
+        typeof item.durationSeconds === "number" &&
+        Number.isFinite(item.durationSeconds) &&
+        item.durationSeconds > 0
+          ? item.durationSeconds
+          : 0;
+      const start =
+        typeof item.trimStartSec === "number" &&
+        Number.isFinite(item.trimStartSec) &&
+        item.trimStartSec > 0
+          ? item.trimStartSec
+          : 0;
+      const end =
+        typeof item.trimEndSec === "number" &&
+        Number.isFinite(item.trimEndSec) &&
+        item.trimEndSec > start
+          ? item.trimEndSec
+          : raw;
+      const speed = isTalkingHeadDemoPlaybackSpeed(item.playbackSpeed)
+        ? item.playbackSpeed
+        : 1;
+      if (end > start) {
+        total += Math.max(0.3, (end - start) / speed);
+      } else if (raw > 0) {
+        total += Math.max(0.3, raw / speed);
+      }
+    } else {
+      const dur =
+        typeof item.durationSeconds === "number" &&
+        Number.isFinite(item.durationSeconds) &&
+        item.durationSeconds > 0
+          ? item.durationSeconds
+          : 3.5;
+      total += dur;
+    }
+  }
+  return Math.round(total * 10) / 10;
+}
+
+export const SILENT_REACTION_CUTOUT_MODELS = [
+  "wan_3_0",
+  "kling_3_0",
+  "seedance_2_5",
+] as const;
+export type SilentReactionCutoutModel =
+  (typeof SILENT_REACTION_CUTOUT_MODELS)[number];
+
+export function isSilentReactionCutoutModel(
+  value: unknown,
+): value is SilentReactionCutoutModel {
+  return value === "wan_3_0" || value === "kling_3_0" || value === "seedance_2_5";
+}
+
+export type CutoutTextOverlayBeat = {
+  startSec: number;
+  endSec: number;
+  text: string;
+  position?: "top" | "middle" | "bottom";
+};
+
+export const TALKING_HEAD_CUTOUT_TARGET_DURATIONS = [10, 15, 20, 30] as const;
 export type CutoutTargetDuration = (typeof TALKING_HEAD_CUTOUT_TARGET_DURATIONS)[number];
+export const TALKING_HEAD_CUTOUT_MIN_TARGET_SECONDS = 10;
+export const TALKING_HEAD_CUTOUT_DEFAULT_AUTO_SECONDS = 15;
 
 export const TALKING_HEAD_DEMO_TARGET_DURATIONS = [5, 10, 15, 20, 30] as const;
 export type TalkingHeadDemoDuration = (typeof TALKING_HEAD_DEMO_TARGET_DURATIONS)[number];
 
 export function isCutoutTargetDuration(value: unknown): value is CutoutTargetDuration {
-  return value === 15 || value === 20 || value === 30;
+  return value === 10 || value === 15 || value === 20 || value === 30;
 }
 
 export const TALKING_HEAD_CUTOUT_MAX_TOTAL_SECONDS = 30;
 export const TALKING_HEAD_CUTOUT_MAX_DEMO_SECONDS = 60;
+
+export type ResolvedCutoutTargetDuration = {
+  /** Resolved integer target duration in [10, 30] passed to AI Remix, Tighten, and pacing checks. */
+  seconds: number;
+  /** True when Auto mode is active (no explicit 10s/15s/20s/30s override). */
+  isAuto: boolean;
+  /** Explains which input drove the resolved target duration. */
+  source: "manual" | "demo_video" | "demo_slides" | "reference" | "default";
+};
+
+/**
+ * Resolves Cutout target script duration:
+ * - Explicit 10 / 15 / 20 / 30 override → exact chosen preset.
+ * - Auto (null / undefined):
+ *   1. Uploaded video demo(s): uses effective trimmed video duration (+3.5s per mixed static slide), clamped to [10s, 30s].
+ *   2. Static screenshot slides only: ~4s per slide, clamped to [10s, 30s].
+ *   3. Selected reference video duration (when no demo uploaded yet): clamped to [10s, 30s].
+ *   4. Default fallback: 15s (punchy short-form baseline).
+ */
+export function resolveCutoutTargetDuration(params: {
+  selectedDuration: CutoutTargetDuration | null | undefined;
+  demoVideoSeconds?: number | null;
+  demoImageCount?: number;
+  referenceDurationSeconds?: number | null;
+}): ResolvedCutoutTargetDuration {
+  if (isCutoutTargetDuration(params.selectedDuration)) {
+    return { seconds: params.selectedDuration, isAuto: false, source: "manual" };
+  }
+  const clampCutoutTarget = (raw: number) =>
+    Math.min(
+      TALKING_HEAD_CUTOUT_MAX_TOTAL_SECONDS,
+      Math.max(TALKING_HEAD_CUTOUT_MIN_TARGET_SECONDS, Math.round(raw)),
+    );
+  const videoSec =
+    typeof params.demoVideoSeconds === "number" &&
+    Number.isFinite(params.demoVideoSeconds) &&
+    params.demoVideoSeconds > 0
+      ? params.demoVideoSeconds
+      : 0;
+  const imageCount =
+    typeof params.demoImageCount === "number" &&
+    Number.isFinite(params.demoImageCount) &&
+    params.demoImageCount > 0
+      ? Math.floor(params.demoImageCount)
+      : 0;
+  if (videoSec > 0) {
+    return {
+      seconds: clampCutoutTarget(videoSec + imageCount * 3.5),
+      isAuto: true,
+      source: "demo_video",
+    };
+  }
+  if (imageCount > 0) {
+    return {
+      seconds: clampCutoutTarget(imageCount * 4),
+      isAuto: true,
+      source: "demo_slides",
+    };
+  }
+  if (
+    typeof params.referenceDurationSeconds === "number" &&
+    Number.isFinite(params.referenceDurationSeconds) &&
+    params.referenceDurationSeconds > 0
+  ) {
+    return {
+      seconds: clampCutoutTarget(params.referenceDurationSeconds),
+      isAuto: true,
+      source: "reference",
+    };
+  }
+  return {
+    seconds: TALKING_HEAD_CUTOUT_DEFAULT_AUTO_SECONDS,
+    isAuto: true,
+    source: "default",
+  };
+}
 export const TALKING_HEAD_AVATAR_MAX_BG_SCRIPT_LINE_CHARS = 300;
 export const TALKING_HEAD_AVATAR_MIN_TRIM_SPAN_SECONDS = 0.3;
 
@@ -70,33 +470,14 @@ export function getCutoutDemoPacingGuidance(
   const safeDemo = Math.max(0.5, Number.isFinite(demoSeconds) ? demoSeconds : safeVoice);
   const maxCleanDemoSeconds = Math.min(
     TALKING_HEAD_CUTOUT_MAX_DEMO_SECONDS,
-    Math.round(safeVoice * MAX_AVATAR_DEMO_SPEED_FIT),
+    Math.round(safeVoice),
   );
-  const ratio = safeDemo / safeVoice;
-  const speedFactor = Math.round(Math.min(MAX_AVATAR_DEMO_SPEED_FIT, Math.max(1, ratio)) * 100) / 100;
-  if (safeDemo > TALKING_HEAD_CUTOUT_MAX_DEMO_SECONDS || ratio > MAX_AVATAR_DEMO_SPEED_FIT + 0.02) {
+  if (safeDemo > TALKING_HEAD_CUTOUT_MAX_DEMO_SECONDS || safeDemo > safeVoice + 1) {
     return {
       status: "too_long",
-      speedFactor: MAX_AVATAR_DEMO_SPEED_FIT,
+      speedFactor: 1,
       maxCleanDemoSeconds,
-      message: `Your demo is ${Math.round(safeDemo)}s — for a ~${Math.round(safeVoice)}s voice, keep it under ${maxCleanDemoSeconds}s so the ending isn't cut off. Pick the best section below (Start–End) or upload a shorter clip.`,
-    };
-  }
-  if (ratio > 1.6) {
-    const calmerCap = Math.max(5, Math.round(safeVoice * 1.6));
-    return {
-      status: "fast",
-      speedFactor,
-      maxCleanDemoSeconds,
-      message: `${Math.round(safeDemo)}s demo · plays fast at ${speedFactor.toFixed(1)}× — trim under ${calmerCap}s for calmer pacing.`,
-    };
-  }
-  if (ratio > 1.04) {
-    return {
-      status: "smooth",
-      speedFactor,
-      maxCleanDemoSeconds,
-      message: `${Math.round(safeDemo)}s demo · plays smoothly at ${speedFactor.toFixed(1)}× to match your ~${Math.round(safeVoice)}s voice.`,
+      message: `Your demo is ${Math.round(safeDemo)}s — longer than your ~${Math.round(safeVoice)}s voice, so the ending will cut off. Click Edit on the clip to trim (Start–End) or speed up (1.25×–2×).`,
     };
   }
   return {
@@ -213,10 +594,11 @@ export type DemoVideoSpeedFitPlan = {
 };
 
 /**
- * Plans how an uploaded demo video fits inside the spoken Demo voiceover slot:
- * - Slightly longer up to 2.0x: smoothly speeds up (1.05x–2.0x) so the full walkthrough finishes without chopping off the ending.
- * - Longer than 2.0x: caps speed at 2.0x so motion stays watchable and flags `trimmedAtCap` for clear UI guidance.
- * - Shorter than the slot: plays at 1.0x and loops gently.
+ * Plans how an uploaded demo video fits inside the spoken Demo voiceover slot
+ * WITHOUT silent automatic speed-up:
+ * - Always keeps `speedFactor: 1` (users explicitly choose 1×–2× inside Edit).
+ * - Longer than the slot: plays at the user's chosen speed and flags `trimmedAtCap` so the user can trim or speed up in Edit if desired.
+ * - Shorter than the slot: plays at the user's chosen speed and loops gently.
  */
 export function computeDemoVideoSpeedFit(
   sourceDurationSec: number,
@@ -224,21 +606,11 @@ export function computeDemoVideoSpeedFit(
 ): DemoVideoSpeedFitPlan {
   const safeSlot = Math.max(0.5, Number.isFinite(slotDurationSec) ? slotDurationSec : 1);
   const safeSrc = Number.isFinite(sourceDurationSec) && sourceDurationSec > 0 ? sourceDurationSec : safeSlot;
-  const maxCleanSourceSeconds = Math.round(safeSlot * MAX_AVATAR_DEMO_SPEED_FIT * 10) / 10;
+  const maxCleanSourceSeconds = Math.round(safeSlot * 10) / 10;
 
-  if (safeSrc > safeSlot * 1.04) {
-    const rawRatio = safeSrc / safeSlot;
-    const speedFactor = Math.round(Math.min(MAX_AVATAR_DEMO_SPEED_FIT, rawRatio) * 100) / 100;
-    return {
-      speedFactor,
-      trimmedAtCap: rawRatio > MAX_AVATAR_DEMO_SPEED_FIT + 0.02,
-      loops: false,
-      maxCleanSourceSeconds,
-    };
-  }
   return {
     speedFactor: 1,
-    trimmedAtCap: false,
+    trimmedAtCap: safeSrc > safeSlot + 0.5,
     loops: safeSrc < safeSlot - 0.15,
     maxCleanSourceSeconds,
   };
@@ -319,7 +691,7 @@ export const TALKING_HEAD_AVATAR_MAX_BACKGROUND_ITEMS = 6;
 export const TALKING_HEAD_CUTOUT_MAX_BACKGROUND_ITEMS = 18;
 export const TALKING_HEAD_AVATAR_MAX_SCRIPT_CHARS = 1500;
 export const TALKING_HEAD_AVATAR_MAX_SECTION_CHARS = 1000;
-export const DEFAULT_ELEVENLABS_AVATAR_MODEL_ID = "eleven_multilingual_v2";
+export const DEFAULT_ELEVENLABS_AVATAR_MODEL_ID = "eleven_v4";
 export const TALKING_HEAD_AVATAR_VOICE_STORAGE_KEY = "ugc-talking-head:last-voice:v1";
 
 export function getTalkingHeadAvatarMaxBackgroundItems(mode: TalkingHeadAvatarMode): number {
@@ -368,9 +740,16 @@ export function composeTalkingHeadAvatarMasterScript(params: {
   hookScript: string;
   demoScript?: string;
   outroScript?: string;
+  demoAudioMode?: TalkingHeadDemoAudioMode;
 }): { fullScript: string; hookEndCharIndex: number; demoEndCharIndex: number | null } {
   const hook = cleanAvatarScriptSegment(params.hookScript);
-  const demo = params.mode === "full" ? "" : cleanAvatarScriptSegment(params.demoScript);
+  const skipDemoSpeech =
+    talkingHeadModeSupportsOriginalDemoAudio(params.mode) &&
+    params.demoAudioMode === "original";
+  const demo =
+    params.mode === "full" || skipDemoSpeech
+      ? ""
+      : cleanAvatarScriptSegment(params.demoScript);
   const outro = params.mode === "sandwich" ? cleanAvatarScriptSegment(params.outroScript) : "";
   if (!demo && !outro) return { fullScript: hook, hookEndCharIndex: hook.length, demoEndCharIndex: null };
   if (!outro) {
@@ -388,18 +767,42 @@ export function estimateTalkingHeadAvatarDurations(params: {
   demoScript?: string;
   outroScript?: string;
   speed?: number;
+  demoAudioMode?: TalkingHeadDemoAudioMode;
+  demoMediaSeconds?: number;
+  model?: TalkingHeadAutoModel;
 }): TalkingHeadAvatarDurationEstimate {
+  const isMagi2Cutout = params.mode === "cutout" && params.model === "magi_2";
   const speed =
-    typeof params.speed === "number" && Number.isFinite(params.speed) && params.speed >= 0.8 && params.speed <= 1.2
+    !isMagi2Cutout && typeof params.speed === "number" && Number.isFinite(params.speed) && params.speed >= 0.8 && params.speed <= 1.2
       ? params.speed
       : 1;
   const hookText = cleanAvatarScriptSegment(params.hookScript);
-  const demoText = params.mode === "full" ? "" : cleanAvatarScriptSegment(params.demoScript);
+  const keepOriginalDemoAudio =
+    talkingHeadModeSupportsOriginalDemoAudio(params.mode) &&
+    params.demoAudioMode === "original";
+  const reapiDemoModel =
+    keepOriginalDemoAudio && isTalkingHeadDemoVideoModel(params.model)
+      ? params.model
+      : null;
+  const demoText =
+    params.mode === "full" || keepOriginalDemoAudio
+      ? ""
+      : cleanAvatarScriptSegment(params.demoScript);
   const outroText = params.mode === "sandwich" ? cleanAvatarScriptSegment(params.outroScript) : "";
   const scale = (text: string) => (text ? Math.round((estimateTalkingHeadSpeechSeconds(text) / speed) * 10) / 10 : 0);
-  const hookSeconds = scale(hookText);
-  const demoSeconds = scale(demoText);
-  const outroSeconds = scale(outroText);
+  const hookSeconds = reapiDemoModel
+    ? (hookText ? resolveTalkingHeadDemoClipDurationSeconds(reapiDemoModel, hookText, speed) : 0)
+    : scale(hookText);
+  const demoSeconds = keepOriginalDemoAudio
+    ? typeof params.demoMediaSeconds === "number" &&
+      Number.isFinite(params.demoMediaSeconds) &&
+      params.demoMediaSeconds > 0
+      ? Math.round(params.demoMediaSeconds * 10) / 10
+      : 0
+    : scale(demoText);
+  const outroSeconds = reapiDemoModel
+    ? (outroText ? resolveTalkingHeadDemoClipDurationSeconds(reapiDemoModel, outroText, speed) : 0)
+    : scale(outroText);
   const totalEstimatedSeconds = Math.round((hookSeconds + demoSeconds + outroSeconds) * 10) / 10;
   const rawAvatarSeconds =
     params.mode === "full" || params.mode === "talk_demo"
@@ -408,27 +811,188 @@ export function estimateTalkingHeadAvatarDurations(params: {
         ? hookSeconds + outroSeconds
         : hookSeconds + demoSeconds;
   const onCameraSeconds = Math.round(rawAvatarSeconds * 10) / 10;
-  const billedAvatarSeconds = Math.min(
-    TALKING_HEAD_AVATAR_MAX_ON_CAMERA_SECONDS,
-    Math.max(TALKING_HEAD_AVATAR_MIN_SECONDS, Math.ceil(rawAvatarSeconds || TALKING_HEAD_AVATAR_MIN_SECONDS)),
-  );
+  const billedAvatarSeconds = reapiDemoModel
+    ? Math.min(
+        30,
+        Math.max(reapiDemoModel === "seedance_2_5" ? 4 : 3, Math.ceil(onCameraSeconds || (reapiDemoModel === "seedance_2_5" ? 4 : 3))),
+      )
+    : isMagi2Cutout
+      ? Math.min(
+          30,
+          Math.max(4, Math.ceil(onCameraSeconds || 4)),
+        )
+      : Math.min(
+          TALKING_HEAD_AVATAR_MAX_ON_CAMERA_SECONDS,
+          Math.max(TALKING_HEAD_AVATAR_MIN_SECONDS, Math.ceil(rawAvatarSeconds || TALKING_HEAD_AVATAR_MIN_SECONDS)),
+        );
   return { hookSeconds, demoSeconds, outroSeconds, totalEstimatedSeconds, onCameraSeconds, billedAvatarSeconds };
+}
+
+/**
+ * Computes the fair uniform per-video billed seconds for a multi-variant batch
+ * (`ceil(sum / count)`), avoiding `Math.max × N` overcharging while ensuring
+ * total batch credits always cover the sum of individual variants.
+ */
+export function computeTalkingHeadBatchBilledSecondsPerVideo(
+  variantBilledSeconds: readonly number[],
+): number {
+  const valid = variantBilledSeconds.filter((seconds) => Number.isFinite(seconds) && seconds > 0);
+  if (!valid.length) return TALKING_HEAD_AVATAR_MIN_SECONDS;
+  const sum = valid.reduce((total, seconds) => total + seconds, 0);
+  return Math.max(TALKING_HEAD_AVATAR_MIN_SECONDS, Math.ceil(sum / valid.length));
 }
 
 export function getTalkingHeadAvatarValidationError(input: {
   mode: TalkingHeadAvatarMode;
+  model?: TalkingHeadAutoModel | "kling_motion_control";
+  useSourceAudioMotion?: boolean;
+  sourceMotionSeconds?: number;
   voiceId?: string | null;
   hookScript?: string | null;
   demoScript?: string | null;
   outroScript?: string | null;
+  demoAudioMode?: TalkingHeadDemoAudioMode;
+  demoMediaSeconds?: number;
   backgroundMediaCount: number;
   hasSceneReference: boolean;
   sceneSetting?: TalkingHeadSceneSetting | null;
   voiceSpeed?: number;
   maxTotalSeconds?: number;
+  cutoutStyle?: CutoutStyle;
+  reactionDurationSeconds?: number;
+  reactionMotionPrompt?: string;
+  textOverlayBeats?: CutoutTextOverlayBeat[];
 }): string | null {
   if (!isTalkingHeadAvatarMode(input.mode)) return "Choose a valid Talking Head format.";
-  if (!input.voiceId || !/^[\w-]{1,100}$/.test(input.voiceId.trim())) {
+  if (input.useSourceAudioMotion) {
+    if (input.mode === "cutout") {
+      return "Original sound mode is available in Talking Head formats only.";
+    }
+    if (!input.hasSceneReference) {
+      return "Choose a Talking Head reference video to use Original sound.";
+    }
+    if (talkingHeadAvatarModeRequiresBackgroundMedia(input.mode) && input.backgroundMediaCount < 1) {
+      const formatName = input.mode === "sandwich" ? "Talk → Demo → Talk" : "Talk + Demo";
+      return `To recreate this ${formatName} format, add at least one app demo video or screenshot first.`;
+    }
+    if (input.backgroundMediaCount > TALKING_HEAD_AVATAR_MAX_BACKGROUND_ITEMS) {
+      return `Use up to ${TALKING_HEAD_AVATAR_MAX_BACKGROUND_ITEMS} demo clips or screenshots.`;
+    }
+    const maxTotal =
+      typeof input.maxTotalSeconds === "number" &&
+      Number.isFinite(input.maxTotalSeconds) &&
+      input.maxTotalSeconds > 0
+        ? Math.min(TALKING_HEAD_AVATAR_MAX_TOTAL_SECONDS, input.maxTotalSeconds)
+        : TALKING_HEAD_AVATAR_MAX_TOTAL_SECONDS;
+    const totalWithDemo =
+      (typeof input.sourceMotionSeconds === "number" && Number.isFinite(input.sourceMotionSeconds)
+        ? input.sourceMotionSeconds
+        : 0) +
+      (typeof input.demoMediaSeconds === "number" && Number.isFinite(input.demoMediaSeconds)
+        ? input.demoMediaSeconds
+        : 0);
+    if (totalWithDemo > maxTotal) {
+      return `This video is ~${totalWithDemo.toFixed(1)}s including your demo clip. Keep total length within ${maxTotal} seconds (trim your demo clip).`;
+    }
+    return null;
+  }
+  if (input.demoAudioMode !== undefined && !isTalkingHeadDemoAudioMode(input.demoAudioMode)) {
+    return "Choose a valid demo audio mode (AI voiceover or original demo sound).";
+  }
+  if (
+    input.demoAudioMode === "original" &&
+    !talkingHeadModeSupportsDemoAudioToggle(input.mode)
+  ) {
+    return "Keeping original demo audio is available in Talk + Demo, Talk → Demo → Talk, and Cutout Explainer formats only.";
+  }
+  const keepOriginalDemoAudio =
+    talkingHeadModeSupportsOriginalDemoAudio(input.mode) &&
+    input.demoAudioMode === "original";
+  const isReapiDemoVideo = Boolean(
+    input.model &&
+      isTalkingHeadDemoVideoModel(input.model) &&
+      talkingHeadModeSupportsDemoVideoModel(input.mode, input.demoAudioMode),
+  );
+  if (
+    input.model &&
+    isTalkingHeadDemoVideoModel(input.model) &&
+    input.mode !== "cutout" &&
+    !isReapiDemoVideo
+  ) {
+    return "Talk + Demo uses HeyGen with your chosen voice.";
+  }
+  const hasControl = (s: string | null | undefined) => typeof s === "string" && /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(s);
+  if (input.mode === "cutout" && input.cutoutStyle === "silent_reaction") {
+    if (input.reactionDurationSeconds !== undefined) {
+      if (
+        typeof input.reactionDurationSeconds !== "number" ||
+        !Number.isFinite(input.reactionDurationSeconds) ||
+        input.reactionDurationSeconds < 1.5 ||
+        input.reactionDurationSeconds > 6
+      ) {
+        return "Choose a silent reaction duration between 1.5 and 6 seconds.";
+      }
+    }
+    if (input.reactionMotionPrompt !== undefined) {
+      if (typeof input.reactionMotionPrompt !== "string" || hasControl(input.reactionMotionPrompt)) {
+        return "Remove unsupported control characters from your reaction motion prompt.";
+      }
+      if (input.reactionMotionPrompt.trim().length > 500 || input.reactionMotionPrompt.length > 500) {
+        return "Keep the reaction motion prompt within 500 characters.";
+      }
+    }
+    if (input.textOverlayBeats !== undefined) {
+      if (!Array.isArray(input.textOverlayBeats) || input.textOverlayBeats.length > 10) {
+        return "Use up to 10 text overlay beats.";
+      }
+      for (const beat of input.textOverlayBeats) {
+        if (!beat || typeof beat !== "object" || Array.isArray(beat)) {
+          return "Each text overlay beat must include valid timing and text.";
+        }
+        if (
+          typeof beat.text !== "string" ||
+          hasControl(beat.text) ||
+          !beat.text.trim() ||
+          beat.text.length > 120 ||
+          beat.text.trim().length > 120
+        ) {
+          return "Keep each text overlay beat non-empty and within 120 plain-text characters.";
+        }
+        if (
+          typeof beat.startSec !== "number" ||
+          !Number.isFinite(beat.startSec) ||
+          typeof beat.endSec !== "number" ||
+          !Number.isFinite(beat.endSec) ||
+          beat.startSec < 0 ||
+          beat.endSec <= beat.startSec ||
+          beat.endSec > 30
+        ) {
+          return "Each text overlay beat needs valid start and end times within 0 to 30 seconds.";
+        }
+        if (
+          beat.position !== undefined &&
+          beat.position !== "top" &&
+          beat.position !== "middle" &&
+          beat.position !== "bottom"
+        ) {
+          return "Choose top, middle, or bottom for text overlay placement.";
+        }
+      }
+    }
+    if (input.backgroundMediaCount < 1) {
+      return "To recreate this Cutout Explainer format, add at least one demo video or screenshot background first.";
+    }
+    if (input.backgroundMediaCount > TALKING_HEAD_CUTOUT_MAX_BACKGROUND_ITEMS) {
+      return `Use up to ${TALKING_HEAD_CUTOUT_MAX_BACKGROUND_ITEMS} demo clips or screenshots.`;
+    }
+    return null;
+  }
+  const isMagi2Cutout = Boolean(
+    input.mode === "cutout" &&
+      input.cutoutStyle !== "silent_reaction" &&
+      input.model === "magi_2",
+  );
+  if (!isReapiDemoVideo && !isMagi2Cutout && (!input.voiceId || !/^[\w-]{1,100}$/.test(input.voiceId.trim()))) {
     return "Choose a voice for your influencer before generating.";
   }
   if (input.voiceSpeed !== undefined && (typeof input.voiceSpeed !== "number" || !Number.isFinite(input.voiceSpeed) || input.voiceSpeed < 0.8 || input.voiceSpeed > 1.2)) {
@@ -437,23 +1001,53 @@ export function getTalkingHeadAvatarValidationError(input: {
   const hook = cleanAvatarScriptSegment(input.hookScript);
   const demo = cleanAvatarScriptSegment(input.demoScript);
   const outro = cleanAvatarScriptSegment(input.outroScript);
-  const hasControl = (s: string | null | undefined) => typeof s === "string" && /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(s);
   if (hasControl(input.hookScript) || hasControl(input.demoScript) || hasControl(input.outroScript)) {
     return "Remove unsupported control characters from your script.";
   }
   if (!hook) return input.mode === "full" ? "Write a spoken script before generating." : "Write your opening hook script (or click Remix) before generating.";
   if (hook.length > TALKING_HEAD_AVATAR_MAX_SECTION_CHARS) return `Keep the hook script within ${TALKING_HEAD_AVATAR_MAX_SECTION_CHARS} characters.`;
-  if ((input.mode === "talk_demo" || input.mode === "sandwich") && !demo) {
-    return "Write your demo voiceover script (or click Remix) so your influencer narrates seamlessly over your demo.";
+  if (!keepOriginalDemoAudio && (input.mode === "talk_demo" || input.mode === "sandwich") && !demo) {
+    return "Write your demo voiceover script (or turn off demo voiceover to keep your demo's own sound).";
   }
-  if (demo.length > TALKING_HEAD_AVATAR_MAX_SECTION_CHARS) return `Keep the demo voiceover within ${TALKING_HEAD_AVATAR_MAX_SECTION_CHARS} characters.`;
+  if (!keepOriginalDemoAudio && demo.length > TALKING_HEAD_AVATAR_MAX_SECTION_CHARS) return `Keep the demo voiceover within ${TALKING_HEAD_AVATAR_MAX_SECTION_CHARS} characters.`;
   if (input.mode === "sandwich" && !outro) return "Write your closing CTA script (or click Remix) for the final on-camera segment.";
   if (outro.length > TALKING_HEAD_AVATAR_MAX_SECTION_CHARS) return `Keep the closing script within ${TALKING_HEAD_AVATAR_MAX_SECTION_CHARS} characters.`;
-  const composed = composeTalkingHeadAvatarMasterScript({ mode: input.mode, hookScript: hook, demoScript: demo, outroScript: outro });
+  if (isReapiDemoVideo) {
+    const rawHookSec = estimateTalkingHeadSpeechSeconds(hook);
+    if (Math.ceil(rawHookSec) > 15) {
+      return `Your opening hook is ~${rawHookSec.toFixed(1)}s. Keep it within 15 seconds for ${getAIStudioVideoModelLabel(input.model!)} (or switch to HeyGen).`;
+    }
+    if (input.mode === "sandwich" && outro) {
+      const rawOutroSec = estimateTalkingHeadSpeechSeconds(outro);
+      if (Math.ceil(rawOutroSec) > 15) {
+        return `Your closing CTA is ~${rawOutroSec.toFixed(1)}s. Keep it within 15 seconds for ${getAIStudioVideoModelLabel(input.model!)} (or switch to HeyGen).`;
+      }
+    }
+  }
+  const composed = composeTalkingHeadAvatarMasterScript({
+    mode: input.mode,
+    hookScript: hook,
+    demoScript: keepOriginalDemoAudio ? "" : demo,
+    outroScript: outro,
+    ...(keepOriginalDemoAudio ? { demoAudioMode: "original" as const } : {}),
+  });
   if (composed.fullScript.length > TALKING_HEAD_AVATAR_MAX_SCRIPT_CHARS) {
     return `Keep the combined script within ${TALKING_HEAD_AVATAR_MAX_SCRIPT_CHARS} characters.`;
   }
-  const estimates = estimateTalkingHeadAvatarDurations({ mode: input.mode, hookScript: hook, demoScript: demo, outroScript: outro, speed: input.voiceSpeed });
+  const estimates = estimateTalkingHeadAvatarDurations({
+    mode: input.mode,
+    hookScript: hook,
+    demoScript: keepOriginalDemoAudio ? "" : demo,
+    outroScript: outro,
+    speed: input.voiceSpeed,
+    ...(keepOriginalDemoAudio ? { demoAudioMode: "original" as const } : {}),
+    ...(input.demoMediaSeconds !== undefined ? { demoMediaSeconds: input.demoMediaSeconds } : {}),
+    ...(isReapiDemoVideo && input.model && isTalkingHeadDemoVideoModel(input.model)
+      ? { model: input.model }
+      : isMagi2Cutout
+        ? { model: "magi_2" as const }
+        : {}),
+  });
   const rawOnCameraSeconds =
     estimates.onCameraSeconds ??
     (input.mode === "full" || input.mode === "talk_demo"
@@ -471,7 +1065,9 @@ export function getTalkingHeadAvatarValidationError(input: {
       ? Math.min(TALKING_HEAD_AVATAR_MAX_TOTAL_SECONDS, input.maxTotalSeconds)
       : TALKING_HEAD_AVATAR_MAX_TOTAL_SECONDS;
   if (estimates.totalEstimatedSeconds > maxTotal) {
-    return `This script is ~${estimates.totalEstimatedSeconds.toFixed(1)}s. Keep total length within ${maxTotal} seconds.`;
+    return keepOriginalDemoAudio
+      ? `This video is ~${estimates.totalEstimatedSeconds.toFixed(1)}s including your demo clip. Keep total length within ${maxTotal} seconds (trim your demo clip or shorten your script).`
+      : `This script is ~${estimates.totalEstimatedSeconds.toFixed(1)}s. Keep total length within ${maxTotal} seconds.`;
   }
   if (talkingHeadAvatarModeRequiresBackgroundMedia(input.mode) && input.backgroundMediaCount < 1) {
     if (input.mode === "cutout") {
@@ -577,7 +1173,7 @@ export const TALKING_HEAD_AUTO_SCENE_PROFILES: Readonly<
   },
   "talking-katiemeidt8": {
     sceneSummary: "Seated at an indoor desk.",
-    propsLocked: "Clear glass or cup resting on the desk (and small plain packet only if visible in Image 1).",
+    propsLocked: "Clear water cup and blue flavor squeeze bottle resting on the desk (only if visible in Image 1).",
     cameraStyle: "Steady desk-height camera framing.",
     defaultEnergy: "Candid hot-take explainer energy with natural chest-height open-palm gestures above the desk.",
   },
@@ -708,6 +1304,7 @@ export function isTalkingHeadAutoModel(
   model: unknown,
 ): model is TalkingHeadAutoModel {
   return (
+    model === "magi_2" ||
     model === "heygen_avatar_6" ||
     model === "seedance_2_5" ||
     model === "wan_3_0" ||
@@ -716,7 +1313,7 @@ export function isTalkingHeadAutoModel(
 }
 
 export function supportsTalkingHeadVoiceReference(model: unknown): boolean {
-  return model === "seedance_2_5" || model === "wan_3_0";
+  return model === "seedance_2_5" || model === "wan_3_0" || model === "magi_2";
 }
 
 export function getTalkingHeadAutoModelOptions(
@@ -758,7 +1355,7 @@ export function getTalkingHeadAutoDurations(
   if (model === "heygen_avatar_6") {
     return Array.from({ length: 58 }, (_, index) => index + 3);
   }
-  const minimum = model === "seedance_2_5" ? 4 : 3;
+  const minimum = model === "seedance_2_5" || model === "magi_2" ? 4 : 3;
   return Array.from({ length: 30 - minimum + 1 }, (_, index) => index + minimum);
 }
 

@@ -254,6 +254,7 @@ export function ImageGenerationStudioPanel({
   creditsRemaining = null,
   freeVideoPassAvailable = false,
   recreateView,
+  workflow: explicitWorkflowFormat,
 }: {
   accessMessage?: string | null;
   accessState?: AIStudioAccessState;
@@ -262,9 +263,10 @@ export function ImageGenerationStudioPanel({
   creditsRemaining?: number | null;
   freeVideoPassAvailable?: boolean;
   recreateView?: RecreateGenerationView;
+  workflow?: "slideshow";
 }) {
   const workflow = recreateView?.workflow;
-  const workflowFormat = workflow?.format;
+  const workflowFormat = workflow?.format ?? explicitWorkflowFormat;
   const { loading: authLoading, user } = useAuth();
   const metadataOwnerId = user ? workflowFormat ? `${user.uid}.${workflowFormat}` : user.uid : null;
   const discoveredJobIdsRef = useRef(new Set<string>());
@@ -291,6 +293,13 @@ export function ImageGenerationStudioPanel({
   const [model, setModel] = useState<AIStudioImageModel>(
     workflowFormat === "slideshow" ? DEFAULT_SLIDESHOW_IMAGE_MODEL : DEFAULT_AI_STUDIO_IMAGE_MODEL,
   );
+  const allowedModels: readonly AIStudioImageModel[] =
+    workflowFormat === "slideshow" ? SLIDESHOW_IMAGE_MODELS : AI_STUDIO_IMAGE_MODELS;
+  const effectiveModel: AIStudioImageModel = allowedModels.includes(model)
+    ? model
+    : workflowFormat === "slideshow"
+      ? DEFAULT_SLIDESHOW_IMAGE_MODEL
+      : DEFAULT_AI_STUDIO_IMAGE_MODEL;
   const [quantity, setQuantity] =
     useState<AIStudioGenerationQuantity>(1);
   const [referenceImage, setReferenceImage] =
@@ -626,12 +635,29 @@ export function ImageGenerationStudioPanel({
   }, [metadataOwnerId]);
 
   useEffect(() => {
-    const failedTargets = durableJobs.filter(job => job.status === "failed" || job.status === "cancelled")
-      .flatMap(job => { const target = faceSwapTargetByJobRef.current.get(job.id); if (!target) return []; faceSwapTargetByJobRef.current.delete(job.id); return [target]; });
-    if (failedTargets.length) queueMicrotask(() => {
-      setSwappingAssetIds(current => current.filter(id => !failedTargets.includes(id)));
-      setActionError("A face swap did not complete. Your original slide is preserved.");
-    });
+    const failedFaceSwapEntries = durableJobs
+      .filter((job) => job.status === "failed" || job.status === "cancelled")
+      .flatMap((job) => {
+        const target = faceSwapTargetByJobRef.current.get(job.id);
+        if (!target) return [];
+        faceSwapTargetByJobRef.current.delete(job.id);
+        return [{ job, target }];
+      });
+    if (failedFaceSwapEntries.length) {
+      const failedTargets = failedFaceSwapEntries.map((entry) => entry.target);
+      const rawMessage = failedFaceSwapEntries
+        .map((entry) => entry.job.error?.message?.trim())
+        .find((msg): msg is string => Boolean(msg));
+      const nextMessage = rawMessage
+        ? rawMessage.includes("Your original slide is preserved.")
+          ? rawMessage
+          : `${rawMessage.replace(/\.?$/, ".")} Your original slide is preserved.`
+        : "A face swap did not complete. Your original slide is preserved.";
+      queueMicrotask(() => {
+        setSwappingAssetIds((current) => current.filter((id) => !failedTargets.includes(id)));
+        setActionError(nextMessage);
+      });
+    }
   }, [durableJobs]);
 
   const executeFaceSwap = useCallback(async (targetAsset: AIStudioImageResult, influencerAssetIds: string[]) => {
@@ -874,8 +900,8 @@ export function ImageGenerationStudioPanel({
         onStored(saved) { checkedInput = saved.input; setPendingSubmission(saved); submissionKeyRef.current = saved.requestKey; },
         input: {
           aspectRatio,
-          exploreFormat: workflow?.format,
-          model,
+          exploreFormat: workflowFormat,
+          model: effectiveModel,
           prompt: trimmedPrompt,
           quantity,
           ...(slideshowSlideCount ? { slideshowSlideCount } : {}),
@@ -1315,7 +1341,7 @@ export function ImageGenerationStudioPanel({
         hasResults={imageRows.length > 0}
         loading={(resultsLoading || recoveringJobs) && !isGenerating && generatedAssets.length === 0}
         status={resultsStatus}
-        dismissibleStatusKey={workflowFormat === "slideshow" ? JSON.stringify([user?.uid, activeSubmittedAt, activeJobIds, failedDurableJob?.id]) : undefined}
+        dismissibleStatusKey={workflowFormat === "slideshow" && resultsStatus?.tone !== "error" ? JSON.stringify([user?.uid, activeSubmittedAt, activeJobIds, failedDurableJob?.id]) : undefined}
         statusPlacement="inline"
         scrollToLatestKey={!selectedHistoryImageId && isSubmitting ? activeSubmittedAt : null}
         toolbar={recreateView?.preview ? undefined :
@@ -1479,7 +1505,7 @@ export function ImageGenerationStudioPanel({
         referenceControls={workflow ? recreateView?.contextBanner : undefined}
         settingsLabel="Image generation settings"
         settingsClassName={workflow ? creation.imageSettings : undefined}
-        settingsSummary={workflow ? `${getAIStudioImageModelLabel(model)} · ${aspectRatio} · ${slideshowSlideCount ? `${slideshowSlideCount} slides × ${quantity} versions` : `${quantity} image${quantity === 1 ? "" : "s"}`}` : undefined}
+        settingsSummary={workflow ? `${getAIStudioImageModelLabel(effectiveModel)} · ${aspectRatio} · ${slideshowSlideCount ? `${slideshowSlideCount} slides × ${quantity} versions` : `${quantity} image${quantity === 1 ? "" : "s"}`}` : undefined}
         compact={Boolean(recreateView)}
         contextBanner={recreateView?.contextBanner}
         accessMessage={tooManySlides ? "Select up to 10 slides per version." : tooManyReferences ? `Use up to ${MAX_IMAGE_REFERENCE_CONTEXT} reference images in total. Remove an attached image or select fewer slideshow references.` : composerMessage}
@@ -1554,11 +1580,11 @@ export function ImageGenerationStudioPanel({
               fieldLayout={workflow ? "classic" : undefined}
               size={recreateView ? "sm" : "default"}
               disabled={generationLocked && !recreateView?.preview || isGenerating}
-              options={(workflowFormat === "slideshow" ? SLIDESHOW_IMAGE_MODELS : AI_STUDIO_IMAGE_MODELS).map((value) => ({
+              options={allowedModels.map((value) => ({
                 label: getAIStudioImageModelLabel(value),
                 value,
               }))}
-              value={model}
+              value={effectiveModel}
               onChange={(value) => {
                 submissionKeyRef.current = null;
                 setModel(value as AIStudioImageModel);

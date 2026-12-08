@@ -237,7 +237,7 @@ export function PendingExploreSchedulePanel({ owner, scope, composition, draft, 
   const actions = <div className={styles.actions} aria-label="Schedule actions">
     {accountProblem && composition.error ? <p role="alert" className="text-xs text-destructive">{accountProblem}</p> : null}
     {composition.error && composition.retryLoad ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={composition.retryLoad}>Retry loading saved edits</Button> : null}
-    {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
+    {error ? <p role="alert" className="text-xs text-destructive">{error}{error.includes("Settings") ? <> <Link href="/settings#preferences" className="underline underline-offset-4">Open publishing defaults</Link></> : null}</p> : null}
     {ack && !error ? <p role="status" className="text-xs leading-5 text-muted">{ack} <Link href="/scheduling" className={styles.schedulingLink}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link></p> : null}
     <div className={styles.actionRow}>{onBackToEdit ? <Button type="button" variant="outline" className={styles.backButton} disabled={busy} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />Back to Edit</Button> : <span />}
       <div className={styles.reviewAction}><div className={`${styles.actionHelp} ${styles.confirmation}`}><p role="status">{busy ? progress : actionHelp}</p>{confirmed ? <Link href="/scheduling" className={`${styles.schedulingLink} ${styles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link> : null}</div>

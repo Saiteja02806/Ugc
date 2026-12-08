@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { HookWorkflowEntry } from "@/components/explore/hook-workflow-entry";
 import { WorkspaceContentLoading } from "@/components/layout/workspace-content-loading";
 
-export const metadata: Metadata = { title: "Talking Head + Demo", description: "Create a talking-head video and add your demo.", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Talking Head + Demo", description: "Create a creator hook and cut straight to your iPhone or Android app demo.", robots: { index: false, follow: false } };
 
 export default function CreateHookPage() {
   return <Suspense fallback={<WorkspaceContentLoading label="Opening Talking Head + Demo" />}><HookWorkflowEntry

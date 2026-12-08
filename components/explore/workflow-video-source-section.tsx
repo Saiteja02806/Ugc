@@ -8,20 +8,46 @@ import type { WorkflowVideoSelection } from "@/components/explore/use-workflow-s
 import type { MediaAsset } from "@/lib/media/types";
 import creation from "@/components/explore/workflow-creation.module.css";
 
-export function WorkflowVideoSourceSection({ kind, selection, disabled = false, label: customLabel, hideHeading = false, description, previewAssets, uploadHint = "MP4, MOV or WebM · Up to 250 MB", presentation = "classic" }: { kind: "hook" | "phone"; selection: WorkflowVideoSelection; disabled?: boolean; label?: string; hideHeading?: boolean; description?: string; previewAssets?: MediaAsset[]; uploadHint?: string; presentation?: "classic" | "focused" }) {
+export function WorkflowVideoSourceSection({ kind, selection, disabled = false, label: customLabel, hideHeading = false, description, previewAssets, uploadHint = "MP4, MOV or WebM · Up to 250 MB", presentation = "classic" }: { kind: "hook" | "phone"; selection: WorkflowVideoSelection; disabled?: boolean; label?: string; hideHeading?: boolean; description?: string; previewAssets?: MediaAsset[]; uploadHint?: string; presentation?: "classic" | "focused" | "compact" }) {
   const heading = useId(), input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const label = customLabel ?? (kind === "hook" ? "Hook video" : "Creator / phone video");
   const video = selection.preview;
+  const compactGenerate = presentation === "compact" && selection.mode === "generate";
   return <section className={creation.sourceSection} aria-labelledby={heading} data-source-presentation={presentation}>
     <h2 id={heading} className={hideHeading ? "sr-only" : "text-sm font-medium"}>{label}</h2>
-    <div className={creation.sourceModes} role="group" aria-label={`${label} source`}>
-      {presentation === "focused" ? <>
-        <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode === "generate"} onClick={() => selection.setMode("generate")}>Generate</Button>
-        <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode !== "generate"} onClick={() => { if (selection.mode === "generate") selection.setMode("upload"); }}>Use video</Button>
-      </> : ([ ["generate", "Generate"], ["upload", "Upload"], ["assets", "Creative Assets"] ] as const).map(([mode, text]) =>
-        <Button key={mode} type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode === mode} onClick={() => selection.setMode(mode)}>{text}</Button>)}
-    </div>
+    {compactGenerate ? (
+      <div data-compact-video-source className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+        <span>Have a finished video?</span>
+        <span className="inline-flex items-center gap-2">
+          <button
+            type="button"
+            disabled={disabled || selection.busy}
+            onClick={() => selection.setMode("upload")}
+            className="font-medium text-foreground underline-offset-2 transition-colors hover:text-primary hover:underline disabled:opacity-50"
+          >
+            Upload
+          </button>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            disabled={disabled || selection.busy}
+            onClick={() => selection.setMode("assets")}
+            className="font-medium text-foreground underline-offset-2 transition-colors hover:text-primary hover:underline disabled:opacity-50"
+          >
+            Creative Assets
+          </button>
+        </span>
+      </div>
+    ) : (
+      <div className={creation.sourceModes} role="group" aria-label={`${label} source`}>
+        {presentation === "focused" ? <>
+          <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode === "generate"} onClick={() => selection.setMode("generate")}>Generate</Button>
+          <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode !== "generate"} onClick={() => { if (selection.mode === "generate") selection.setMode("upload"); }}>Use video</Button>
+        </> : ([ ["generate", "Generate"], ["upload", "Upload"], ["assets", "Creative Assets"] ] as const).map(([mode, text]) =>
+          <Button key={mode} type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode === mode} onClick={() => selection.setMode(mode)}>{text}</Button>)}
+      </div>
+    )}
     {presentation === "focused" && selection.mode !== "generate" ? <div className={creation.existingSources} role="group" aria-label="Existing video source">
       <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode === "upload"} onClick={() => selection.setMode("upload")}>Upload</Button>
       <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode === "assets"} onClick={() => selection.setMode("assets")}>Creative Assets</Button>

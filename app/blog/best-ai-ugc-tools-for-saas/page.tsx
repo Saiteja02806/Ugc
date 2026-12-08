@@ -14,8 +14,9 @@ import { faqJsonLd } from "@/lib/marketing/mcp-public";
 
 const path = "/blog/best-ai-ugc-tools-for-saas";
 const title = "Best AI UGC Tools for SaaS Founders in 2026: An Objective Buyer's Guide";
-const description = "What are the best AI UGC tools for SaaS founders? Compare the top platforms for generating creator hooks, software demos, and multi-slide carousels in 2026.";
+const description = "Compare the best AI UGC tools for SaaS founders in 2026 — creator hooks, software demos, carousels, and transparent pricing (Vidmake is paid-only from $29/mo, no free trial).";
 const datePublished = "2026-10-29";
+const dateModified = "2026-11-27";
 
 const faqs = [
   {
@@ -32,7 +33,7 @@ const faqs = [
   },
   {
     question: "What should a bootstrapped SaaS founder budget for AI video tools?",
-    answer: "A lean SaaS team can typically run a complete short-form video routine for $29 to $49 per month on Vidmake, compared to $2,000+ per month when hiring human creators.",
+    answer: "Vidmake is paid-only (no free trial), with self-serve plans at $29/month (Starter), $49/month (Growth), and $99/month (Startup) — compared to $2,000+ per month when hiring human creators.",
   },
   {
     question: "Can I automate AI UGC generation inside Claude or Codex?",
@@ -63,7 +64,14 @@ export default function BestAiUgcToolsForSaasPage() {
       jsonLd={{
         "@context": "https://schema.org",
         "@graph": [
-          articleJsonLd({ path, headline: title, description, imagePath: `${path}/opengraph-image`, datePublished }),
+          articleJsonLd({
+            path,
+            headline: title,
+            description,
+            imagePath: `${path}/opengraph-image`,
+            datePublished,
+            dateModified,
+          }),
           faqJsonLd(faqs),
         ],
       }}
@@ -98,7 +106,7 @@ export default function BestAiUgcToolsForSaasPage() {
                 <td className="p-4 align-top">SaaS founders, tech tools &amp; digital products</td>
                 <td className="p-4 align-top">Native hook-to-screen cutaway guidance</td>
                 <td className="p-4 align-top">Yes (Included <ArticleLink href="/instagram-carousel-maker">Carousel Maker</ArticleLink>)</td>
-                <td className="p-4 align-top">paid plans from $29/mo</td>
+                <td className="p-4 align-top">Paid-only (no free trial) from $29/mo</td>
               </tr>
               <tr className="border-t border-border">
                 <th scope="row" className="p-4 font-semibold text-foreground-strong">2. Arcads</th>
@@ -197,7 +205,7 @@ export default function BestAiUgcToolsForSaasPage() {
           { href: "/blog/creatify-alternative-for-saas", title: "Creatify Alternative for Software", description: "Automated link scrapers vs dedicated SaaS video workflows." },
           { href: "/blog/heygen-alternative-for-ugc-hooks", title: "HeyGen Alternative for Social Hooks", description: "Social video vs corporate presenters." },
           { href: "/blog/saas-product-demo-video-generator", title: "SaaS Product Demo Video Generator", description: "Hook to software UI cutaway and vertical framing." },
-          { href: "/pricing", title: "Pricing & Plans", description: "Explore monthly credit subscriptions." },
+          { href: "/pricing", title: "Pricing & Plans", description: "Paid-only plans (no free trial) starting at $29/mo." },
         ]}
       />
     </VideoMarketingPage>

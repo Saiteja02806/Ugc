@@ -511,3 +511,69 @@ wb.save(sys.argv[1])
     rmSync(tempRoot, { recursive: true, force: true });
   }
 });
+
+test("validateLibraryExcelRows parses optional blueprint_json and cut_markers_json columns cleanly and rejects malformed JSON", () => {
+  const result = validateLibraryExcelRows([
+    {
+      __rowNumber: 2,
+      id: "th-silent-cutout-test",
+      status: "published",
+      format: "talking_head",
+      workflow_recipe: "cutout_avatar",
+      product_fit: "web_saas",
+      title: "Silent Cutout Test",
+      duration_seconds: 9.73,
+      aspect_ratio: "9:16",
+      verified: "TRUE",
+      cutout_layout: "bottom_right_fixed",
+      gcs_video_url: "https://storage.googleapis.com/bucket/video.mp4",
+      gcs_poster_url: "https://storage.googleapis.com/bucket/poster.jpg",
+      blueprint_json: JSON.stringify({
+        cutoutStyle: "silent_reaction",
+        cutoutOutlineDefault: false,
+        reactionDurationSeconds: 2.5,
+        cutoutEndsAtSplit: true,
+        reactionMotionPrompt: "Shocked hand over mouth then point at lens.",
+        overlayHook: "Found this for way less",
+        textOverlayBeats: [
+          { startSec: 0, endSec: 2.5, text: "Found this for way less", position: "middle" },
+          { startSec: 2.5, endSec: 9.73, text: "click this button", position: "bottom" },
+        ],
+      }),
+      cut_markers_json: JSON.stringify([
+        { label: "Reaction", startSeconds: 0, endSeconds: 2.43 },
+        { label: "Demo", startSeconds: 2.43, endSeconds: 9.73 },
+      ]),
+    },
+    {
+      __rowNumber: 3,
+      id: "bad-json-row",
+      status: "pending_review",
+      format: "hook",
+      workflow_recipe: "hook_action",
+      product_fit: "mobile_app",
+      title: "Malformed JSON",
+      blueprint_json: "{not valid json",
+      cut_markers_json: "not-an-array",
+    },
+  ]);
+
+  assert.equal(result.errors.length, 2);
+  assert.match(result.errors[0].message, /cut_markers_json/);
+  assert.match(result.errors[1].message, /blueprint_json/);
+  assert.equal(result.publishedRows.length, 1);
+
+  const dbRow = buildExploreReferenceDbRow(result.publishedRows[0], {
+    videoUrl: "https://storage.googleapis.com/bucket/video.mp4",
+    posterUrl: "https://storage.googleapis.com/bucket/poster.jpg",
+  });
+  assert.equal(dbRow.script_json?.blueprint?.cutoutStyle, "silent_reaction");
+  assert.equal(dbRow.script_json?.blueprint?.cutoutEndsAtSplit, true);
+  assert.equal(dbRow.script_json?.blueprint?.cutoutOutlineDefault, false);
+  assert.equal(dbRow.script_json?.blueprint?.textOverlayBeats?.length, 2);
+  assert.equal(dbRow.script_json?.blueprint?.recommendedCutoutLayout, "bottom_right_fixed");
+  assert.deepEqual(dbRow.cut_markers_json, [
+    { label: "Reaction", startSeconds: 0, endSeconds: 2.43 },
+    { label: "Demo", startSeconds: 2.43, endSeconds: 9.73 },
+  ]);
+});

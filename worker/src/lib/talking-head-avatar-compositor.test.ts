@@ -9,10 +9,15 @@ import sharp from "sharp";
 
 import {
   buildSyncedAssCaptions,
+  buildTimedTextOverlayAss,
   composeCutoutAvatarExplainer,
   composeSeamlessTalkAndDemo,
   computeCornerHopIntervalSec,
   computeDemoVideoSpeedFit,
+  inspectGreenScreenImageBuffer,
+  normalizeAvatarBackgroundSlotDurations,
+  normalizeCutoutPortraitToPng,
+  probeMediaDurationSeconds,
   resolveCutoutCaptionPlacement,
   sampleGreenScreenCornerHex,
   sliceAudioSegment,
@@ -219,21 +224,24 @@ test("composeCutoutAvatarExplainer chroma-keys green-screen avatar over app back
   }
 });
 
-test("computeDemoVideoSpeedFit and compositor speed-fit compress a 3.0s demo into a 1.5s slot at 2x instead of chopping off the ending", async () => {
+test("compositor never silently auto-speeds demos at default 1x and applies explicit user playbackSpeed=2x cleanly", async () => {
   const fit30in15 = computeDemoVideoSpeedFit(30, 15);
-  assert.equal(fit30in15.speedFactor, 2);
-  assert.equal(fit30in15.trimmedAtCap, false);
+  assert.equal(fit30in15.speedFactor, 1);
+  assert.equal(fit30in15.trimmedAtCap, true);
   assert.equal(fit30in15.loops, false);
 
-  const fit45in15 = computeDemoVideoSpeedFit(45, 15);
-  assert.equal(fit45in15.speedFactor, 2);
-  assert.equal(fit45in15.trimmedAtCap, true);
+  const fit15in15 = computeDemoVideoSpeedFit(15, 15);
+  assert.equal(fit15in15.speedFactor, 1);
+  assert.equal(fit15in15.trimmedAtCap, false);
+  assert.equal(fit15in15.loops, false);
 
   const fit6in15 = computeDemoVideoSpeedFit(6, 15);
   assert.equal(fit6in15.speedFactor, 1);
   assert.equal(fit6in15.loops, true);
 
-  // Build a 3.0s two-color demo video (red 0..1.5s, bright blue 1.5..3.0s) and verify the blue second half survives in a 1.5s slot!
+  // Build a 3.0s two-color demo video (red 0..1.5s, bright blue 1.5..3.0s):
+  // 1) Default (no playbackSpeed): MUST play at 1x and trim at 1.5s (stays red at t=2.2s, zero silent auto-speed).
+  // 2) Explicit playbackSpeed: 2: MUST compress full 3.0s into 1.5s (blue second half plays at t=2.2s).
   const dir = await mkdtemp(join(tmpdir(), "ugc-speedfit-test-"));
   try {
     const hookClip = await makeSyntheticMp4(dir, "hook.mp4", "0x202020", "270x480", 1.0);
@@ -268,7 +276,22 @@ test("computeDemoVideoSpeedFit and compositor speed-fit compress a 3.0s demo int
     const demoBuf = await readFile(twoPartDemoPath);
     const masterAudio = await makeSyntheticMp3(dir, "master.mp3", 2.5);
 
-    const output = await composeSeamlessTalkAndDemo({
+    const sampleTailCenter = async (videoBytes: Buffer, tag: string) => {
+      const outPath = join(dir, `${tag}.mp4`);
+      const tailFramePath = join(dir, `${tag}.png`);
+      await import("node:fs/promises").then((fs) => fs.writeFile(outPath, videoBytes));
+      await execFileAsync(
+        process.env.FFMPEG_PATH || "ffmpeg",
+        ["-nostdin", "-v", "error", "-y", "-ss", "2.2", "-i", outPath, "-frames:v", "1", tailFramePath],
+        { windowsHide: true },
+      );
+      const { data, info } = await sharp(tailFramePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const midOffset = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels;
+      return { r: data[midOffset]!, g: data[midOffset + 1]!, b: data[midOffset + 2]! };
+    };
+
+    // 1) Default (no playbackSpeed): stays 1x red (no silent auto-speed)
+    const defaultOutput = await composeSeamlessTalkAndDemo({
       hookVideoBuffer: hookClip,
       hookDurationSec: 1.0,
       demoSegments: [{ buffer: demoBuf, kind: "video", extension: "mp4" }],
@@ -279,32 +302,29 @@ test("computeDemoVideoSpeedFit and compositor speed-fit compress a 3.0s demo int
       words: [],
       burnCaptions: false,
     });
-
-    const outPath = join(dir, "out.mp4");
-    const tailFramePath = join(dir, "tail.png");
-    await import("node:fs/promises").then((fs) => fs.writeFile(outPath, output));
-    await execFileAsync(
-      process.env.FFMPEG_PATH || "ffmpeg",
-      [
-        "-nostdin",
-        "-v",
-        "error",
-        "-y",
-        "-ss",
-        "2.2",
-        "-i",
-        outPath,
-        "-frames:v",
-        "1",
-        tailFramePath,
-      ],
-      { windowsHide: true },
+    const defaultPx = await sampleTailCenter(defaultOutput, "default-1x");
+    assert.ok(
+      defaultPx.r > 180 && defaultPx.r > defaultPx.b + 100,
+      `Expected 1x normal-speed red first half (no silent auto-speed) at t=2.2s, got ${JSON.stringify(defaultPx)}`,
     );
-    const { data, info } = await sharp(tailFramePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const midOffset = (Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels;
-    const r = data[midOffset]!;
-    const b = data[midOffset + 2]!;
-    assert.ok(b > 180 && b > r + 100, `Expected 2x sped-up blue second half at t=2.2s, got rgb(${r}, ${data[midOffset + 1]}, ${b})`);
+
+    // 2) Explicit user playbackSpeed: 2 compresses full 3.0s into 1.5s (blue second half plays at t=2.2s)
+    const spedOutput = await composeSeamlessTalkAndDemo({
+      hookVideoBuffer: hookClip,
+      hookDurationSec: 1.0,
+      demoSegments: [{ buffer: demoBuf, kind: "video", extension: "mp4", playbackSpeed: 2 }],
+      demoDurationSec: 1.5,
+      masterAudioBuffer: masterAudio,
+      totalDurationSec: 2.5,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+    const spedPx = await sampleTailCenter(spedOutput, "explicit-2x");
+    assert.ok(
+      spedPx.b > 180 && spedPx.b > spedPx.r + 100,
+      `Expected explicit 2x sped-up blue second half at t=2.2s, got ${JSON.stringify(spedPx)}`,
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -581,11 +601,15 @@ test("bottom_right_fixed renders flush bottom-right cutout with crisp white stic
       `Expected bright white sticker outline pixels along top silhouette edge, got ${JSON.stringify(withOutline.topBoundaryStrip)}`,
     );
 
-    // Verify omitting cutoutOutline defaults to true (white sticker outline enabled)
+    // Verify omitting cutoutOutline defaults to false (clean edge with no thick white border)
     const defaultOutline = await renderAndProbe(undefined, "outline-default");
     assert.ok(
-      defaultOutline.leftBoundaryStrip.some(isBrightWhite),
-      `Expected white sticker outline by default when cutoutOutline is omitted, got ${JSON.stringify(defaultOutline.leftBoundaryStrip)}`,
+      !defaultOutline.leftBoundaryStrip.some(isBrightWhite),
+      `Expected NO white sticker outline by default when cutoutOutline is omitted, got ${JSON.stringify(defaultOutline.leftBoundaryStrip)}`,
+    );
+    assert.ok(
+      !defaultOutline.topBoundaryStrip.some(isBrightWhite),
+      `Expected NO white sticker outline on top edge by default when cutoutOutline is omitted, got ${JSON.stringify(defaultOutline.topBoundaryStrip)}`,
     );
 
     const withoutOutline = await renderAndProbe(false, "outline-off");
@@ -737,7 +761,8 @@ test("frame-accurate trimStartSec/trimEndSec slicing, targetSlotDurationSec beat
 test("static image subtle Ken Burns zoom renders cleanly at 25fps and face-safe caption placement avoids center hook", async () => {
   assert.equal(resolveCutoutCaptionPlacement("bottom_right_fixed", 0, 10), "middle");
   assert.equal(resolveCutoutCaptionPlacement("bottom_left_fixed", 2, 10), "middle");
-  assert.equal(resolveCutoutCaptionPlacement("bottom_center_fixed", 2, 10), "middle");
+  assert.equal(resolveCutoutCaptionPlacement("bottom_center_fixed", 2, 10), "top");
+  assert.equal(resolveCutoutCaptionPlacement("bottom_center_fixed", 0, 10), "top");
   assert.equal(resolveCutoutCaptionPlacement("center_to_bottom_left", 2.5, 10), "top");
   assert.equal(resolveCutoutCaptionPlacement("corner_hop", 2.5, 10), "middle");
   assert.equal(resolveCutoutCaptionPlacement("center_to_bottom_left", 0, 10), "middle");
@@ -1310,6 +1335,620 @@ test("center_to_bottom_left trims bigW and pipW branches to active windows and p
       pipLeft.r > 180 && pipLeft.g < 100,
       `Expected bottom-left red avatar foreground at Walkthrough t=2.8s, got ${JSON.stringify(pipLeft)}`,
     );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("normalizeAvatarBackgroundSlotDurations sums exactly to safeTarget even under aggressive floor clamping", () => {
+  // 12 segments in 4.0s (naive 0.4s floor would overflow to 4.8s and truncate the tail segments!)
+  const twelve = normalizeAvatarBackgroundSlotDurations(Array.from({ length: 12 }, () => 0.2), 4.0, 0.4);
+  assert.equal(twelve.length, 12);
+  const sumTwelve = Math.round(twelve.reduce((a, b) => a + b, 0) * 1000) / 1000;
+  assert.equal(sumTwelve, 4.0);
+  assert.ok(twelve.every((d) => d > 0.3 && d < 0.35));
+
+  // Extreme skew [0.05, 0.05, 10] in 5.0s: clamps tiny segments up to 0.4s and trims the large slot so total === 5.0s
+  const skewed = normalizeAvatarBackgroundSlotDurations([0.05, 0.05, 10], 5.0, 0.4);
+  assert.deepEqual(skewed, [0.4, 0.4, 4.2]);
+  assert.equal(Math.round(skewed.reduce((a, b) => a + b, 0) * 1000) / 1000, 5.0);
+
+  // Normal balanced slots keep exact proportions and total
+  const balanced = normalizeAvatarBackgroundSlotDurations([2, 3, 5], 10.0, 0.4);
+  assert.deepEqual(balanced, [2, 3, 5]);
+});
+
+test("silent_reaction Cutout vanishes cleanly at splitSec, renders timed textOverlayBeats, supports silent (-an) and music-only muxing, and probes media duration", async () => {
+  // 1) buildTimedTextOverlayAss clamps overlapping beats at the same anchor and honors per-beat position
+  const ass = buildTimedTextOverlayAss(
+    [
+      { startSec: 0, endSec: 2.2, text: "POV: you found this tool", position: "top" },
+      { startSec: 1.5, endSec: 3.5, text: "Step 1: watch the demo", position: "top" },
+      { startSec: 1.5, endSec: 3.5, text: "No voice needed", position: "bottom" },
+    ],
+    { width: 1080, height: 1920, style: "bold-box" },
+  );
+  assert.match(ass, /Dialogue: 0,0:00:00\.00,0:00:01\.50,Caption,,0,0,0,,\{\\pos\(540,422\)\}POV: you found this tool/);
+  assert.match(ass, /Dialogue: 0,0:00:01\.50,0:00:03\.50,Caption,,0,0,0,,\{\\pos\(540,422\)\}Step 1: watch the demo/);
+  assert.match(ass, /Dialogue: 0,0:00:01\.50,0:00:03\.50,Caption,,0,0,0,,\{\\pos\(540,1498\)\}No voice needed/);
+
+  const dir = await mkdtemp(join(tmpdir(), "ugc-silent-reaction-test-"));
+  try {
+    // Bright orange-red presenter silhouette on chroma green so pixel presence is unmistakable
+    const reactionGreen = await makeSyntheticMp4(
+      dir,
+      "reaction-green.mp4",
+      "0x1ef60c",
+      "270x360",
+      2.0,
+      "drawbox=x=55:y=60:w=160:h=300:color=0xe85a20:t=fill",
+    );
+    const demoBg = await makeSyntheticMp4(dir, "demo-bg.mp4", "0x162448", "360x640", 3.4);
+    const musicMp3 = await makeSyntheticMp3(dir, "paired-music.mp3", 2.0);
+    const pngStill = await sharp({
+      create: { width: 320, height: 568, channels: 3, background: { r: 16, g: 24, b: 48 } },
+    })
+      .png()
+      .toBuffer();
+
+    // 2) probeMediaDurationSeconds measures MP4 accurately and returns null for stills / empty buffers
+    const probedDur = await probeMediaDurationSeconds(demoBg, "mp4");
+    assert.ok(probedDur !== null && probedDur >= 3.2 && probedDur <= 3.6, `Unexpected probed duration ${probedDur}`);
+    assert.equal(await probeMediaDurationSeconds(pngStill, "png"), null);
+    assert.equal(await probeMediaDurationSeconds(Buffer.alloc(0), "mp4"), null);
+
+    // 3) Silent-only output (masterAudioBuffer: null, musicAudioBuffer: null) + cutoutEndsAtSplit + textOverlayBeats
+    const silentOut = await composeCutoutAvatarExplainer({
+      avatarGreenVideoBuffer: reactionGreen,
+      backgroundSegments: [{ buffer: demoBg, kind: "video", extension: "mp4" }],
+      splitSec: 1.5,
+      layout: "bottom_right_fixed",
+      cutoutOutline: true,
+      cutoutEndsAtSplit: true,
+      cutoutWidthRatio: 0.48,
+      masterAudioBuffer: null,
+      musicAudioBuffer: null,
+      totalDurationSec: 3.4,
+      aspectRatio: "9:16",
+      words: [],
+      textOverlayBeats: [
+        { startSec: 0, endSec: 1.5, text: "Wait for this...", position: "top" },
+        { startSec: 1.6, endSec: 3.3, text: "Full screen demo!", position: "top" },
+      ],
+      burnCaptions: true,
+      captionStyle: "clean",
+    });
+
+    const silentPath = join(dir, "silent-cutout.mp4");
+    await import("node:fs/promises").then((fs) => fs.writeFile(silentPath, silentOut));
+
+    // Confirm zero audio streams (-an) on silent output
+    const { stdout: silentProbeJson } = await execFileAsync(
+      process.env.FFPROBE_PATH || "ffprobe",
+      ["-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json", silentPath],
+      { windowsHide: true },
+    );
+    const silentProbe = JSON.parse(silentProbeJson) as {
+      streams?: Array<{ codec_type?: string }>;
+      format?: { duration?: string };
+    };
+    assert.equal(
+      silentProbe.streams?.some((s) => s.codec_type === "audio"),
+      false,
+      "Expected silent cutout MP4 to have zero audio streams",
+    );
+    const silentDur = Number(silentProbe.format?.duration ?? 0);
+    assert.ok(silentDur >= 3.2 && silentDur <= 3.6, `Expected ~3.4s silent cutout, got ${silentDur}s`);
+
+    const sampleBottomRight = async (sec: number, tag: string) => {
+      const framePath = join(dir, `${tag}.png`);
+      await execFileAsync(
+        process.env.FFMPEG_PATH || "ffmpeg",
+        ["-nostdin", "-v", "error", "-y", "-ss", sec.toFixed(2), "-i", silentPath, "-frames:v", "1", framePath],
+        { windowsHide: true },
+      );
+      const { data, info } = await sharp(framePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const off = (Math.floor(info.height * 0.85) * info.width + Math.floor(info.width * 0.76)) * info.channels;
+      return { r: data[off]!, g: data[off + 1]!, b: data[off + 2]! };
+    };
+
+    const duringReaction = await sampleBottomRight(0.6, "during-reaction");
+    assert.ok(
+      duringReaction.r > 180 && duringReaction.r > duringReaction.b + 100,
+      `Expected orange-red reaction cutout in bottom-right at t=0.6s, got ${JSON.stringify(duringReaction)}`,
+    );
+
+    const afterSplit = await sampleBottomRight(2.4, "after-split");
+    assert.ok(
+      afterSplit.r < 60 && afterSplit.b > 40,
+      `Expected cutout to vanish cleanly at splitSec=1.5s leaving navy demo at t=2.4s, got ${JSON.stringify(afterSplit)}`,
+    );
+
+    // 4) Music-only output (masterAudioBuffer: null, musicAudioBuffer: musicMp3) loops short 2.0s music cleanly across 3.4s
+    const musicOut = await composeCutoutAvatarExplainer({
+      avatarGreenVideoBuffer: reactionGreen,
+      backgroundSegments: [{ buffer: demoBg, kind: "video", extension: "mp4" }],
+      splitSec: 1.5,
+      layout: "bottom_left_fixed",
+      cutoutOutline: false,
+      cutoutEndsAtSplit: true,
+      cutoutWidthRatio: 0.48,
+      masterAudioBuffer: null,
+      musicAudioBuffer: musicMp3,
+      musicVolume: 0.85,
+      totalDurationSec: 3.4,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+
+    const musicPath = join(dir, "music-cutout.mp4");
+    await import("node:fs/promises").then((fs) => fs.writeFile(musicPath, musicOut));
+    const { stdout: musicProbeJson } = await execFileAsync(
+      process.env.FFPROBE_PATH || "ffprobe",
+      ["-v", "error", "-show_entries", "stream=codec_type,codec_name:format=duration", "-of", "json", musicPath],
+      { windowsHide: true },
+    );
+    const musicProbe = JSON.parse(musicProbeJson) as {
+      streams?: Array<{ codec_type?: string; codec_name?: string }>;
+      format?: { duration?: string };
+    };
+    const audioStream = musicProbe.streams?.find((s) => s.codec_type === "audio");
+    assert.ok(audioStream && audioStream.codec_name === "aac", "Expected AAC audio stream on music-backed silent cutout");
+    const musicDur = Number(musicProbe.format?.duration ?? 0);
+    assert.ok(musicDur >= 3.2 && musicDur <= 3.6, `Expected ~3.4s music-backed cutout, got ${musicDur}s`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("composeSeamlessTalkAndDemo demoAudioMode='original' preserves trimmed demo's real audio at 1x between Hook and Outro (and handles silent demos)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ugc-orig-demo-audio-"));
+  try {
+    const hookClip = await makeSyntheticMp4(dir, "hook.mp4", "0xdc2626", "360x640", 1.4);
+    const outroClip = await makeSyntheticMp4(dir, "outro.mp4", "0xeab308", "360x640", 1.4);
+    const hookAudio = await makeSyntheticMp3(dir, "hook.mp3", 1.2);
+    const outroAudio = await makeSyntheticMp3(dir, "outro.mp3", 1.2);
+
+    // Build a 3.0s blue demo clip WITH its own loud 880Hz audio track
+    const demoWithAudioPath = join(dir, "demo-with-audio.mp4");
+    await execFileAsync(
+      process.env.FFMPEG_PATH || "ffmpeg",
+      [
+        "-nostdin",
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x1d4ed8:s=360x640:r=25:d=3.00",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=880:duration=3.00",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-preset",
+        "ultrafast",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        demoWithAudioPath,
+      ],
+      { windowsHide: true },
+    );
+    const demoWithAudioBuf = await readFile(demoWithAudioPath);
+
+    // Trim middle demo to [0.5s .. 2.5s] = 2.0s at 1.0x speed -> total expected: 1.2 + 2.0 + 1.2 = 4.4s
+    const stitched = await composeSeamlessTalkAndDemo({
+      demoAudioMode: "original",
+      hookVideoBuffer: hookClip,
+      hookDurationSec: 1.2,
+      hookAudioBuffer: hookAudio,
+      demoSegments: [
+        {
+          buffer: demoWithAudioBuf,
+          kind: "video",
+          extension: "mp4",
+          trimStartSec: 0.5,
+          trimEndSec: 2.5,
+        },
+      ],
+      demoDurationSec: 10,
+      outroVideoBuffer: outroClip,
+      outroDurationSec: 1.2,
+      outroAudioBuffer: outroAudio,
+      outroWords: [{ word: "Try", start: 0.1, end: 0.4 }, { word: "now", start: 0.5, end: 0.9 }],
+      totalDurationSec: 90,
+      aspectRatio: "9:16",
+      words: [{ word: "Wait", start: 0.1, end: 0.5 }],
+      burnCaptions: true,
+      captionStyle: "clean",
+    });
+
+    const outPath = join(dir, "sandwich-orig-audio.mp4");
+    await import("node:fs/promises").then((fs) => fs.writeFile(outPath, stitched));
+
+    // 1) Verify duration ~4.4s (1.2s Hook + 2.0s trimmed Demo at 1x + 1.2s Outro) and AAC 48kHz stereo audio
+    const { stdout: probeJson } = await execFileAsync(
+      process.env.FFPROBE_PATH || "ffprobe",
+      ["-v", "error", "-show_entries", "stream=codec_type,codec_name,sample_rate,channels:format=duration", "-of", "json", outPath],
+      { windowsHide: true },
+    );
+    const probe = JSON.parse(probeJson) as {
+      streams?: Array<{ codec_type?: string; codec_name?: string; sample_rate?: string; channels?: number }>;
+      format?: { duration?: string };
+    };
+    const audioStream = probe.streams?.find((s) => s.codec_type === "audio");
+    assert.ok(audioStream && audioStream.codec_name === "aac");
+    assert.equal(audioStream.sample_rate, "48000");
+    assert.equal(audioStream.channels, 2);
+    const totalDur = Number(probe.format?.duration ?? 0);
+    assert.ok(totalDur >= 4.2 && totalDur <= 4.7, `Expected ~4.4s stitched output, got ${totalDur}s`);
+
+    // 2) Verify video segment colors: t=0.5s red Hook, t=2.2s blue Demo, t=3.8s yellow Outro
+    const sampleCenter = async (sec: number, tag: string) => {
+      const framePath = join(dir, `${tag}.png`);
+      await execFileAsync(
+        process.env.FFMPEG_PATH || "ffmpeg",
+        ["-nostdin", "-v", "error", "-y", "-ss", sec.toFixed(2), "-i", outPath, "-frames:v", "1", framePath],
+        { windowsHide: true },
+      );
+      const { data, info } = await sharp(framePath).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const off = (Math.floor(info.height * 0.25) * info.width + Math.floor(info.width * 0.5)) * info.channels;
+      return { r: data[off]!, g: data[off + 1]!, b: data[off + 2]! };
+    };
+    const hookRgb = await sampleCenter(0.5, "hook");
+    assert.ok(hookRgb.r > 180 && hookRgb.b < 80, `Expected red Hook at 0.5s, got ${JSON.stringify(hookRgb)}`);
+    const demoRgb = await sampleCenter(2.2, "demo");
+    assert.ok(demoRgb.b > 160 && demoRgb.r < 80, `Expected blue Demo at 2.2s, got ${JSON.stringify(demoRgb)}`);
+    const outroRgb = await sampleCenter(3.8, "outro");
+    assert.ok(outroRgb.r > 180 && outroRgb.g > 150 && outroRgb.b < 80, `Expected yellow Outro at 3.8s, got ${JSON.stringify(outroRgb)}`);
+
+    // 3) Verify demo's original audio is genuinely audible (not muted!) during t=1.5s..2.9s
+    const { stderr: volStderr } = await execFileAsync(
+      process.env.FFMPEG_PATH || "ffmpeg",
+      ["-nostdin", "-y", "-ss", "1.50", "-t", "1.40", "-i", outPath, "-af", "volumedetect", "-f", "null", "-"],
+      { windowsHide: true },
+    );
+    const meanMatch = volStderr.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/i);
+    assert.ok(meanMatch, `Expected volumedetect output, got: ${volStderr}`);
+    const meanDb = Number(meanMatch[1]);
+    assert.ok(meanDb > -30, `Expected audible original demo audio (> -30 dB), got ${meanDb} dB`);
+
+    // 4) Silent demo video (no audio track) + static image still stitches cleanly without FFmpeg failure
+    const silentDemoClip = await makeSyntheticMp4(dir, "silent-demo.mp4", "0x15803d", "360x640", 1.0);
+    const slidePng = await sharp({
+      create: { width: 360, height: 640, channels: 3, background: { r: 30, g: 41, b: 59 } },
+    })
+      .png()
+      .toBuffer();
+    const silentStitched = await composeSeamlessTalkAndDemo({
+      demoAudioMode: "original",
+      hookVideoBuffer: hookClip,
+      hookDurationSec: 1.2,
+      hookAudioBuffer: hookAudio,
+      demoSegments: [
+        { buffer: silentDemoClip, kind: "video", extension: "mp4" },
+        { buffer: slidePng, kind: "image", extension: "png", durationSeconds: 1.0 },
+      ],
+      demoDurationSec: 10,
+      totalDurationSec: 90,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+    const silentDur = readMp4DurationSeconds(silentStitched);
+    assert.ok(silentDur >= 2.9 && silentDur <= 3.5, `Expected ~3.2s talk_demo with silent demo + slide, got ${silentDur}s`);
+
+    // 5) Explicit user playbackSpeed: 2 on original-audio 3.0s demo compresses to 1.5s with audible pitch-preserving atempo=2.0
+    const spedOrigStitched = await composeSeamlessTalkAndDemo({
+      demoAudioMode: "original",
+      hookVideoBuffer: hookClip,
+      hookDurationSec: 1.2,
+      hookAudioBuffer: hookAudio,
+      demoSegments: [
+        {
+          buffer: demoWithAudioBuf,
+          kind: "video",
+          extension: "mp4",
+          playbackSpeed: 2,
+        },
+      ],
+      demoDurationSec: 10,
+      outroVideoBuffer: outroClip,
+      outroDurationSec: 1.2,
+      outroAudioBuffer: outroAudio,
+      totalDurationSec: 90,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+    const spedOrigPath = join(dir, "sandwich-orig-audio-2x.mp4");
+    await import("node:fs/promises").then((fs) => fs.writeFile(spedOrigPath, spedOrigStitched));
+    const spedOrigDur = readMp4DurationSeconds(spedOrigStitched);
+    assert.ok(spedOrigDur >= 3.6 && spedOrigDur <= 4.2, `Expected ~3.9s (1.2 + 1.5 at 2x + 1.2), got ${spedOrigDur}s`);
+    const { stderr: spedVolStderr } = await execFileAsync(
+      process.env.FFMPEG_PATH || "ffmpeg",
+      ["-nostdin", "-y", "-ss", "1.40", "-t", "1.00", "-i", spedOrigPath, "-af", "volumedetect", "-f", "null", "-"],
+      { windowsHide: true },
+    );
+    const spedMeanMatch = spedVolStderr.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/i);
+    assert.ok(spedMeanMatch && Number(spedMeanMatch[1]) > -30, `Expected audible 2x original demo audio, got: ${spedVolStderr}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("composeCutoutAvatarExplainer supports optional keepBackgroundAudio in both Talking Cutout (mixed under voice) and Silent reaction Cutout (solo demo sound + 2x atempo)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ugc-cutout-demo-audio-test-"));
+  try {
+    const avatarGreen = await makeSyntheticMp4(
+      dir,
+      "avatar-green.mp4",
+      "0x1ef60c",
+      "270x360",
+      2.2,
+      "drawbox=x=95:y=90:w=80:h=250:color=0xd8a080:t=fill",
+    );
+    const demoWithAudioPath = join(dir, "cutout-demo-audio.mp4");
+    await execFileAsync(
+      process.env.FFMPEG_PATH || "ffmpeg",
+      [
+        "-nostdin",
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x1e3a8a:s=360x640:r=25:d=4.00",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=660:duration=4.00",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-preset",
+        "ultrafast",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        demoWithAudioPath,
+      ],
+      { windowsHide: true },
+    );
+    const demoWithAudioBuf = await readFile(demoWithAudioPath);
+    const masterAudio = await makeSyntheticMp3(dir, "voice.mp3", 2.0);
+
+    // 1) Talking Cutout + keepBackgroundAudio mixes presenter voice + background demo audio cleanly
+    const mixedBuf = await composeCutoutAvatarExplainer({
+      avatarGreenVideoBuffer: avatarGreen,
+      backgroundSegments: [{ buffer: demoWithAudioBuf, kind: "video", extension: "mp4" }],
+      splitSec: 0,
+      layout: "bottom_right_fixed",
+      masterAudioBuffer: masterAudio,
+      keepBackgroundAudio: true,
+      totalDurationSec: 2.0,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+    const mixedPath = join(dir, "cutout-mixed.mp4");
+    await import("node:fs/promises").then((fs) => fs.writeFile(mixedPath, mixedBuf));
+    const mixedDur = readMp4DurationSeconds(mixedBuf);
+    assert.ok(mixedDur >= 1.8 && mixedDur <= 2.3, `Expected ~2.0s mixed cutout, got ${mixedDur}s`);
+    const { stderr: mixedVol } = await execFileAsync(
+      process.env.FFMPEG_PATH || "ffmpeg",
+      ["-nostdin", "-y", "-i", mixedPath, "-af", "volumedetect", "-f", "null", "-"],
+      { windowsHide: true },
+    );
+    const mixedDbMatch = mixedVol.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/i);
+    assert.ok(mixedDbMatch && Number(mixedDbMatch[1]) > -30, `Expected audible mixed audio, got ${mixedVol}`);
+
+    // 2) Silent reaction Cutout + keepBackgroundAudio + playbackSpeed: 2 uses demo's own sound via atempo=2.0
+    const silentDemoAudioBuf = await composeCutoutAvatarExplainer({
+      avatarGreenVideoBuffer: avatarGreen,
+      backgroundSegments: [{ buffer: demoWithAudioBuf, kind: "video", extension: "mp4", playbackSpeed: 2 }],
+      splitSec: 1.0,
+      layout: "bottom_right_fixed",
+      cutoutEndsAtSplit: true,
+      masterAudioBuffer: null,
+      musicAudioBuffer: null,
+      keepBackgroundAudio: true,
+      totalDurationSec: 2.0,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+    const silentDemoAudioPath = join(dir, "cutout-silent-demo-sound.mp4");
+    await import("node:fs/promises").then((fs) => fs.writeFile(silentDemoAudioPath, silentDemoAudioBuf));
+    const { stderr: soloVol } = await execFileAsync(
+      process.env.FFMPEG_PATH || "ffmpeg",
+      ["-nostdin", "-y", "-i", silentDemoAudioPath, "-af", "volumedetect", "-f", "null", "-"],
+      { windowsHide: true },
+    );
+    const soloDbMatch = soloVol.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/i);
+    assert.ok(soloDbMatch && Number(soloDbMatch[1]) > -30, `Expected audible solo demo audio in silent cutout, got ${soloVol}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("composeSeamlessTalkAndDemo stitches ReAPI native-audio Hook + trimmed original-audio Demo + native-audio Outro with omitted external audio buffers", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ugc-reapi-orig-stitch-test-"));
+  try {
+    const makeVideoWithTone = async (name: string, color: string, freqHz: number, durSec: number) => {
+      const out = join(dir, name);
+      await execFileAsync(
+        process.env.FFMPEG_PATH || "ffmpeg",
+        [
+          "-nostdin",
+          "-v",
+          "error",
+          "-y",
+          "-f",
+          "lavfi",
+          "-i",
+          `color=c=${color}:s=360x640:r=25:d=${durSec.toFixed(2)}`,
+          "-f",
+          "lavfi",
+          "-i",
+          `sine=frequency=${freqHz}:duration=${durSec.toFixed(2)}`,
+          "-c:v",
+          "libx264",
+          "-pix_fmt",
+          "yuv420p",
+          "-preset",
+          "ultrafast",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          out,
+        ],
+        { windowsHide: true },
+      );
+      return readFile(out);
+    };
+
+    const reapiHookClip = await makeVideoWithTone("reapi-hook.mp4", "0xcc3333", 440, 1.4);
+    const demoOrigClip = await makeVideoWithTone("demo-orig.mp4", "0x2255cc", 660, 3.0);
+    const reapiOutroClip = await makeVideoWithTone("reapi-outro.mp4", "0xddaa22", 520, 1.2);
+
+    // Omitting hookAudioBuffer & outroAudioBuffer uses each ReAPI clip's native audio stream!
+    // Demo trimmed 0.5..2.0 (1.5s) at 1.5x -> 1.0s => total ~3.6s (1.4 + 1.0 + 1.2)
+    const stitched = await composeSeamlessTalkAndDemo({
+      demoAudioMode: "original",
+      hookVideoBuffer: reapiHookClip,
+      hookDurationSec: 1.4,
+      demoSegments: [
+        {
+          buffer: demoOrigClip,
+          kind: "video",
+          extension: "mp4",
+          trimStartSec: 0.5,
+          trimEndSec: 2.0,
+          playbackSpeed: 1.5,
+        },
+      ],
+      demoDurationSec: 10,
+      outroVideoBuffer: reapiOutroClip,
+      outroDurationSec: 1.2,
+      totalDurationSec: 90,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+
+    const outPath = join(dir, "reapi-sandwich.mp4");
+    await import("node:fs/promises").then((fs) => fs.writeFile(outPath, stitched));
+    const totalDur = readMp4DurationSeconds(stitched);
+    assert.ok(totalDur >= 3.3 && totalDur <= 3.9, `Expected ~3.6s ReAPI stitched sandwich, got ${totalDur}s`);
+
+    // Verify all 3 segments carry audible sound (> -30 dB)
+    for (const [label, startSec, spanSec] of [
+      ["hook", "0.20", "0.90"],
+      ["demo", "1.60", "0.60"],
+      ["outro", "2.60", "0.80"],
+    ] as const) {
+      const { stderr } = await execFileAsync(
+        process.env.FFMPEG_PATH || "ffmpeg",
+        ["-nostdin", "-y", "-ss", startSec, "-t", spanSec, "-i", outPath, "-af", "volumedetect", "-f", "null", "-"],
+        { windowsHide: true },
+      );
+      const match = stderr.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/i);
+      assert.ok(match && Number(match[1]) > -30, `Expected audible ${label} segment, got: ${stderr}`);
+    }
+
+    // Silent video-only hook clip with omitted hookAudioBuffer still succeeds via anullsrc fallback
+    const silentHookClip = await makeSyntheticMp4(dir, "silent-hook.mp4", "0x333333", "360x640", 1.2);
+    const silentFallbackOut = await composeSeamlessTalkAndDemo({
+      demoAudioMode: "original",
+      hookVideoBuffer: silentHookClip,
+      hookDurationSec: 1.2,
+      demoSegments: [{ buffer: demoOrigClip, kind: "video", extension: "mp4", trimStartSec: 0, trimEndSec: 1.2 }],
+      demoDurationSec: 10,
+      totalDurationSec: 90,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+    const fallbackDur = readMp4DurationSeconds(silentFallbackOut);
+    assert.ok(fallbackDur >= 2.1 && fallbackDur <= 2.7, `Expected ~2.4s fallback talk_demo, got ${fallbackDur}s`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Cutout green-screen validation blocks opaque-box fallback, normalizes PNG, and loops Silent Reaction when staying on screen", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "ugc-cutout-gs-guard-"));
+  try {
+    // 1) Image green-screen check passes clean #00FF00 corners and rejects dark room corners
+    const validGreenJpg = await sharp({
+      create: { width: 120, height: 160, channels: 3, background: { r: 0, g: 255, b: 0 } },
+    })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+    const validCheck = await inspectGreenScreenImageBuffer(validGreenJpg);
+    assert.equal(validCheck.valid, true);
+    assert.equal(validCheck.greenCorners, 4);
+    const pngOut = await normalizeCutoutPortraitToPng(validGreenJpg);
+    assert.equal(pngOut[0], 0x89);
+    assert.equal(pngOut[1], 0x50);
+
+    const darkRoomJpg = await sharp({
+      create: { width: 120, height: 160, channels: 3, background: { r: 28, g: 30, b: 36 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const badCheck = await inspectGreenScreenImageBuffer(darkRoomJpg);
+    assert.equal(badCheck.valid, false);
+    assert.equal(badCheck.greenCorners, 0);
+
+    // 2) composeCutoutAvatarExplainer rejects non-green avatar video instead of pasting an opaque box
+    const badAvatarVideo = await makeSyntheticMp4(dir, "dark-room-avatar.mp4", "0x24262b", "240x320", 1.5);
+    const bgVideo = await makeSyntheticMp4(dir, "bg-demo.mp4", "0x2244aa", "360x640", 3.0);
+    await assert.rejects(
+      () =>
+        composeCutoutAvatarExplainer({
+          avatarGreenVideoBuffer: badAvatarVideo,
+          backgroundSegments: [{ buffer: bgVideo, kind: "video", extension: "mp4" }],
+          splitSec: 1.5,
+          layout: "bottom_right_fixed",
+          cutoutEndsAtSplit: true,
+          masterAudioBuffer: null,
+          totalDurationSec: 3.0,
+          aspectRatio: "9:16",
+          words: [],
+          burnCaptions: false,
+        }),
+      /did not preserve a clean green screen/i,
+    );
+
+    // 3) Silent Reaction with cutoutEndsAtSplit: false loops short green clip smoothly over full demo
+    const shortGreenAvatar = await makeSyntheticMp4(dir, "short-green.mp4", "0x1ef60c", "240x320", 1.0);
+    const loopedBuf = await composeCutoutAvatarExplainer({
+      avatarGreenVideoBuffer: shortGreenAvatar,
+      backgroundSegments: [{ buffer: bgVideo, kind: "video", extension: "mp4" }],
+      splitSec: 1.0,
+      layout: "bottom_right_fixed",
+      cutoutEndsAtSplit: false,
+      masterAudioBuffer: null,
+      totalDurationSec: 2.6,
+      aspectRatio: "9:16",
+      words: [],
+      burnCaptions: false,
+    });
+    const loopedDur = readMp4DurationSeconds(loopedBuf);
+    assert.ok(loopedDur >= 2.4 && loopedDur <= 2.9, `Expected ~2.6s looped silent cutout, got ${loopedDur}s`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

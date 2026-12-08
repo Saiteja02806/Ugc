@@ -51,6 +51,7 @@ export type CharacterJobStatusResponse = {
     status: BackgroundJobStatus;
     isTerminal: boolean;
     error: string | null;
+    retryable?: boolean;
     output: null | {
       url: string;
       mediaAssetId: string;

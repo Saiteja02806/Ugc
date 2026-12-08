@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 
 import { logger } from "../logger.js";
+import { sanitizeAvatarOnCameraSceneCue } from "./talking-head-avatar-job.js";
 
 export type TalkingHeadAutoSceneProfile = {
   sceneSummary: string;
@@ -112,7 +113,7 @@ export const TALKING_HEAD_AUTO_SCENE_PROFILES: Readonly<
   },
   "talking-katiemeidt8": {
     sceneSummary: "Seated at an indoor desk.",
-    propsLocked: "Clear glass or cup resting on the desk (and small plain packet only if visible in Image 1).",
+    propsLocked: "Clear water cup and blue flavor squeeze bottle resting on the desk (only if visible in Image 1).",
     cameraStyle: "Steady desk-height camera framing.",
     defaultEnergy: "Candid hot-take explainer energy with natural chest-height open-palm gestures above the desk.",
   },
@@ -196,7 +197,7 @@ export function buildTalkingHeadAutoStage2Prompt(
   const profile = getTalkingHeadAutoSceneProfile(input.referenceId);
   const customScenePrompt =
     typeof input.referenceScenePrompt === "string" && input.referenceScenePrompt.trim()
-      ? input.referenceScenePrompt.replace(/\s+/gu, " ").trim().slice(0, 420)
+      ? sanitizeAvatarOnCameraSceneCue(input.referenceScenePrompt).slice(0, 420)
       : "";
   const customStyle =
     typeof input.deliveryStyle === "string" && input.deliveryStyle.trim()
@@ -284,7 +285,7 @@ export function buildTalkingHeadPersonalizerUserPrompt(
   const profile = getTalkingHeadAutoSceneProfile(input.referenceId);
   const customScenePrompt =
     typeof input.referenceScenePrompt === "string" && input.referenceScenePrompt.trim()
-      ? input.referenceScenePrompt.replace(/\s+/gu, " ").trim().slice(0, 420)
+      ? sanitizeAvatarOnCameraSceneCue(input.referenceScenePrompt).slice(0, 420)
       : "";
   const wordCount = input.script.trim().split(/\s+/u).filter(Boolean).length;
   const lines = [

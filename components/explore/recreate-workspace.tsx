@@ -32,7 +32,7 @@ export { fetchRecreateReferences } from "@/lib/explore/reference-catalog-client"
 import { imagePickerThumbnailUrl } from "@/lib/media/image-picker";
 import { cn } from "@/lib/utils";
 import { getReferenceSource, referenceSourceLabel } from "@/lib/explore/reference-source-link";
-import { filterReferenceViews, formatReferenceViews, FREE_VIDEO_REFERENCE_LIMIT, getForYourAppLabel, isReferenceFeedLocked, referenceViewCount, sortReferenceViews, videoReferencePreview, type DetectedProductFit, type ExploreFeedFocus, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
+import { applyProductFitFeedOrder, filterReferenceViews, formatReferenceViews, FREE_VIDEO_REFERENCE_LIMIT, getCachedDetectedProductFit, getForYourAppLabel, isReferenceFeedLocked, referenceViewCount, sortReferenceViews, subscribeDetectedProductFit, videoReferencePreview, type DetectedProductFit, type ExploreFeedFocus, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
 import { ReferenceFeedUpgrade, useFullVideoReferenceFeed } from "./reference-feed-upgrade";
 
 const GALLERY_GRID = layout.galleryGrid;
@@ -45,6 +45,9 @@ export function RecreateWorkspace({ previewReferences, initialGenerationMode = "
   const feedAccess = useFullVideoReferenceFeed();
   const [viewSort, setViewSort] = useState<ReferenceViewSort>("highest");
   const [viewFilter, setViewFilter] = useState<ReferenceViewFilter>("all");
+  const [, bumpProductFitTick] = useState(0);
+  useEffect(() => subscribeDetectedProductFit(() => bumpProductFitTick((tick) => tick + 1)), []);
+  const detectedProductFit = getCachedDetectedProductFit(user?.uid);
   const referencesQuery = useQuery({
     enabled: !localPreview && !authLoading && Boolean(user),
     gcTime: 60 * 60 * 1_000,
@@ -76,11 +79,13 @@ export function RecreateWorkspace({ previewReferences, initialGenerationMode = "
   const references = useMemo(() => referenceData.filter(item => !isRemovedWallTextReference(item.id)), [referenceData]);
   const categories = useMemo(() => referenceCategories(references, format), [format, references]);
   const filtered = useMemo(() => {
-    const gallery = videoReferencePreview(filterReferences(references, format, []), feedAccess.unlimited, format);
+    const gallery = filterReferences(references, format, []);
     const matching = filterReferences(gallery, format, selectedCategories);
     const ordered = orderReferenceGallery(matching, format);
-    return format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
-  }, [format, references, selectedCategories, feedAccess.unlimited, viewFilter, viewSort]);
+    const viewOrdered = format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
+    const fitOrdered = applyProductFitFeedOrder(viewOrdered, { detectedProductFit, focus: "all" });
+    return videoReferencePreview(fitOrdered, feedAccess.unlimited, format, { preserveOrder: true });
+  }, [format, references, selectedCategories, feedAccess.unlimited, viewFilter, viewSort, detectedProductFit]);
   const loading = !localPreview && (authLoading || referencesQuery.isFetching && !referencesQuery.data);
   const ready = localPreview || referencesQuery.isSuccess;
 

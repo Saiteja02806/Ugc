@@ -6,7 +6,12 @@ import {
   OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL,
   OPENROUTER_SEEDREAM_IMAGE_MODEL,
 } from "./openrouter-seedream-image.js";
-import { ProviderRequestNotSubmittedError } from "./generation-provider.js";
+import {
+  ProviderInsufficientCreditsError,
+  ProviderRequestNotSubmittedError,
+  persistProviderSubmissionFailure,
+} from "./generation-provider.js";
+import type { SupabaseJobStore } from "./supabase.js";
 
 const apiKey = "private-image-test-key";
 const input = { prompt: "A candid adult creator in natural window light.", aspectRatio: "9:16" as const };
@@ -128,5 +133,56 @@ test("missing MIME and usage are optional; valid JPEG and WebP also pass to outp
       String(url).endsWith("/key") ? json({ data: {} }) : json({ data: [{ b64_json: bytes.toString("base64") }] }) });
     assert.deepEqual(result.buffer, bytes);
     assert.equal(result.costUsd, undefined);
+  }
+});
+
+test("GET /key HTTP 402 and balance rejections remain non-retryable ProviderRequestNotSubmittedError and classify as PROVIDER_INSUFFICIENT_CREDITS", async () => {
+  for (const [status, body] of [
+    [402, { error: { message: "Payment required" } }],
+    [429, { error: { code: "credit_balance_exhausted", message: "429 You have no credits remaining." } }],
+    [200, { data: { limit_remaining: 0.001 } }],
+  ] as const) {
+    let caughtError: unknown;
+    await assert.rejects(
+      generateOpenRouterSeedreamImage(input, {
+        apiKey,
+        fetchImpl: async (_url, init) => {
+          assert.notEqual(init?.method, "POST");
+          return json(body, status);
+        },
+      }),
+      (error: unknown) => {
+        caughtError = error;
+        return (
+          error instanceof ProviderRequestNotSubmittedError &&
+          error.retryable === false &&
+          error.code === "insufficient_credits"
+        );
+      },
+    );
+
+    const recorded: Array<{ errorCode: string; retryAllowed: boolean }> = [];
+    const store = {
+      async markGenerationProviderFailed(params: { errorCode: string; retryAllowed: boolean }) {
+        recorded.push({ errorCode: params.errorCode, retryAllowed: params.retryAllowed });
+      },
+      async markGenerationProviderSubmissionUncertain() {
+        assert.fail("must not mark uncertain");
+      },
+    } as unknown as SupabaseJobStore;
+    await assert.rejects(
+      persistProviderSubmissionFailure({
+        error: caughtError,
+        jobId: "job-seedream-402",
+        operationKey: "seedream-image",
+        store,
+      }),
+      (failure) =>
+        failure instanceof ProviderInsufficientCreditsError &&
+        failure.code === "PROVIDER_INSUFFICIENT_CREDITS",
+    );
+    assert.deepEqual(recorded, [
+      { errorCode: "PROVIDER_INSUFFICIENT_CREDITS", retryAllowed: false },
+    ]);
   }
 });

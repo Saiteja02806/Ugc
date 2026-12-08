@@ -31,6 +31,8 @@ import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { withReadDeadline } from "@/lib/http/read-deadline";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
 import { useAuth } from "@/contexts/auth-context";
+import { useBillingSubscription } from "@/components/billing/use-billing-subscription";
+import { isPaidBillingPlan } from "@/lib/billing/policy";
 import { useAccountTimeZone } from "@/components/providers/account-timezone-provider";
 import { useDeviceTimeFormat } from "@/components/scheduling/use-device-time-format";
 import { getDefaultAccountScheduleSlot } from "@/lib/scheduling/account-timezone";
@@ -209,6 +211,13 @@ const tabLabels: Record<ScheduleTab, string> = {
 
 export function SchedulingWorkspace() {
   const { user } = useAuth();
+  const billingSubscription = useBillingSubscription();
+  const showFreeSchedulingNotice = Boolean(
+    billingSubscription.isSuccess &&
+      billingSubscription.data &&
+      !(billingSubscription.data.isActive && isPaidBillingPlan(billingSubscription.data.planKey)) &&
+      billingSubscription.data.trial?.status !== "active",
+  );
   const accountTimezone = useAccountTimeZone();
   const tiktokBetaEnabled = hasTikTokBetaAccess(user);
   const youtubeBetaEnabled = hasYouTubeBetaAccess(user);
@@ -1365,6 +1374,23 @@ export function SchedulingWorkspace() {
       </header>
 
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 pt-7">
+        {showFreeSchedulingNotice ? (
+          <div
+            data-scheduling-free-plan-notice
+            role="note"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-card-muted/60 px-4 py-3 text-sm text-foreground"
+          >
+            <span>
+              Scheduling and publishing posts requires a paid plan. You can still connect an account and preview your calendar here.
+            </span>
+            <Link
+              href="/pricing"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-foreground px-3.5 text-xs font-semibold text-background transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              Upgrade plan
+            </Link>
+          </div>
+        ) : null}
         {actionNotice ? (
           <div
             role="status"

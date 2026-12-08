@@ -117,7 +117,14 @@ export function videoObjectJsonLd(video: BrandYouTubeVideo) {
   };
 }
 
-export function articleJsonLd(input: { path: string; headline: string; description: string; imagePath: string; datePublished?: string }) {
+export function articleJsonLd(input: {
+  path: string;
+  headline: string;
+  description: string;
+  imagePath: string;
+  datePublished?: string;
+  dateModified?: string;
+}) {
   const url = new URL(input.path, publicOrigin).href;
   return {
     "@type": "Article",
@@ -126,6 +133,7 @@ export function articleJsonLd(input: { path: string; headline: string; descripti
     mainEntityOfPage: url,
     image: new URL(input.imagePath, publicOrigin).href,
     ...(input.datePublished ? { datePublished: input.datePublished } : {}),
+    ...(input.dateModified ? { dateModified: input.dateModified } : {}),
     author: {
       "@type": "Organization",
       name: "Vidmake",

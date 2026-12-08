@@ -16,6 +16,7 @@ export function getTalkingHeadReferences(): TalkingHeadReference[] {
     } : {}),
     ...(staticFormat ? {
       workflowRecipe: staticFormat.workflowRecipe,
+      ...(staticFormat.productFit ? { productFit: staticFormat.productFit } : {}),
       ...(staticFormat.silentDemo ? { silentDemo: true as const } : {}),
       ...(staticFormat.script || staticFormat.blueprint
         ? {

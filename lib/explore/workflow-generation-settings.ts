@@ -57,7 +57,11 @@ export function normalizeWorkflowGenerationSettings(
   return {
     model,
     duration: supportedDurations.includes(duration) ? duration : supportedDurations.includes(5) ? 5 : supportedDurations[0],
-    resolution: supportedResolutions.includes(resolution) ? resolution : supportedResolutions[0] ?? "720p",
+    resolution: supportedResolutions.includes(resolution)
+      ? resolution
+      : supportedResolutions.includes("720p")
+        ? "720p"
+        : supportedResolutions[0] ?? "720p",
     quantity: parseAIStudioGenerationQuantity(draft.quantity),
     aspectRatio: parseAIStudioVideoAspectRatio(draft.aspectRatio),
   };

@@ -1027,6 +1027,90 @@ test("worker finish-explore-video resolves DB paired audio via backgroundJobId f
     });
     assert.equal(customAudio.finishOpts.referenceAudioPath, undefined, "Explicit draft.backgroundAssetId skips DB paired fallback");
     assert.ok(customAudio.finishOpts.backgroundMusicPath, "Explicit draft.backgroundAssetId stays intact");
+
+    // Case F: Muted DB Hook (rawMeta.generateAudio === false) WITH draft.editing enabled keeps paired MP3!
+    const mutedWithEditsAndRef = await runScenario({
+      sourceMeta: { exploreReferenceId: "hook-db-closure", generateAudio: false, exploreFormat: "hook" },
+      draftPatch: { editing: { version: 1, trimStartMs: 0, trimEndMs: 3500, musicVolume: 0.4, overlays: [] } },
+    });
+    assert.ok(mutedWithEditsAndRef.finishOpts.referenceAudioPath, "Muted DB Hook with exploreReferenceId + draft.editing retains paired MP3");
+
+    // Case G: Muted DB Hook via backgroundJobId fallback WITH draft.editing enabled keeps paired MP3!
+    const mutedWithEditsFallback = await runScenario({
+      sourceMeta: { backgroundJobId: id(50), generateAudio: false, exploreFormat: "hook" },
+      jobInput: { exploreFormat: "hook", referenceType: "hook", referenceId: "hook-db-closure", generateAudio: false },
+      draftPatch: { editing: { version: 1, trimStartMs: 0, trimEndMs: 3500, musicVolume: 0.4, overlays: [] } },
+    });
+    assert.ok(mutedWithEditsFallback.finishOpts.referenceAudioPath, "Muted DB Hook via backgroundJobId + draft.editing retains paired MP3");
+
+    // Case H: Muted DB Hook with editing.musicVolume === 0 stays suppressed!
+    const mutedMusicZero = await runScenario({
+      sourceMeta: { exploreReferenceId: "hook-db-closure", generateAudio: false, exploreFormat: "hook" },
+      draftPatch: { editing: { version: 1, trimStartMs: 0, trimEndMs: 3500, musicVolume: 0, overlays: [] } },
+    });
+    assert.equal(mutedMusicZero.finishOpts.referenceAudioPath, undefined, "editing.musicVolume === 0 suppresses paired MP3");
+
+    // Case I: recoverPendingSchedule rethrows permanent 4xx / missing-config errors directly, retries transient errors
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Schedule finalization failed (HTTP 400): bad payload")), true);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Schedule finalization failed (HTTP 401): unauthorized")), true);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Schedule finalization failed (HTTP 403): forbidden")), true);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Schedule finalization failed (HTTP 404): not found")), true);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Schedule finalization failed (HTTP 409): conflict")), true);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Missing UGC_INTERNAL_APP_URL")), true);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Set UGC_INTERNAL_SCHEDULING_SECRET")), true);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Response lost")), false);
+    assert.equal(finishJobMod.isPermanentScheduleFinalizationError(new Error("Schedule finalization failed (HTTP 503): unavailable")), false);
+
+    // End-to-end completed recovery through runFinishExploreVideoJob
+    const runRecovery = async (scheduleError) => {
+      const reqKey = id(77);
+      const outAssetId = id(78);
+      const job = {
+        id: id(79),
+        user_id: "user-1",
+        job_type: "render_demo_video",
+        project_id: "explore",
+        idempotency_key: `explore-finish:${reqKey}`,
+        claim_token: "claim-79",
+        input_json: { version: 1, userId: "user-1", requestKey: reqKey, fingerprint: "fp-79", outputAssetId: outAssetId },
+      };
+      const deps = {
+        store: {
+          read: async () => ({
+            id: id(80),
+            user_id: "user-1",
+            job_id: job.id,
+            request_key: reqKey,
+            fingerprint: "fp-79",
+            output_asset_id: outAssetId,
+            status: "completed",
+            draft: { kind: "hook", sourceAssetId: id(81) },
+            transcript: null,
+          }),
+          asset: async () => ({ id: outAssetId, storage_key: "explore/finishes/out.mp4", metadata: {} }),
+          claimSpeech: async () => {},
+          saveSpeech: async () => {},
+          finalize: async () => {},
+          hasPendingSchedule: async () => true,
+        },
+        storage: { existing: async () => null, download: async () => {}, upload: async () => ({ storageKey: "", url: "" }) },
+        finish: async () => { throw new Error("Must not re-render completed video"); },
+        finalizeSchedule: async () => { throw scheduleError; },
+      };
+      await finishJobMod.runFinishExploreVideoJob(job, { checkpoint: async () => {} }, deps);
+    };
+    await assert.rejects(
+      () => runRecovery(new Error("Schedule finalization failed (HTTP 400): bad request")),
+      (err) => !/schedule confirmation will be recovered/i.test(err.message) && /HTTP 400/.test(err.message),
+    );
+    await assert.rejects(
+      () => runRecovery(new Error("Missing UGC_INTERNAL_APP_URL")),
+      (err) => !/schedule confirmation will be recovered/i.test(err.message) && /Missing UGC_INTERNAL_APP_URL/.test(err.message),
+    );
+    await assert.rejects(
+      () => runRecovery(new Error("Response lost")),
+      (err) => /schedule confirmation will be recovered/i.test(err.message),
+    );
   } finally {
     if (prevBucket === undefined) delete process.env.GCP_STORAGE_BUCKET; else process.env.GCP_STORAGE_BUCKET = prevBucket;
     if (prevBase === undefined) delete process.env.GCP_STORAGE_PUBLIC_BASE_URL; else process.env.GCP_STORAGE_PUBLIC_BASE_URL = prevBase;

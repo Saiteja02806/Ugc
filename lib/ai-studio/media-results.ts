@@ -102,6 +102,7 @@ function getVideoModelLabel(metadata: MediaAsset["metadata"]) {
   const model = getMetadataString(metadata, "model");
 
   if (model === "heygen_avatar_6") return "Avatar 6";
+  if (model === "magi_2") return "MAGI-2";
   if (model === "kling_motion_control") return "Kling Motion Control";
   if (model === "kling_4_0") return "Kling 4.0";
   if (model === "kling_3_0") return "Kling 3.0";

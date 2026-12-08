@@ -1,9 +1,39 @@
 import { createHash, randomUUID } from "node:crypto";
 
 export const HOOK_BUNDLE_LIMIT = 100;
-export const HOOK_BUNDLE_STATE_KEY = "resources/hook-video-bundle/v1/downloads.json";
+export const HOOK_BUNDLE_BATCH = 2;
+export const HOOK_BUNDLE_FILENAME = "Vidmake-Hook-Video-Bundle.zip";
+export const HOOK_BUNDLE_STATE_KEY = "resources/hook-video-bundle/v2/downloads.json";
+export const HOOK_BUNDLE_ENTRY_NAME_PATTERN =
+  /^(?:Hook-\d{3}\.mp4|[A-Z][a-z]+\/[A-Z][a-z]+-\d{2}-[A-Z][a-z]+\.mp4)$/;
+export const hookBundleArchiveKey = (bundleHash: string) => {
+  if (!/^[a-f0-9]{64}$/.test(bundleHash)) throw new Error("Invalid bundle hash.");
+  return `resources/hook-video-bundle/v2/archives/${bundleHash}.zip`;
+};
 export const validBundleRequestId = (id: unknown): id is string => typeof id === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id);
-export type BundleItem = { name: string; id: string; key: string; sha256: string };
+export type BundleCreator = {
+  id: string;
+  name: string;
+  clipCount: number;
+  avatarKey: string;
+  avatarUrl: string;
+  reactions: string[];
+};
+export type BundleItem = {
+  name: string;
+  id: string;
+  key: string;
+  sha256: string;
+  creatorId?: string;
+  creatorName?: string;
+  reaction?: string;
+  reactionLabel?: string;
+  durationSeconds?: number;
+  sizeBytes?: number;
+  videoUrl?: string;
+  posterKey?: string;
+  posterUrl?: string;
+};
 export type BundleState = { version: 1; bundleHash: string; starts: { requestId: string; executionId: string }[] };
 export type BundleStateStore = {
   read(): Promise<{ generation: string; value: unknown } | null>;
@@ -12,9 +42,16 @@ export type BundleStateStore = {
 
 export function validateBundleItems(items: readonly BundleItem[]) {
   if (!items.length || items.length > 200 || new Set(items.map(item => item.id)).size !== items.length ||
-    new Set(items.map(item => item.name)).size !== items.length || items.some(item =>
-      !/^Hook-\d{3}\.mp4$/.test(item.name) || !/^explore-paired-hook-[a-f0-9]{24}$/.test(item.id) ||
-      !/^[a-f0-9]{64}$/.test(item.sha256) || item.key !== `explore/paired-references/v1/${item.sha256}.mp4`)) {
+    new Set(items.map(item => item.name)).size !== items.length || items.some(item => {
+      const validId =
+        /^explore-paired-hook-[a-f0-9]{24}$/.test(item.id) ||
+        /^hook-b2-[a-z]+-\d{2}-[a-f0-9]{10}$/.test(item.id);
+      const validKey =
+        item.key === `explore/paired-references/v1/${item.sha256}.mp4` ||
+        item.key === `resources/hook-video-bundle/v2/clips/${item.sha256}.mp4`;
+      return !HOOK_BUNDLE_ENTRY_NAME_PATTERN.test(item.name) || !validId ||
+        !/^[a-f0-9]{64}$/.test(item.sha256) || !validKey;
+    })) {
     throw new Error("Invalid public Hook bundle manifest.");
   }
   return createHash("sha256").update(JSON.stringify(items)).digest("hex");

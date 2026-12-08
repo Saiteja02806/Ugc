@@ -121,7 +121,7 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
         if (check.status === "fulfilled") return { ...check.value, checkError: null };
         const previous = previousStatuses[index];
         return {
-          ...(previous ?? { id: session.jobs[index].jobId, status: "queued" as const, isTerminal: false, error: null, output: null }),
+          ...(previous ?? { id: session.jobs[index].jobId, status: "queued" as const, isTerminal: false, error: null, retryable: false, output: null }),
           checkError: "Could not check this candidate. Trying again…",
         };
       });
@@ -150,8 +150,15 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
       }
       return results;
     },
-    refetchInterval: (query) => query.state.error ? false
-      : session.jobs.every((receipt) => query.state.data?.some((job) => job.id === receipt.jobId && job.isTerminal)) ? false : 2_500,
+    refetchInterval: (query) => {
+      if (session.jobs.every((receipt) => query.state.data?.some((job) => job.id === receipt.jobId && job.isTerminal))) {
+        return false;
+      }
+      if (query.state.error) {
+        return (query.state.errorUpdateCount ?? 1) < 5 ? 10_000 : false;
+      }
+      return 2_500;
+    },
     refetchOnWindowFocus: true,
   });
   useEffect(() => {
@@ -177,7 +184,7 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
       const submitted = current.pendingRequest ?? request;
       result.jobs.forEach((job) => {
         if (!client.getQueryData(["character-job", userId, job.jobId])) client.setQueryData(["character-job", userId, job.jobId], {
-          id: job.jobId, status: "queued", isTerminal: false, error: null, output: null, checkError: null,
+          id: job.jobId, status: "queued", isTerminal: false, error: null, retryable: false, output: null, checkError: null,
           prompt: submitted.prompt, batchId: result.jobs[0]?.jobId,
         });
       });
@@ -208,6 +215,44 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
       void client.invalidateQueries({ queryKey: historyKey });
     },
   });
+  const retry = useMutation({
+    mutationFn: (jobId: string) => characterRequest<{
+      ok: true;
+      job: { id: string; status: CharacterJobStatusResponse["job"]["status"] };
+    }>(userId, `/api/jobs/${encodeURIComponent(jobId)}/retry`, {
+      method: "POST",
+    }),
+    onSuccess: (result, jobId) => {
+      const existing = client.getQueryData<CharacterJobStatusResponse["job"]>(["character-job", userId, jobId]);
+      const nextStatus = result.job?.status ?? "queued";
+      const restarted = {
+        ...(existing ?? { id: jobId, output: null }),
+        id: jobId,
+        status: nextStatus,
+        isTerminal: false,
+        error: null,
+        retryable: false,
+        output: null,
+        checkError: null,
+      };
+      client.setQueryData(["character-job", userId, jobId], restarted);
+      const currentSession = client.getQueryData<CharacterClientSession>(sessionKey);
+      if (currentSession?.jobs.length) {
+        const batchKey = ["character-jobs", userId, currentSession.jobs.map((receipt) => receipt.jobId)];
+        client.setQueryData<Array<CharacterJobStatusResponse["job"] & { checkError?: string | null }>>(
+          batchKey,
+          (previous) => previous?.map((item) => (item.id === jobId ? restarted : item)),
+        );
+      }
+      client.setQueryData(["background-jobs", userId, jobId], result.job);
+      rememberVisitJobs([jobId]);
+      touchSession();
+      void client.invalidateQueries({ queryKey: ["character-jobs", userId] });
+      void client.invalidateQueries({ queryKey: ["background-jobs", userId, "active"] });
+      void client.invalidateQueries({ queryKey: accessKey });
+      void client.invalidateQueries({ queryKey: ["billing-subscription", userId] });
+    },
+  });
   const inProgress = session.jobs.some((receipt) => !jobs.data?.find((job) => job.id === receipt.jobId)?.isTerminal);
   const selectedIds = session.selectedCharacterIds?.length ? session.selectedCharacterIds : session.selectedCharacterId ? [session.selectedCharacterId] : [];
   const selectedCharacters = selectedIds.flatMap((id) => {
@@ -221,7 +266,7 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
     : session.jobs.filter((receipt) => !dismissedJobIds.has(receipt.jobId) && (visitJobIds.has(receipt.jobId)
       || !jobs.data?.find((job) => job.id === receipt.jobId)?.isTerminal));
   const visibleStatuses = historyImage ? [{
-    id: historyImage.jobId, model: historyImage.model, status: "completed" as const, isTerminal: true, error: null, checkError: null,
+    id: historyImage.jobId, model: historyImage.model, status: "completed" as const, isTerminal: true, error: null, retryable: false, checkError: null,
     prompt: historyImage.prompt, batchId: historyImage.jobId,
     displayPrompt: historyImage.displayPrompt, skills: historyImage.skills,
     output: {
@@ -233,8 +278,16 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
       ratio: historyImage.ratio ?? (historyImage.width && historyImage.height && historyImage.width > historyImage.height ? "16:9" : "9:16"),
     },
   }] : jobs.data;
+  const failedJobs = (visibleStatuses ?? [])
+    .filter((job) => job.isTerminal && !job.output?.url)
+    .map((job) => ({
+      jobId: job.id,
+      error: job.error,
+      retryable: job.retryable === true,
+    }));
   const resetSelection = select.reset;
   const resetGeneration = generate.reset;
+  const resetRetry = retry.reset;
   const resetSession = useCallback(() => {
     const current = client.getQueryData<CharacterClientSession>(["character-session", userId]) ?? EMPTY_CHARACTER_SESSION;
     if (activityPending || select.isPending || generationFlight.current || current.pendingRequest || current.jobs.some((job) => !cachedJobStatus(job)?.isTerminal)) return;
@@ -242,8 +295,8 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
     setVisitJobIds(new Set());
     setDismissedJobIds(new Set());
     updateSession({ jobs: [], selectedCharacterId: null, selectedCharacterIds: [], lastActivityAt: null, sessionEpoch: current.sessionEpoch + 1 });
-    resetSelection(); resetGeneration();
-  }, [client, userId, cachedJobStatus, updateSession, resetSelection, resetGeneration, activityPending, select.isPending]);
+    resetSelection(); resetGeneration(); resetRetry();
+  }, [client, userId, cachedJobStatus, updateSession, resetSelection, resetGeneration, resetRetry, activityPending, select.isPending]);
   useEffect(() => {
     if (!userId || sessionQuery.isPending || typeof window === "undefined") return;
     // Old v1 receipts had no activity timestamp. Give their recovered session
@@ -270,7 +323,10 @@ export function useCharacterBuilder(userId: string | null, historyOpen = false, 
     };
   }, [client, userId, sessionQuery.isPending, session.lastActivityAt, session.sessionEpoch, session.pendingRequest,
     session.jobs.length, session.selectedCharacterId, inProgress, touchSession, cachedJobStatus, resetSession, activityPending, select.isPending]);
-  return { session, sessionResetVersion: session.sessionEpoch, touchSession, access, characters, jobs, generate, select, selected, selectedCharacters, inProgress, visibleJobs, visibleStatuses,
+  return { session, sessionResetVersion: session.sessionEpoch, touchSession, access, characters, jobs, generate, select, retry,
+    retryJob: (jobId: string) => { retry.mutate(jobId); },
+    retryingJobId: retry.isPending && typeof retry.variables === "string" ? retry.variables : null,
+    failedJobs, selected, selectedCharacters, inProgress, visibleJobs, visibleStatuses,
     dismissImage: (jobId: string) => {
       touchSession();
       setDismissedJobIds((current) => new Set([...current, jobId]));

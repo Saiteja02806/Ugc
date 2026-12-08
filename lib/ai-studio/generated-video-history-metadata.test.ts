@@ -81,3 +81,27 @@ test("retains Avatar 6 model and talkingHeadAvatarMode for Talking Head review a
     },
   );
 });
+
+test("retains MAGI-2 model and burnCaptions metadata for Cutout review and Edit", () => {
+  assert.deepEqual(
+    getGeneratedVideoHistoryMetadata(
+      {
+        exploreFormat: "hook",
+        workflow: "talking_head",
+        model: "magi_2",
+        resolution: "1080p",
+        hookIdea: "Talking Head MAGI-2 (cutout). Watch this demo.",
+        talkingHeadAvatar: { mode: "cutout", burnCaptions: true },
+      },
+      { burnCaptions: false },
+    ),
+    {
+      model: "magi_2",
+      prompt: "Talking Head MAGI-2 (cutout). Watch this demo.",
+      resolution: "1080p",
+      workflow: "talking_head",
+      talkingHeadAvatarMode: "cutout",
+      burnCaptions: false,
+    },
+  );
+});

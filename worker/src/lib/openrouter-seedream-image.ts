@@ -1,5 +1,6 @@
 import { ProviderRequestNotSubmittedError } from "./generation-provider.js";
 import { AI_STUDIO_IMAGE_RATIOS, type AIStudioImageRatio } from "./image-output.js";
+import { isProviderBalanceFailure } from "./provider-balance.js";
 import { getRequiredProviderEnv } from "./provider-env.js";
 
 export const OPENROUTER_SEEDREAM_IMAGE_MODEL = "bytedance-seed/seedream-5-0-pro";
@@ -78,14 +79,30 @@ export async function generateOpenRouterSeedreamImage(input: SeedreamInput, opti
     }
     const estimate = 0.045 + 0.003 * (request.input_references?.length ?? 0);
     if (typeof key.limit_remaining === "number" && key.limit_remaining < estimate) {
-      throw new ProviderRequestNotSubmittedError("The OpenRouter API key has insufficient remaining spending allowance for this image.");
+      throw new ProviderRequestNotSubmittedError(
+        "The OpenRouter API key has insufficient remaining spending allowance for this image.",
+        { code: "insufficient_credits" },
+      );
     }
   } catch (error) {
-    throw new ProviderRequestNotSubmittedError("Could not validate OpenRouter image generation access.", {
-      cause: error,
-      retryable: !(error instanceof ProviderRequestNotSubmittedError) &&
-        (!(error instanceof OpenRouterImageApiError) || error.status === 429 || error.status >= 500),
-    });
+    if (error instanceof ProviderRequestNotSubmittedError) {
+      throw error;
+    }
+    const balanceFailure =
+      error instanceof OpenRouterImageApiError &&
+      (error.status === 402 || isProviderBalanceFailure(error.code, error.message));
+    throw new ProviderRequestNotSubmittedError(
+      balanceFailure
+        ? "Insufficient credits for OpenRouter image generation."
+        : "Could not validate OpenRouter image generation access.",
+      {
+        cause: error,
+        ...(balanceFailure ? { code: "insufficient_credits" } : {}),
+        retryable:
+          !balanceFailure &&
+          (!(error instanceof OpenRouterImageApiError) || error.status === 429 || error.status >= 500),
+      },
+    );
   }
 
   // This API returns the image synchronously. Never repeat a paid POST after
@@ -124,7 +141,7 @@ export async function generateOpenRouterSeedreamImage(input: SeedreamInput, opti
 }
 
 class OpenRouterImageApiError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 
 async function readJson(response: Response, apiKey: string): Promise<Record<string, unknown>> {
@@ -153,7 +170,8 @@ async function readJson(response: Response, apiKey: string): Promise<Record<stri
     const error = asRecord(body?.error);
     const status = response.ok ? (typeof error?.code === "number" ? error.code : 502) : response.status;
     const message = typeof error?.message === "string" ? error.message : `OpenRouter image request failed (${status}).`;
-    throw new OpenRouterImageApiError(status, message.replaceAll(apiKey, "[redacted]").slice(0, 1_000));
+    const code = status === 402 ? "insufficient_credits" : typeof error?.code === "string" ? error.code : undefined;
+    throw new OpenRouterImageApiError(status, message.replaceAll(apiKey, "[redacted]").slice(0, 1_000), code);
   }
   if (!body) throw new Error("OpenRouter returned an unreadable image response.");
   return body;

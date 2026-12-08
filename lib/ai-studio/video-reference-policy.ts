@@ -5,6 +5,7 @@ export type VideoReferencePolicyOptions = { allowOmniVideo?: boolean; hasTimedRe
 /** Limits of the connected generation routes, shared by pickers and submission. */
 export function getVideoReferencePolicy(model: AIStudioVideoModel, options: VideoReferencePolicyOptions = {}) {
   const timed = model === "seedance_2_5" || model === "wan_3_0";
+  const magi2 = model === "magi_2";
   const omniVideo = model === "google_omni" && options.allowOmniVideo === true;
   const motionControl = model === "kling_motion_control";
   const avatarSix = model === "heygen_avatar_6";
@@ -14,18 +15,18 @@ export function getVideoReferencePolicy(model: AIStudioVideoModel, options: Vide
   // Image capacity is independent of the one video / one audio supported by
   // this application. A source clip must not consume a face-photo slot.
   // ReAPI Omni Flash accepts no image, one image, or three images.
-  const maxImages = keyframeOnly ? 0 : (motionControl || avatarSix) ? 5 : model === "seedance_2_5" ? 30 : (model === "kling_3_0" || model === "kling_4_0") ? 2 : model === "google_omni" ? 3 : 10;
+  const maxImages = keyframeOnly ? 0 : (motionControl || avatarSix || magi2) ? 5 : model === "seedance_2_5" ? 30 : (model === "kling_3_0" || model === "kling_4_0") ? 2 : model === "google_omni" ? 3 : 10;
   return {
-    allowedKinds: (keyframeOnly ? [] : ["image", ...(timed || omniVideo || motionControl ? ["video"] : []), ...(timed ? ["audio"] : [])]) as ("image" | "video" | "audio")[],
+    allowedKinds: (keyframeOnly ? [] : ["image", ...(timed || omniVideo || motionControl ? ["video"] : []), ...(timed || magi2 ? ["audio"] : [])]) as ("image" | "video" | "audio")[],
     maxImages,
-    maxFiles: maxImages + (timed ? 2 : omniVideo || motionControl ? 1 : 0),
+    maxFiles: maxImages + (timed ? 2 : omniVideo || motionControl || magi2 ? 1 : 0),
     maxImageBytes: (model === "wan_3_0" && options.hasTimedReferences ? 16 : 20) * 1024 ** 2,
     maxVideoDuration: keyframeOnly ? 0 : model === "wan_3_0" ? 15 : omniVideo ? 10 : 30,
     maxAudioDuration: keyframeOnly ? 0 : model === "wan_3_0" ? 15 : 30,
     // Product policy: require more voice context than Seedance's 2s provider minimum.
-    minAudioDuration: model === "seedance_2_5" ? 5 : model === "wan_3_0" ? 1 : 0,
+    minAudioDuration: model === "seedance_2_5" ? 5 : magi2 ? 2 : model === "wan_3_0" ? 1 : 0,
     maxVideoBytes: keyframeOnly ? 0 : (model === "wan_3_0" || omniVideo ? 32 : model === "seedance_2_5" ? 200 : 250) * 1024 ** 2,
-    maxAudioBytes: keyframeOnly ? 0 : (timed ? 15 : 25) * 1024 ** 2,
+    maxAudioBytes: keyframeOnly ? 0 : (timed || magi2 ? 15 : 25) * 1024 ** 2,
   };
 }
 

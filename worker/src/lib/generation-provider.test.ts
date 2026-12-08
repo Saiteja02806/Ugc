@@ -8,11 +8,13 @@ import {
   persistProviderSubmissionFailure,
   ProviderOperationTerminalError,
   ProviderInsufficientCreditsError,
+  ProviderRequestNotSubmittedError,
   ProviderSubmissionUncertainError,
   ProviderOutputCollectionError,
   ProviderImageResponseError,
   toProviderPollingRetry,
 } from "./generation-provider.js";
+import { isProviderBalanceFailure } from "./provider-balance.js";
 import type { SupabaseJobStore } from "./supabase.js";
 
 test("completed-output collection failures retain their safe reason through retry wrapping", () => {
@@ -140,6 +142,20 @@ test("provider billing exhaustion is terminal even when returned as HTTP 429", a
     { status: 429, code: "billing_hard_limit_reached", message: "private billing diagnostics" },
     new Error("429 You have no credits remaining. Add credits to continue."),
     new Error("Your credit balance is too low. request-private"),
+    Object.assign(
+      new Error("This request's maximum cost exceeds your available credits. Add credits, or request a shorter or lower-resolution video."),
+      { status: 402, code: "insufficient_credits" },
+    ),
+    new Error("This request's maximum cost exceeds your available credits. Add credits, or request a shorter or lower-resolution video."),
+    new Error("This request requires more credits, or fewer max_tokens."),
+    new Error("The OpenRouter API key has insufficient remaining spending allowance for this video."),
+    new Error("Insufficient credits. Add more using https://openrouter.ai/settings/credits"),
+    Object.assign(
+      new Error("Your account has 5 credits but this video requires 10 credits."),
+      { status: 402, code: "insufficient_credit" },
+    ),
+    new Error("Your account has 5 credits but this video requires 10 credits."),
+    { status: 402, code: "http_402", message: "OpenRouter cutout portrait generation failed with HTTP 402: request-private" },
   ]) {
     const failures: Array<{ errorCode: string; retryAllowed: boolean }> = [];
     let uncertainWrites = 0;
@@ -196,4 +212,113 @@ test("records a bare Gemini configuration validation error as not submitted", as
     retryAllowed: false,
   }]);
   assert.equal(uncertainWrites, 0);
+});
+
+test("ProviderRequestNotSubmittedError exposes structured default and explicit codes while honoring balance checks first", async () => {
+  assert.equal(new ProviderRequestNotSubmittedError("bad input").code, "request_not_submitted");
+  assert.equal(
+    new ProviderRequestNotSubmittedError("temporary", { retryable: true }).code,
+    "request_not_submitted_retryable",
+  );
+  assert.equal(
+    new ProviderRequestNotSubmittedError("missing key", { code: "PROVIDER_KEY_MISSING" }).code,
+    "PROVIDER_KEY_MISSING",
+  );
+
+  // Explicit non-balance code is recorded by persistProviderSubmissionFailure.
+  const recorded: Array<{ errorCode: string; retryAllowed: boolean }> = [];
+  const store = {
+    async markGenerationProviderFailed(input: { errorCode: string; retryAllowed: boolean }) {
+      recorded.push({ errorCode: input.errorCode, retryAllowed: input.retryAllowed });
+    },
+    async markGenerationProviderSubmissionUncertain() {
+      assert.fail("must not mark uncertain");
+    },
+  } as unknown as SupabaseJobStore;
+
+  const customError = new ProviderRequestNotSubmittedError("Provider auth error", {
+    code: "PROVIDER_AUTH_FAILED",
+  });
+  await assert.rejects(
+    persistProviderSubmissionFailure({
+      error: customError,
+      jobId: "job-custom",
+      operationKey: "op-custom",
+      store,
+    }),
+    customError,
+  );
+  assert.deepEqual(recorded, [{ errorCode: "PROVIDER_AUTH_FAILED", retryAllowed: false }]);
+
+  // Balance code on ProviderRequestNotSubmittedError classifies as PROVIDER_INSUFFICIENT_CREDITS.
+  recorded.length = 0;
+  const balanceError = new ProviderRequestNotSubmittedError("No credits left", {
+    code: "insufficient_credits",
+  });
+  await assert.rejects(
+    persistProviderSubmissionFailure({
+      error: balanceError,
+      jobId: "job-bal",
+      operationKey: "op-bal",
+      store,
+    }),
+    (caught) =>
+      caught instanceof ProviderInsufficientCreditsError &&
+      caught.code === "PROVIDER_INSUFFICIENT_CREDITS",
+  );
+  assert.deepEqual(recorded, [{ errorCode: "PROVIDER_INSUFFICIENT_CREDITS", retryAllowed: false }]);
+});
+
+test("toProviderPollingRetry fails fast on permanent 400/401/403/404 and 402/balance polling errors while retrying 408/429/5xx", () => {
+  for (const status of [400, 401, 403, 404]) {
+    assert.throws(
+      () => toProviderPollingRetry(Object.assign(new Error(`HTTP ${status} failure`), { status })),
+      (caught: unknown) =>
+        caught instanceof ProviderOperationTerminalError &&
+        caught.code === "provider_operation_failed" &&
+        typeof caught.details === "object" &&
+        caught.details !== null &&
+        (caught.details as { failureCode?: string }).failureCode === "POLLING_PERMANENT_ERROR",
+    );
+    assert.throws(
+      () => toProviderPollingRetry({ statusCode: status, message: `statusCode ${status}` }),
+      (caught: unknown) =>
+        caught instanceof ProviderOperationTerminalError &&
+        (caught.details as { failureCode?: string }).failureCode === "POLLING_PERMANENT_ERROR",
+    );
+  }
+
+  for (const balanceErr of [
+    Object.assign(new Error("Payment required"), { status: 402 }),
+    Object.assign(new Error("Scribe transcription failed (HTTP 402). No automatic paid retry was made."), { status: 402 }),
+    Object.assign(new Error("Insufficient credits for polling"), { status: 429 }),
+  ]) {
+    assert.throws(
+      () => toProviderPollingRetry(balanceErr),
+      (caught: unknown) =>
+        caught instanceof ProviderInsufficientCreditsError &&
+        caught.code === "PROVIDER_INSUFFICIENT_CREDITS",
+    );
+  }
+
+  for (const status of [408, 429, 500, 502, 503]) {
+    const mapped = toProviderPollingRetry(
+      Object.assign(new Error(`Transient HTTP ${status}`), {
+        status,
+        ...(status === 429 ? { retryAfterSeconds: 75 } : {}),
+      }),
+    );
+    assert.ok(mapped instanceof RetryableJobError, `HTTP ${status} must stay retryable`);
+    assert.equal(mapped.code, "provider_operation_pending");
+    assert.equal(mapped.retryAfterSeconds, status === 429 ? 75 : 30);
+  }
+
+  assert.equal(
+    isProviderBalanceFailure(null, "Scribe transcription failed (HTTP 402). No automatic paid retry was made."),
+    true,
+  );
+  assert.equal(
+    isProviderBalanceFailure(null, "Scribe transcription failed (HTTP 429). No automatic paid retry was made."),
+    false,
+  );
 });

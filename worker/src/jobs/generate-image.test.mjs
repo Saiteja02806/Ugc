@@ -922,3 +922,22 @@ test("GPT Image 2.6 Sunburst/Flare and Seedream 5.5 route to their exact 2026 pr
     referenceImageUrl: "https://media.example.test/owned-reference.png",
   });
 });
+
+test("nano_banana_2_1 with provider openrouter routes to OpenRouter Nano Banana 2.1 and character nano_banana_2 requests 2K", async () => {
+  const orStart = openrouterCalls.length;
+  const recStart = received.length;
+
+  const nb21 = job("nano_banana_2_1", "Crisp studio creator portrait.");
+  nb21.input_json.provider = "openrouter";
+  await runGenerateImageJob(nb21, context);
+  assert.equal(received.length, recStart, "nano_banana_2_1 with provider openrouter must not fall through to direct Gemini");
+  assert.equal(openrouterCalls[orStart].model, "google/gemini-nano-banana-2.1");
+  assert.equal(openrouterCalls[orStart].imageSize, "2K");
+
+  const nb2NonChar = job("nano_banana_2", "Clean product shot.");
+  delete nb2NonChar.input_json.characterSource;
+  nb2NonChar.input_json.provider = "openrouter";
+  await runGenerateImageJob(nb2NonChar, context);
+  assert.equal(openrouterCalls[orStart + 1].model, "google/gemini-nano-banana-2.1");
+  assert.equal(openrouterCalls[orStart + 1].imageSize, "1K");
+});

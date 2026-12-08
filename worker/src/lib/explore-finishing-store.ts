@@ -27,7 +27,7 @@ export class ExploreFinishingStore {
     if (!trimmed) return null;
     const { data, error } = await this.db
       .from("explore_references")
-      .select("id,format,status,audio_url,audio_sha256,audio_duration_seconds")
+      .select("id,format,workflow_recipe,status,audio_url,audio_sha256,audio_duration_seconds")
       .eq("id", trimmed)
       .eq("status", "published")
       .maybeSingle();

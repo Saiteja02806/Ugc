@@ -37,7 +37,15 @@ export class ExploreClipDraftStore {
         editing.trimStartMs !== 0 || editing.trimEndMs !== durationMs || row.input_json.hookSourceTimeline) return null;
       return parseClipDraftContent({ version: 1, sourceAssetId, editing, backgroundAssetId: null, backgroundPlayback: "once" });
     }
-    if (!row.input_json?.hookSourceTimeline) return null;
+    if (!row.input_json?.hookSourceTimeline) {
+      const plan = row.input_json.automaticHookText, result = row.output_json.automaticHookText;
+      const editing = result?.editing, durationMs = Math.floor(Number(row.output_json.durationSeconds) * 1000);
+      if (plan?.version !== 1 || plan.source?.format !== "hook" || !plan.source.referenceId || plan.source.referenceId !== row.input_json.referenceId ||
+        result?.status !== "ready" || !plan.requestKey || result.requestKey !== plan.requestKey || editing?.format !== "hook" ||
+        editing.trimStartMs !== 0 || !Number.isFinite(durationMs) || durationMs < 500 ||
+        typeof editing.trimEndMs !== "number" || Math.abs(editing.trimEndMs - durationMs) > 100) return null;
+      return parseClipDraftContent({ version: 1, sourceAssetId, editing, backgroundAssetId: null, backgroundPlayback: "once" });
+    }
     const receipt = parseHookKeyframeGenerationReceipt(row.input_json.startingFrameReceipt);
     if (!receipt || receipt.ownerId !== owner || receipt.version !== 5) return null;
     const timeline = parseHookSourceTimeline(row.input_json.hookSourceTimeline, receipt, row.input_json.durationSeconds);

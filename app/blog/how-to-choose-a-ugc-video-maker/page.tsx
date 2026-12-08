@@ -152,7 +152,7 @@ export default function HowToChooseAUgcVideoMakerPage() {
         <ArticleH3>7. Clear pricing</ArticleH3>
         <p>Look for public prices, what a &quot;credit&quot; buys, and what happens when you run out. Avoid tools that hide pricing behind a sales call if you&apos;re a small team.</p>
         <p>
-          <strong className="font-semibold text-foreground-strong">Vidmake:</strong> paid plans only; Starter at $29 a month with 200 credits; Growth at $49 a month with 600 credits. Annual options are on the <ArticleLink href="/pricing">pricing page</ArticleLink>.
+          <strong className="font-semibold text-foreground-strong">Vidmake:</strong> paid-only (no free trial); Starter at $29 a month with 200 credits, Growth at $49 with 600 credits, and Startup at $99 with 1,200 credits. Annual options are on the <ArticleLink href="/pricing">pricing page</ArticleLink>.
         </p>
 
         <ArticleH3>8. Rights and honesty</ArticleH3>
@@ -170,12 +170,12 @@ export default function HowToChooseAUgcVideoMakerPage() {
           <strong className="font-semibold text-foreground-strong">Vidmake&apos;s limits:</strong> AI footage can&apos;t replace a real customer&apos;s testimonial, and showing a physical product being used is hard to do honestly with generated video. It also doesn&apos;t upload or run ads for you; you download approved files and upload them yourself. For those cases, compare with <ArticleLink href="/blog/ugc-pilot-vs-hiring-ugc-creators">hiring UGC creators</ArticleLink>.
         </p>
 
-        <ArticleH2>How to run a fair trial</ArticleH2>
+        <ArticleH2>How to run a fair side-by-side test</ArticleH2>
         <ol className="list-decimal space-y-2 pl-5">
           <li>
             Write one brief and one script (use a format from <ArticleLink href="/blog/ugc-ad-script-templates">UGC ad script templates</ArticleLink>).
           </li>
-          <li>Run the same brief through two or three tools on their free trials.</li>
+          <li>Run the same brief through two or three tools on their entry plans (Vidmake is paid-only with no free trial, starting at $29/mo).</li>
           <li>Watch every result on your phone, side by side.</li>
           <li>Score each tool on the ten points above.</li>
           <li>Pick the tool whose <em>worst</em> acceptable output you&apos;d still post. Consistency beats one lucky clip.</li>

@@ -121,6 +121,7 @@ test("Explore hides the 4 Quick start cards while keeping presets intact and hid
     "lucide-react": Object.fromEntries(["ArrowUpRight", "Headphones", "ImageIcon", "Sparkles", "Video"].map(name => [name, name])),
     "@/components/ui/blocks-spinner": { BlocksSpinner: "BlocksSpinner" },
     "@/components/explore/ai-character-card": { AICharacterCard: "character-card" },
+    "@/components/explore/explore-free-bundles-badge": { ExploreFreeBundlesBadge: "free-bundles-badge" },
     "@/components/explore/explore-free-video-pass-badge": { ExploreFreeVideoPassBadge: "free-video-pass-badge" },
     "@/components/explore/explore-workflow-card": { ExploreWorkflowCard: "workflow-card" },
     "@/components/explore/explore-link-indicator": indicatorImport,

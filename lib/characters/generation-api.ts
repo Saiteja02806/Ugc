@@ -158,6 +158,7 @@ export function createCharacterGenerationHandlers(dependencies: CharacterApiDepe
           });
         }
         const input = getCharacterJobInput(job);
+        const publicJob = getPublicBackgroundJob(job);
         const result: CharacterJobStatusResponse = {
           ok: true,
           job: {
@@ -168,7 +169,8 @@ export function createCharacterGenerationHandlers(dependencies: CharacterApiDepe
             batchId: typeof input?.batchId === "string" ? input.batchId : null,
             status: job.status,
             isTerminal: TERMINAL_STATUSES.has(job.status),
-            error: getPublicBackgroundJob(job).error?.message ?? null,
+            error: publicJob.error?.message ?? null,
+            retryable: publicJob.error?.retryable ?? false,
             output,
           },
         };

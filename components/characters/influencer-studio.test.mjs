@@ -164,4 +164,23 @@ test("the simplified AI character studio defaults to Seedream 5.5 without requir
   assert.match(source, /studioReferenceFile/);
   assert.match(source, /mutateAsync/);
   assert.doesNotMatch(source, /InfluencerCustomizerDock/);
+  assert.match(source, /onRetryJob=\{builder\.retryJob\}/);
+  assert.match(source, /retryingJobId=\{builder\.retryingJobId/);
+});
+
+test("character canvas, voice picker, and audio workspace keep failure recovery controls gated to error states", () => {
+  const canvas = readFileSync(new URL("./influencer-canvas.tsx", import.meta.url), "utf8");
+  assert.match(canvas, /data-character-failed-jobs/);
+  assert.match(canvas, /Job ID: \{job\.id\}/);
+  assert.match(canvas, /job\.retryable && onRetryJob/);
+
+  const voicePicker = readFileSync(new URL("../explore/talking-head-voice-picker.tsx", import.meta.url), "utf8");
+  assert.match(voicePicker, /data-voice-popover-warning/);
+  assert.match(voicePicker, /data-voice-availability-warning/);
+  assert.match(voicePicker, /Preview only/);
+
+  const audioWorkspace = readFileSync(new URL("../audio/audio-generation-workspace.tsx", import.meta.url), "utf8");
+  assert.match(audioWorkspace, /DETERMINISTIC_REJECTION_STATUSES/);
+  assert.match(audioWorkspace, /discardSavedSubmission/);
+  assert.match(audioWorkspace, />Discard</);
 });

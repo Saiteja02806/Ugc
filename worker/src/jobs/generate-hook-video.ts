@@ -45,8 +45,11 @@ import {
   composeTalkingHeadAvatarSpokenScript,
   estimateTalkingHeadAvatarSpeechSeconds,
   generateTalkingHeadAvatarVideo,
+  type SilentReactionCutoutModel,
   type TalkingHeadAvatarJobInput,
+  type TalkingHeadDemoVideoModel,
 } from "../lib/talking-head-avatar-job.js";
+import type { CutoutTextOverlayBeat } from "../lib/talking-head-avatar-compositor.js";
 import { parseOwnedVideoImages, type OwnedVideoImages } from "../lib/video-image-reference-contract.js";
 import { resolveOwnedVideoImages } from "../lib/owned-video-images.js";
 import { parseHookKeyframeGenerationReceipt, type HookKeyframeGenerationReceipt } from "../lib/hook-keyframe-generation-contract.js";
@@ -105,7 +108,7 @@ type GenerateHookVideoBaseInput = {
   resolution: HookVideoResolution;
   durationSeconds: number;
   hookIdea: string;
-  model?: "google_omni" | "seedance_2_5" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "heygen_avatar_6" | "wan_3_0" | "flux_3";
+  model?: "google_omni" | "seedance_2_5" | "kling_3_0" | "kling_4_0" | "kling_motion_control" | "heygen_avatar_6" | "magi_2" | "wan_3_0" | "flux_3";
   motionControlSceneTimeSeconds?: number;
   talkingHeadAutoScene?: TalkingHeadAutoSceneInput;
   talkingHeadAvatar?: TalkingHeadAvatarJobInput;
@@ -147,6 +150,75 @@ const MAX_HOOK_LENGTH = 10_000;
 const MAX_PRODUCT_NAME_LENGTH = 120;
 const MAX_PRODUCT_DESCRIPTION_LENGTH = 500;
 
+export function shouldSilenceGeneratedHookVideo(
+  input: Pick<GenerateHookVideoBaseInput, "generateAudio" | "talkingHeadAvatar">,
+): boolean {
+  if (input.talkingHeadAvatar?.useSourceAudioMotion === true) return false;
+  if (input.generateAudio !== false) return false;
+  if (
+    input.talkingHeadAvatar?.cutoutStyle === "silent_reaction" &&
+    (input.talkingHeadAvatar.usePairedAudio === true ||
+      input.talkingHeadAvatar.demoAudioMode === "original")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function isTalkingHeadSourceAudioMotionDispatch(
+  selectedProvider: HookVideoProvider,
+  input: Pick<GenerateHookVideoBaseInput, "model" | "talkingHeadAvatar">,
+): boolean {
+  return Boolean(
+    selectedProvider === "reapi" &&
+      input.model === "kling_motion_control" &&
+      input.talkingHeadAvatar &&
+      input.talkingHeadAvatar.useSourceAudioMotion === true &&
+      input.talkingHeadAvatar.mode !== "cutout",
+  );
+}
+
+export function isSilentReactionCutoutDispatch(
+  selectedProvider: HookVideoProvider,
+  input: Pick<GenerateHookVideoBaseInput, "model" | "talkingHeadAvatar">,
+): boolean {
+  return (
+    selectedProvider === "reapi" &&
+    input.talkingHeadAvatar?.mode === "cutout" &&
+    input.talkingHeadAvatar.cutoutStyle === "silent_reaction" &&
+    (input.model === "wan_3_0" || input.model === "kling_3_0" || input.model === "seedance_2_5")
+  );
+}
+
+export function isMagi2CutoutDispatch(
+  selectedProvider: HookVideoProvider,
+  input: Pick<GenerateHookVideoBaseInput, "model" | "talkingHeadAvatar">,
+): boolean {
+  return (
+    selectedProvider === "reapi" &&
+    input.model === "magi_2" &&
+    input.talkingHeadAvatar?.mode === "cutout" &&
+    input.talkingHeadAvatar.cutoutStyle !== "silent_reaction"
+  );
+}
+
+export function isReapiDemoVideoDispatch(
+  selectedProvider: HookVideoProvider,
+  input: Pick<GenerateHookVideoBaseInput, "model" | "talkingHeadAvatar">,
+): boolean {
+  return Boolean(
+    selectedProvider === "reapi" &&
+      input.talkingHeadAvatar &&
+      (input.talkingHeadAvatar.mode === "talk_demo" || input.talkingHeadAvatar.mode === "sandwich") &&
+      input.talkingHeadAvatar.demoAudioMode === "original" &&
+      (input.model === "seedance_2_5" || input.model === "wan_3_0" || input.model === "kling_4_0"),
+  );
+}
+
+export function parseGenerateHookVideoInput(job: BackgroundJobRow): GenerateHookVideoInput {
+  return getInput(job);
+}
+
 export async function runGenerateHookVideoJob(
   job: BackgroundJobRow,
   context: WorkerJobContext,
@@ -163,7 +235,16 @@ export async function runGenerateHookVideoJob(
   if (plan.source.format === "wall_text" && (input.aspectRatio !== "9:16" ||
       JSON.stringify(wallTextProfile(plan.source.referenceId, plan.source.sourceSha256)) !== JSON.stringify(plan.wallLayout)))
     throw new ProviderRequestNotSubmittedError("The automatic Wall text layout could not be verified.");
-  const text = generateAutomaticHookText(job.user_id!, plan).catch(() => null);
+  const text = generateAutomaticHookText(job.user_id!, plan).catch((error) => {
+    logger.warn("Automatic hook text generation failed; falling back to needs_review.", {
+      jobId: job.id,
+      requestKey: plan.requestKey,
+      format: plan.source.format,
+      referenceId: plan.source.referenceId,
+      error,
+    });
+    return null;
+  });
   try {
     const output = await runGenerateHookVideo(job, context);
     const copy = await text;
@@ -237,6 +318,7 @@ async function runGenerateHookVideo(
       input,
       provider:
         (persistedProvider === "gemini" ||
+        persistedProvider === "heygen" ||
         persistedProvider === "runway" ||
         persistedProvider === "veo" ||
         persistedProvider === "higgsfield" || persistedProvider === "openrouter" || persistedProvider === "reapi"
@@ -262,7 +344,7 @@ async function runGenerateHookVideo(
     status: "processing",
   });
   let buffer = assertGeneratedMp4(generated.buffer);
-  if (input.generateAudio === false) {
+  if (shouldSilenceGeneratedHookVideo(input)) {
     await context.checkpoint({ progress: 85, stage: "applying_silence", status: "processing" });
     buffer = assertGeneratedMp4(await silenceGeneratedVideo(buffer));
   } else if (referenceSoundtrack) {
@@ -302,7 +384,7 @@ async function runGenerateHookVideo(
     contentType: "video/mp4",
     key: outputKey,
   });
-  const completedOperation = provider === "openrouter" || provider === "reapi"
+  const completedOperation = provider === "heygen" || provider === "openrouter" || provider === "reapi"
     ? await context.store.getGenerationProviderOperation({ jobId: job.id, operationKey: generated.operationKey })
     : null;
   await context.store.markGenerationOutputPersisted({
@@ -358,19 +440,29 @@ async function generateWithFallback(
   if (input.model === "wan_3_0" && selectedProvider !== "runway" && selectedProvider !== "reapi" && (input.referenceVideoUrl || input.referenceAudioUrls.length)) {
     throw new ProviderRequestNotSubmittedError("This saved WAN 3.0 request cannot use audio or video references. Start a new generation with your references.");
   }
-  if (input.referenceAudioUrls.length && input.model !== "seedance_2_5" && input.model !== "wan_3_0" && selectedProvider !== "higgsfield") {
-    throw new ProviderRequestNotSubmittedError("Choose WAN 3.0 or Seedance 2.5 to use audio references.");
+  if (input.referenceAudioUrls.length && input.model !== "seedance_2_5" && input.model !== "wan_3_0" && input.model !== "magi_2" && selectedProvider !== "higgsfield") {
+    throw new ProviderRequestNotSubmittedError("Choose MAGI-2, WAN 3.0, or Seedance 2.5 to use audio references.");
   }
 
   if (selectedProvider === "higgsfield") {
     return generateWithProvider(job, context, "higgsfield", "primary", input, prompt);
   }
 
-  if (selectedProvider === "reapi" && input.model === "kling_motion_control") {
+  const isSourceAudioMotionRoute = isTalkingHeadSourceAudioMotionDispatch(selectedProvider, input);
+
+  if (selectedProvider === "reapi" && input.model === "kling_motion_control" && !isSourceAudioMotionRoute) {
     return generateMotionControlHookVideo(job, context, input, prompt);
   }
 
-  if (selectedProvider === "openrouter" && input.model === "heygen_avatar_6" && input.talkingHeadAvatar) {
+  const isAvatar6Route =
+    (selectedProvider === "heygen" || selectedProvider === "openrouter") &&
+    input.model === "heygen_avatar_6" &&
+    Boolean(input.talkingHeadAvatar);
+  const isSilentReactionRoute = isSilentReactionCutoutDispatch(selectedProvider, input);
+  const isMagi2CutoutRoute = isMagi2CutoutDispatch(selectedProvider, input);
+  const isReapiDemoVideoRoute = isReapiDemoVideoDispatch(selectedProvider, input);
+
+  if ((isAvatar6Route || isSilentReactionRoute || isMagi2CutoutRoute || isReapiDemoVideoRoute || isSourceAudioMotionRoute) && input.talkingHeadAvatar) {
     let cachedPhotos: string[] | undefined;
     const ensureResolvedPhotos = async () => {
       if (!cachedPhotos) {
@@ -384,6 +476,12 @@ async function generateWithFallback(
       }
       return cachedPhotos;
     };
+    const avatarPayload: TalkingHeadAvatarJobInput = isSilentReactionRoute
+      ? {
+          ...input.talkingHeadAvatar,
+          reactionModel: input.model as SilentReactionCutoutModel,
+        }
+      : input.talkingHeadAvatar;
     return generateTalkingHeadAvatarVideo({
       job,
       context,
@@ -392,7 +490,16 @@ async function generateWithFallback(
       videoId: input.videoId,
       aspectRatio: input.aspectRatio,
       referenceImageUrls: input.referenceImageUrls,
-      avatar: input.talkingHeadAvatar,
+      avatar: avatarPayload,
+      videoProvider: selectedProvider as "heygen" | "openrouter" | "reapi",
+      ...(isReapiDemoVideoRoute || isMagi2CutoutRoute
+        ? {
+            videoModel: input.model as TalkingHeadDemoVideoModel,
+            resolution: input.resolution,
+            referenceAudioUrls: input.referenceAudioUrls,
+            referenceAudioDurationSeconds: input.referenceAudioDurationSeconds,
+          }
+        : {}),
       ensureResolvedPhotos,
     });
   }
@@ -1719,8 +1826,8 @@ async function generateWithProvider(
       }
       referenceAudioDurationSeconds = [duration];
     }
-    if (input.model === "heygen_avatar_6") {
-      throw new ProviderRequestNotSubmittedError("Avatar 6 requires Talking Head avatar configuration.");
+    if (input.model === "heygen_avatar_6" || input.model === "magi_2") {
+      throw new ProviderRequestNotSubmittedError("This model requires Talking Head or Cutout configuration.");
     }
     const params = {
       aspectRatio: input.aspectRatio,
@@ -1800,6 +1907,9 @@ async function generateProviderBuffer(
   },
   onOperationSucceeded: (operationId: string, outputUrl?: string, usage?: { costUsd?: number; generationId?: string }) => Promise<void>,
 ) {
+  if (provider === "heygen") {
+    throw new ProviderRequestNotSubmittedError("Avatar 6 requires Talking Head avatar configuration.");
+  }
   if (provider === "reapi") {
     if (params.model !== "seedance_2_5" && params.model !== "wan_3_0" && params.model !== "google_omni" && params.model !== "kling_3_0" && params.model !== "kling_4_0" && params.model !== "flux_3") throw new ProviderRequestNotSubmittedError("Choose Omni Flash, Kling, Seedance 2.5, WAN 3.0, or FLUX 3 for ReAPI.");
     return generateReapiVideoBuffer({ ...params, model: params.model, onOperationSucceeded });
@@ -1857,7 +1967,8 @@ function buildOutput(params: {
     ? {
         spokenScript: composeTalkingHeadAvatarSpokenScript(avatar),
         hookScript: avatar.hookScript,
-        ...(avatar.mode !== "full" && avatar.demoScript ? { demoScript: avatar.demoScript } : {}),
+        ...(avatar.mode !== "full" && (avatar.mode === "cutout" || avatar.demoAudioMode !== "original") && avatar.demoScript ? { demoScript: avatar.demoScript } : {}),
+        ...(avatar.demoAudioMode === "original" ? { demoAudioMode: "original" as const } : {}),
         ...(avatar.mode === "sandwich" && avatar.outroScript ? { outroScript: avatar.outroScript } : {}),
         ...(avatar.variantLabel ? { variantLabel: avatar.variantLabel } : {}),
         ...(avatar.variantAngle ? { variantAngle: avatar.variantAngle } : {}),
@@ -1896,6 +2007,7 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
   const model =
     job.input_json.model === "wan_3_0" ? "wan_3_0" :
     job.input_json.model === "heygen_avatar_6" ? "heygen_avatar_6" :
+    job.input_json.model === "magi_2" ? "magi_2" :
     job.input_json.model === "kling_motion_control" ? "kling_motion_control" :
     job.input_json.model === "kling_4_0" ? "kling_4_0" :
     job.input_json.model === "kling_3_0" ? "kling_3_0" :
@@ -1924,7 +2036,7 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
     avatarImageUrl: getOptionalHttpsUrl(job.input_json.avatarImageUrl),
     referenceImageUrls: getReferenceImageUrls(job.input_json.referenceImageUrls, job.input_json.avatarImageUrl),
     referenceAudioUrls: getReferenceAudioUrls(job.input_json.referenceAudioUrls),
-    referenceAudioDurationSeconds: getReferenceAudioDurations(job.input_json.referenceAudioDurationSeconds, model === "seedance_2_5" ? 30 : 15),
+    referenceAudioDurationSeconds: getReferenceAudioDurations(job.input_json.referenceAudioDurationSeconds, model === "seedance_2_5" || model === "magi_2" ? 30 : 15),
     durationSeconds: getGenerationDurationSeconds(job.input_json.durationSeconds, model),
     hookIdea,
     model,
@@ -1945,7 +2057,10 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
   const savedInput = job.input_json;
   const hasStartingFrame = ["startingFrameImageUrl", "startingFrameAssetId", "startingFrameJobId", "startingFrameReceipt", "startingFrameSource"]
     .some(field => savedInput[field] !== undefined);
-  if (model === "kling_motion_control") {
+  const isTalkingHeadSourceAudioMotion =
+    isJsonObject(savedInput.talkingHeadAvatar) &&
+    savedInput.talkingHeadAvatar.useSourceAudioMotion === true;
+  if (model === "kling_motion_control" && !isTalkingHeadSourceAudioMotion) {
     const rawSceneTime = savedInput.motionControlSceneTimeSeconds;
     const validSceneTime =
       rawSceneTime === undefined ||
@@ -2104,16 +2219,26 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
     const cutoutOutline =
       isJsonObject(rawAvatar) && typeof rawAvatar.cutoutOutline === "boolean"
         ? rawAvatar.cutoutOutline
-        : parsedMode === "cutout";
+        : false;
     const parsedSceneSetting = isJsonObject(rawAvatar) && typeof rawAvatar.sceneSetting === "string" && validSceneSettings.includes(rawAvatar.sceneSetting as (typeof validSceneSettings)[number])
       ? (rawAvatar.sceneSetting as (typeof validSceneSettings)[number])
       : undefined;
     const voiceId = isJsonObject(rawAvatar) && typeof rawAvatar.voiceId === "string" && /^[\w-]{1,100}$/.test(rawAvatar.voiceId.trim())
       ? rawAvatar.voiceId.trim()
       : null;
-    const voiceModelId = isJsonObject(rawAvatar) && (rawAvatar.voiceModelId === "eleven_flash_v2_5" || rawAvatar.voiceModelId === "eleven_multilingual_v2")
-      ? rawAvatar.voiceModelId
-      : "eleven_multilingual_v2";
+    const allowedVoiceModels = [
+      "eleven_v4",
+      "eleven_v4_turbo",
+      "eleven_v3",
+      "eleven_flash_v2_5",
+      "eleven_multilingual_v2",
+    ] as const;
+    const voiceModelId =
+      isJsonObject(rawAvatar) &&
+      typeof rawAvatar.voiceModelId === "string" &&
+      (allowedVoiceModels as readonly string[]).includes(rawAvatar.voiceModelId)
+        ? rawAvatar.voiceModelId
+        : "eleven_v4";
     const voiceSpeed = isJsonObject(rawAvatar) && typeof rawAvatar.voiceSpeed === "number" && Number.isFinite(rawAvatar.voiceSpeed) && rawAvatar.voiceSpeed >= 0.8 && rawAvatar.voiceSpeed <= 1.2
       ? rawAvatar.voiceSpeed
       : 1;
@@ -2142,7 +2267,9 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
         bgValid = false;
         break;
       }
-      const dur = item.durationSeconds === undefined ? undefined : Number(item.durationSeconds);
+      const dur = item.durationSeconds === undefined || item.durationSeconds === null
+        ? undefined
+        : Number(item.durationSeconds);
       if (dur !== undefined && (!Number.isFinite(dur) || dur <= 0 || dur > 60)) {
         bgValid = false;
         break;
@@ -2165,6 +2292,20 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
           break;
         }
         trimEndSec = Math.round(parsedEnd * 1000) / 1000;
+      }
+      let playbackSpeed: number | undefined;
+      if (item.playbackSpeed !== undefined) {
+        const parsedSpeed = typeof item.playbackSpeed === "number" ? item.playbackSpeed : Number.NaN;
+        if (
+          item.kind !== "video" ||
+          (parsedSpeed !== 1 && parsedSpeed !== 1.25 && parsedSpeed !== 1.5 && parsedSpeed !== 2)
+        ) {
+          bgValid = false;
+          break;
+        }
+        if (parsedSpeed !== 1) {
+          playbackSpeed = parsedSpeed;
+        }
       }
       let scriptLine: string | undefined;
       if (item.scriptLine !== undefined) {
@@ -2191,6 +2332,7 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
         ...(dur !== undefined ? { durationSeconds: dur } : {}),
         ...(trimStartSec !== undefined ? { trimStartSec } : {}),
         ...(trimEndSec !== undefined ? { trimEndSec } : {}),
+        ...(playbackSpeed !== undefined ? { playbackSpeed } : {}),
         ...(scriptLine ? { scriptLine } : {}),
       });
     }
@@ -2218,6 +2360,129 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
             .trim()
             .slice(0, 160) || undefined
         : undefined;
+    const validCutoutStyles = ["talking", "silent_reaction"] as const;
+    const validDemoAudioModes = ["voiceover", "original"] as const;
+    const validSilentReactionModels = ["wan_3_0", "kling_3_0", "seedance_2_5"] as const;
+    const validBeatPositions = ["top", "middle", "bottom"] as const;
+    const demoAudioModeValid =
+      !isJsonObject(rawAvatar) ||
+      rawAvatar.demoAudioMode === undefined ||
+      (typeof rawAvatar.demoAudioMode === "string" &&
+        (validDemoAudioModes as readonly string[]).includes(rawAvatar.demoAudioMode));
+    const parsedDemoAudioMode: "voiceover" | "original" =
+      isJsonObject(rawAvatar) && rawAvatar.demoAudioMode === "original"
+        ? "original"
+        : "voiceover";
+    const keepOriginalDemoAudio =
+      (parsedMode === "talk_demo" || parsedMode === "sandwich") &&
+      parsedDemoAudioMode === "original";
+    const keepAnyDemoAudio =
+      (parsedMode === "talk_demo" || parsedMode === "sandwich" || parsedMode === "cutout") &&
+      parsedDemoAudioMode === "original";
+    const cutoutStyleValid =
+      !isJsonObject(rawAvatar) ||
+      rawAvatar.cutoutStyle === undefined ||
+      (typeof rawAvatar.cutoutStyle === "string" &&
+        (validCutoutStyles as readonly string[]).includes(rawAvatar.cutoutStyle));
+    const parsedCutoutStyle: "talking" | "silent_reaction" =
+      isJsonObject(rawAvatar) && rawAvatar.cutoutStyle === "silent_reaction"
+        ? "silent_reaction"
+        : "talking";
+    const isSilentReactionCutout =
+      parsedMode === "cutout" && parsedCutoutStyle === "silent_reaction";
+    const cutoutGestureCue =
+      isJsonObject(rawAvatar) && typeof rawAvatar.cutoutGestureCue === "string"
+        ? rawAvatar.cutoutGestureCue
+            .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, "")
+            .replace(/\s+/gu, " ")
+            .trim()
+            .slice(0, 400) || undefined
+        : undefined;
+    const reactionMotionPrompt =
+      isJsonObject(rawAvatar) && typeof rawAvatar.reactionMotionPrompt === "string"
+        ? rawAvatar.reactionMotionPrompt
+            .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, "")
+            .replace(/\s+/gu, " ")
+            .trim()
+            .slice(0, 600) || undefined
+        : undefined;
+    let reactionDurationSeconds: number | undefined;
+    let reactionDurationValid = true;
+    if (isJsonObject(rawAvatar) && rawAvatar.reactionDurationSeconds !== undefined) {
+      if (
+        typeof rawAvatar.reactionDurationSeconds === "number" &&
+        Number.isFinite(rawAvatar.reactionDurationSeconds) &&
+        rawAvatar.reactionDurationSeconds >= 1.5 &&
+        rawAvatar.reactionDurationSeconds <= 6
+      ) {
+        reactionDurationSeconds = Math.round(rawAvatar.reactionDurationSeconds * 1000) / 1000;
+      } else {
+        reactionDurationValid = false;
+      }
+    }
+    const cutoutEndsAtSplit =
+      isJsonObject(rawAvatar) && typeof rawAvatar.cutoutEndsAtSplit === "boolean"
+        ? rawAvatar.cutoutEndsAtSplit
+        : undefined;
+    const usePairedAudio =
+      isJsonObject(rawAvatar) && typeof rawAvatar.usePairedAudio === "boolean"
+        ? rawAvatar.usePairedAudio
+        : undefined;
+    const textOverlayBeats: CutoutTextOverlayBeat[] = [];
+    let textOverlayBeatsValid = true;
+    if (isJsonObject(rawAvatar) && rawAvatar.textOverlayBeats !== undefined) {
+      if (!Array.isArray(rawAvatar.textOverlayBeats) || rawAvatar.textOverlayBeats.length > 10) {
+        textOverlayBeatsValid = false;
+      } else {
+        for (const rawBeat of rawAvatar.textOverlayBeats) {
+          if (!isJsonObject(rawBeat)) {
+            textOverlayBeatsValid = false;
+            break;
+          }
+          const startSec = typeof rawBeat.startSec === "number" ? rawBeat.startSec : Number.NaN;
+          const endSec = typeof rawBeat.endSec === "number" ? rawBeat.endSec : Number.NaN;
+          if (
+            !Number.isFinite(startSec) ||
+            !Number.isFinite(endSec) ||
+            startSec < 0 ||
+            endSec <= startSec ||
+            endSec > 30
+          ) {
+            textOverlayBeatsValid = false;
+            break;
+          }
+          if (
+            typeof rawBeat.text !== "string" ||
+            /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/u.test(rawBeat.text)
+          ) {
+            textOverlayBeatsValid = false;
+            break;
+          }
+          const cleanedText = rawBeat.text.trim();
+          if (!cleanedText || cleanedText.length > 120) {
+            textOverlayBeatsValid = false;
+            break;
+          }
+          let position: CutoutTextOverlayBeat["position"];
+          if (rawBeat.position !== undefined) {
+            if (
+              typeof rawBeat.position !== "string" ||
+              !(validBeatPositions as readonly string[]).includes(rawBeat.position)
+            ) {
+              textOverlayBeatsValid = false;
+              break;
+            }
+            position = rawBeat.position as CutoutTextOverlayBeat["position"];
+          }
+          textOverlayBeats.push({
+            startSec: Math.round(startSec * 1000) / 1000,
+            endSec: Math.round(endSec * 1000) / 1000,
+            text: cleanedText,
+            ...(position ? { position } : {}),
+          });
+        }
+      }
+    }
     const maxTotalSeconds =
       isJsonObject(rawAvatar) &&
       typeof rawAvatar.maxTotalSeconds === "number" &&
@@ -2227,20 +2492,85 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
         : undefined;
     const needsBg = parsedMode === "talk_demo" || parsedMode === "sandwich" || parsedMode === "cutout";
     const needsScene = parsedMode !== null && parsedMode !== "cutout";
-    if (
+    const isSourceAudioMotion = Boolean(
+      isJsonObject(rawAvatar) && rawAvatar.useSourceAudioMotion === true,
+    );
+    const sourceVideoUrl = isJsonObject(rawAvatar)
+      ? getOptionalHttpsUrl(rawAvatar.sourceVideoUrl)
+      : undefined;
+    const sourceMotionSegments: Array<{ role: "hook" | "outro"; startSec: number; endSec: number }> = [];
+    let sourceMotionSegmentsValid = !isSourceAudioMotion;
+    if (isSourceAudioMotion && isJsonObject(rawAvatar) && Array.isArray(rawAvatar.sourceMotionSegments)) {
+      const expectedCount = parsedMode === "sandwich" ? 2 : 1;
+      if (rawAvatar.sourceMotionSegments.length === expectedCount) {
+        sourceMotionSegmentsValid = true;
+        for (let idx = 0; idx < rawAvatar.sourceMotionSegments.length; idx += 1) {
+          const rawSeg = rawAvatar.sourceMotionSegments[idx];
+          if (!isJsonObject(rawSeg)) {
+            sourceMotionSegmentsValid = false;
+            break;
+          }
+          const expectedRole = idx === 0 ? "hook" : "outro";
+          const startSec = typeof rawSeg.startSec === "number" ? rawSeg.startSec : Number.NaN;
+          const endSec = typeof rawSeg.endSec === "number" ? rawSeg.endSec : Number.NaN;
+          const dur = endSec - startSec;
+          if (
+            rawSeg.role !== expectedRole ||
+            !Number.isFinite(startSec) ||
+            !Number.isFinite(endSec) ||
+            startSec < 0 ||
+            dur < 0.5 ||
+            dur > 30 ||
+            (idx > 0 && startSec < sourceMotionSegments[idx - 1]!.endSec)
+          ) {
+            sourceMotionSegmentsValid = false;
+            break;
+          }
+          sourceMotionSegments.push({
+            role: expectedRole,
+            startSec: Math.round(startSec * 1000) / 1000,
+            endSec: Math.round(endSec * 1000) / 1000,
+          });
+        }
+      }
+    }
+    const silentReactionModelValid =
+      typeof model === "string" &&
+      (validSilentReactionModels as readonly string[]).includes(model);
+    const reapiDemoVideoModelValid =
+      model === "seedance_2_5" || model === "wan_3_0" || model === "kling_4_0";
+    const isReapiDemoVideo = Boolean(
+      !isSourceAudioMotion &&
+        !isSilentReactionCutout &&
+        provider === "reapi" &&
+        keepOriginalDemoAudio &&
+        reapiDemoVideoModelValid,
+    );
+    const isMagi2Cutout = Boolean(
+      !isSourceAudioMotion &&
+        !isSilentReactionCutout &&
+        parsedMode === "cutout" &&
+        provider === "reapi" &&
+        model === "magi_2",
+    );
+    const reapiDemoAudioInvalid =
+      sharedInput.referenceAudioUrls.length > 1 ||
+      (sharedInput.referenceAudioUrls.length === 1 &&
+        model !== "seedance_2_5" &&
+        model !== "wan_3_0" &&
+        model !== "magi_2");
+    const commonInvalid =
       !isJsonObject(rawAvatar) ||
       rawAvatar.version !== 1 ||
       !parsedMode ||
-      !voiceId ||
-      !hookScript ||
-      hookScript.length > 1000 ||
-      ((parsedMode === "talk_demo" || parsedMode === "sandwich") && !demoScript) ||
-      (parsedMode === "sandwich" && !outroScript) ||
+      !demoAudioModeValid ||
+      (parsedDemoAudioMode === "original" && parsedMode !== "talk_demo" && parsedMode !== "sandwich" && parsedMode !== "cutout") ||
+      !cutoutStyleValid ||
+      !reactionDurationValid ||
+      !textOverlayBeatsValid ||
+      (parsedCutoutStyle === "silent_reaction" && parsedMode !== "cutout") ||
       !bgValid ||
       (needsBg && backgroundMedia.length < 1) ||
-      (needsScene && !sourceFrameUrl && !parsedSceneSetting) ||
-      model !== "heygen_avatar_6" ||
-      provider !== "openrouter" ||
       promptMode !== "direct" ||
       hasStartingFrame ||
       sharedInput.talkingHeadAutoScene !== undefined ||
@@ -2249,43 +2579,142 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
       (job.user_id && job.user_id !== sharedInput.userId) ||
       sharedInput.referenceImageUrls.length < 1 ||
       sharedInput.referenceImageUrls.length > 5 ||
-      (sourceFrameUrl && sharedInput.referenceImageUrls.includes(sourceFrameUrl))
-    ) {
+      (sourceFrameUrl && sharedInput.referenceImageUrls.includes(sourceFrameUrl));
+    const modeSpecificInvalid = isSourceAudioMotion
+      ? provider !== "reapi" ||
+        model !== "kling_motion_control" ||
+        parsedMode === "cutout" ||
+        !sourceFrameUrl ||
+        !sourceVideoUrl ||
+        !sourceMotionSegmentsValid ||
+        sharedInput.referenceAudioUrls.length > 0 ||
+        Boolean(sharedInput.referenceVideoUrl)
+      : isSilentReactionCutout
+      ? provider !== "reapi" || !silentReactionModelValid
+      : isMagi2Cutout
+        ? !hookScript ||
+          hookScript.length > 1000 ||
+          reapiDemoAudioInvalid
+      : isReapiDemoVideo
+        ? !hookScript ||
+          hookScript.length > 1000 ||
+          (parsedMode === "sandwich" && !outroScript) ||
+          (needsScene && !sourceFrameUrl && !parsedSceneSetting) ||
+          reapiDemoAudioInvalid
+        : !voiceId ||
+          !hookScript ||
+          hookScript.length > 1000 ||
+          (!keepOriginalDemoAudio && (parsedMode === "talk_demo" || parsedMode === "sandwich") && !demoScript) ||
+          (parsedMode === "sandwich" && !outroScript) ||
+          (needsScene && !sourceFrameUrl && !parsedSceneSetting) ||
+          model !== "heygen_avatar_6" ||
+          (provider !== "heygen" && provider !== "openrouter");
+    if (commonInvalid || modeSpecificInvalid) {
       throw new ProviderRequestNotSubmittedError(
-        "Talking Head Avatar 6 generation requires a valid mode, ElevenLabs voice, script, 1 to 5 influencer photos, and required demo media.",
+        isSourceAudioMotion
+          ? "Original sound mode requires ReAPI Kling Motion Control, a verified Talking Head source video and frame, 1 to 5 influencer photos, and required demo media."
+          : isSilentReactionCutout
+          ? "Silent reaction Cutout generation requires ReAPI with WAN 3.0, Kling 3.0, or Seedance 2.5, 1 to 5 influencer photos, and at least 1 demo background item."
+          : isMagi2Cutout
+            ? "MAGI-2 Cutout generation requires ReAPI MAGI-2, a script, 1 to 5 influencer photos, and at least 1 demo background item."
+          : isReapiDemoVideo
+            ? "Talk + Demo video generation requires ReAPI with Seedance 2.5, WAN 3.0, or Kling 4.0, original demo audio, a script, 1 to 5 influencer photos, and demo media."
+            : "Talking Head Avatar 6 generation requires a valid mode, ElevenLabs voice, script, 1 to 5 influencer photos, and required demo media.",
       );
     }
-    const estimatedSpeechSeconds = estimateTalkingHeadAvatarSpeechSeconds({
-      mode: parsedMode,
-      hookScript,
-      demoScript,
-      outroScript,
-      voiceSpeed,
-    });
-    if (parsedMode === "cutout" && estimatedSpeechSeconds > 35) {
-      throw new ProviderRequestNotSubmittedError(
-        `Cutout Explainer scripts must stay within 30 seconds (estimated ~${estimatedSpeechSeconds.toFixed(1)}s). Shorten your script before generating.`,
-      );
-    }
-    if (parsedMode !== "cutout" && estimatedSpeechSeconds > 90) {
-      throw new ProviderRequestNotSubmittedError(
-        `Talking Head Avatar 6 scripts must stay within 90 seconds (estimated ~${estimatedSpeechSeconds.toFixed(1)}s).`,
-      );
+    if (!isSourceAudioMotion && !isSilentReactionCutout && isReapiDemoVideo) {
+      const hookEst = estimateTalkingHeadAvatarSpeechSeconds({
+        mode: "full",
+        hookScript,
+        voiceSpeed,
+      });
+      if (hookEst > 17) {
+        throw new ProviderRequestNotSubmittedError(
+          `Opening hook script is ~${hookEst.toFixed(1)}s; keep each on-camera clip within 15 seconds for ${model}.`,
+        );
+      }
+      if (parsedMode === "sandwich" && outroScript) {
+        const outroEst = estimateTalkingHeadAvatarSpeechSeconds({
+          mode: "full",
+          hookScript: outroScript,
+          voiceSpeed,
+        });
+        if (outroEst > 17) {
+          throw new ProviderRequestNotSubmittedError(
+            `Closing CTA script is ~${outroEst.toFixed(1)}s; keep each on-camera clip within 15 seconds for ${model}.`,
+          );
+        }
+      }
+    } else if (!isSourceAudioMotion && !isSilentReactionCutout) {
+      const estimatedSpeechSeconds = estimateTalkingHeadAvatarSpeechSeconds({
+        mode: parsedMode,
+        hookScript,
+        demoScript: keepOriginalDemoAudio ? undefined : demoScript,
+        outroScript,
+        voiceSpeed,
+        ...(keepOriginalDemoAudio ? { demoAudioMode: "original" as const } : {}),
+      });
+      if (parsedMode === "cutout") {
+        const cutoutMaxSeconds = Math.min(30, maxTotalSeconds ?? 30);
+        if (estimatedSpeechSeconds > cutoutMaxSeconds + 2) {
+          throw new ProviderRequestNotSubmittedError(
+            `Cutout Explainer scripts must stay within ${cutoutMaxSeconds} seconds (estimated ~${estimatedSpeechSeconds.toFixed(1)}s). Shorten your script before generating.`,
+          );
+        }
+      } else {
+        const estimatedOnCameraSeconds = estimateTalkingHeadAvatarSpeechSeconds({
+          mode: parsedMode === "sandwich" ? "sandwich" : "full",
+          hookScript,
+          ...(parsedMode === "sandwich" ? { outroScript } : {}),
+          voiceSpeed,
+        });
+        const onCameraMaxSeconds =
+          parsedMode === "full" && maxTotalSeconds !== undefined
+            ? Math.min(60, maxTotalSeconds)
+            : 60;
+        if (estimatedOnCameraSeconds > onCameraMaxSeconds + 2) {
+          throw new ProviderRequestNotSubmittedError(
+            `Talking Head Avatar 6 on-camera scripts must stay within ${onCameraMaxSeconds} seconds (estimated ~${estimatedOnCameraSeconds.toFixed(1)}s).`,
+          );
+        }
+        const totalMaxSeconds = Math.min(90, maxTotalSeconds ?? 90);
+        if (estimatedSpeechSeconds > totalMaxSeconds + 2) {
+          throw new ProviderRequestNotSubmittedError(
+            `Talking Head Avatar 6 scripts must stay within ${totalMaxSeconds} seconds (estimated ~${estimatedSpeechSeconds.toFixed(1)}s).`,
+          );
+        }
+      }
     }
     sharedInput.talkingHeadAvatar = {
       version: 1,
       mode: parsedMode,
-      voiceId,
+      ...(isSourceAudioMotion
+        ? {
+            useSourceAudioMotion: true as const,
+            sourceVideoUrl: sourceVideoUrl!,
+            sourceMotionSegments,
+          }
+        : {}),
+      ...(keepAnyDemoAudio || (isSourceAudioMotion && parsedMode !== "full") ? { demoAudioMode: "original" as const } : {}),
+      ...(rawAvatar.cutoutStyle !== undefined ? { cutoutStyle: parsedCutoutStyle } : {}),
+      ...(cutoutGestureCue ? { cutoutGestureCue } : {}),
+      ...(reactionMotionPrompt ? { reactionMotionPrompt } : {}),
+      ...(reactionDurationSeconds !== undefined ? { reactionDurationSeconds } : {}),
+      ...(cutoutEndsAtSplit !== undefined ? { cutoutEndsAtSplit } : {}),
+      ...(isSilentReactionCutout ? { reactionModel: model as SilentReactionCutoutModel } : {}),
+      ...(textOverlayBeats.length > 0 ? { textOverlayBeats } : {}),
+      ...(usePairedAudio !== undefined ? { usePairedAudio } : {}),
+      voiceId: isSourceAudioMotion || isSilentReactionCutout || isMagi2Cutout || isReapiDemoVideo ? (voiceId ?? "") : voiceId!,
       voiceModelId,
       voiceSpeed,
-      hookScript,
-      ...(demoScript ? { demoScript } : {}),
-      ...(outroScript ? { outroScript } : {}),
+      hookScript: isSourceAudioMotion ? "" : hookScript,
+      ...(!isSourceAudioMotion && !keepOriginalDemoAudio && demoScript ? { demoScript } : {}),
+      ...(!isSourceAudioMotion && outroScript ? { outroScript } : {}),
       cutoutLayout: parsedLayout,
       cutoutOutline,
-      burnCaptions,
-      ...(burnCaptions && captionStyle ? { captionStyle } : {}),
-      ...(typeof rawAvatar.deliveryStyle === "string" && rawAvatar.deliveryStyle.trim()
+      burnCaptions: isSourceAudioMotion || isReapiDemoVideo ? false : burnCaptions,
+      ...(!isSourceAudioMotion && (burnCaptions || textOverlayBeats.length > 0) && captionStyle ? { captionStyle } : {}),
+      ...(!isSourceAudioMotion && typeof rawAvatar.deliveryStyle === "string" && rawAvatar.deliveryStyle.trim()
         ? { deliveryStyle: rawAvatar.deliveryStyle.replace(/\s+/gu, " ").trim().slice(0, 240) }
         : {}),
       ...(referenceScenePrompt ? { referenceScenePrompt } : {}),
@@ -2302,10 +2731,12 @@ function getInput(job: BackgroundJobRow): GenerateHookVideoInput {
         ? { frameSha256: rawAvatar.frameSha256 }
         : {}),
       ...(sourceFrameUrl ? { sourceFrameUrl } : {}),
-      ...(parsedSceneSetting ? { sceneSetting: parsedSceneSetting } : {}),
+      ...(!isSourceAudioMotion && parsedSceneSetting ? { sceneSetting: parsedSceneSetting } : {}),
       backgroundMedia,
     };
-    sharedInput.generateAudio = true;
+    sharedInput.generateAudio = isSilentReactionCutout
+      ? (sharedInput.generateAudio ?? false)
+      : true;
   }
   if (savedInput.wallTextAutoScene !== undefined) {
     const rawAuto = savedInput.wallTextAutoScene;
@@ -2451,6 +2882,7 @@ function getOutputDurationSeconds(input: GenerateHookVideoInput, provider: HookV
   if (input.model === "wan_3_0" && (provider === "openrouter" || provider === "runway" || provider === "reapi")) return input.durationSeconds;
   if (input.model === "seedance_2_5" && (provider === "runway" || provider === "openrouter" || provider === "reapi")) return input.durationSeconds;
   if (input.model === "flux_3" && provider === "reapi") return input.durationSeconds;
+  if (input.model === "magi_2" && provider === "reapi") return input.durationSeconds;
   return input.referenceVideoUrl
     ? input.referenceVideoDurationSeconds ?? input.durationSeconds
     : input.durationSeconds;
@@ -2461,6 +2893,13 @@ function getGenerationDurationSeconds(value: Json | undefined, model: GenerateHo
     if (value === undefined) return 5;
     if (typeof value !== "number" || !Number.isInteger(value) || value < 3 || value > 60) {
       throw new ProviderRequestNotSubmittedError("Avatar 6 billed duration must be between 3 and 60 seconds.");
+    }
+    return value;
+  }
+  if (model === "magi_2") {
+    if (value === undefined) return 5;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 4 || value > 30) {
+      throw new ProviderRequestNotSubmittedError("MAGI-2 duration must be between 4 and 30 seconds.");
     }
     return value;
   }
@@ -2504,9 +2943,9 @@ function getGenerationResolution(
   value: Json | undefined,
   model: GenerateHookVideoBaseInput["model"],
 ): HookVideoResolution {
-  if (model === "heygen_avatar_6") {
+  if (model === "heygen_avatar_6" || model === "magi_2") {
     if (value !== undefined && value !== "1080p") {
-      throw new ProviderRequestNotSubmittedError("Avatar 6 supports 1080p video quality.");
+      throw new ProviderRequestNotSubmittedError(`${model === "magi_2" ? "MAGI-2" : "Avatar 6"} supports 1080p video quality.`);
     }
     return "1080p";
   }

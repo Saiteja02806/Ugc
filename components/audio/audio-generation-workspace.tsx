@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { useAuth } from "@/contexts/auth-context";
-import { createAudioApi } from "@/lib/audio/client";
+import { AudioClientError, createAudioApi } from "@/lib/audio/client";
 import { audioLibraryQueryOptions, refreshAudioLibrary } from "@/lib/audio/library-query";
 import { pollInForeground } from "@/lib/http/foreground-polling";
 import { withReadDeadline } from "@/lib/http/read-deadline";
@@ -49,6 +49,7 @@ import { useAudioVoiceSelection } from "./use-audio-voice-selection";
 import "./audio-generation.css";
 
 const TERMINAL = new Set(["completed", "failed", "uncertain", "cancelled"]);
+const DETERMINISTIC_REJECTION_STATUSES = new Set([400, 401, 402, 403, 404, 422, 429]);
 export function AudioGenerationWorkspace() {
   const { user, loading } = useAuth();
   if (loading) return <section className="p-8 text-sm text-muted" role="status">Loading audio workspace…</section>;
@@ -195,6 +196,30 @@ function AudioGenerationSession({ uid }: { uid: string }) {
   const studioVoices = studioShortlist.slice(currentStudioPage * 6, (currentStudioPage + 1) * 6);
   const estimatedSeconds = script.trim() ? Math.max(1, Math.round(script.trim().split(/\s+/).length / (2.5 * speed))) : 0;
   const ready = Boolean(accountReady && restored && !recoveryBlocked && data?.generationAccess === "allowed" && !posting && !activeSpeech && (savedSubmission || data.canGenerate && script.trim() && chosenVoice?.available && data.models.some(m => m.id === modelId)));
+  const clearSavedSubmission = useCallback((expectedKey?: string, updateState = true) => {
+    try {
+      const storageKey = audioSubmissionStorageKey(uid);
+      if (expectedKey) {
+        const stored = readAudioSubmission(localStorage.getItem(storageKey), uid);
+        if (stored?.key === expectedKey) localStorage.removeItem(storageKey);
+      } else {
+        localStorage.removeItem(storageKey);
+      }
+    } catch {
+      try { localStorage.removeItem(audioSubmissionStorageKey(uid)); } catch { /* Storage unavailable. */ }
+    }
+    if (updateState && (!expectedKey || submission.current?.key === expectedKey)) {
+      submission.current = null;
+      setSavedSubmission(null);
+      setRecoveryBlocked(false);
+      setLiveId(null);
+    }
+  }, [uid]);
+  function discardSavedSubmission() {
+    if (postingRef.current) return;
+    clearSavedSubmission(submission.current?.key);
+    setError(null);
+  }
   async function submitSpeech() {
     if (!ready || postingRef.current) return; postingRef.current = true; setPosting(true); setError(null); const current = session.current;
     try {
@@ -208,7 +233,19 @@ function AudioGenerationSession({ uid }: { uid: string }) {
         submission.current = saved; setSavedSubmission(saved);
         // An explicit resume replays this exact payload; current form edits must
         // never silently replace a request whose paid outcome is unknown.
-        const result = await api<{ id: string; status: string }>("/api/audio/generations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...saved.payload, requestKey: saved.key }) });
+        let result: { id: string; status: string };
+        try {
+          result = await api<{ id: string; status: string }>("/api/audio/generations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...saved.payload, requestKey: saved.key }) });
+        } catch (postErr) {
+          if (
+            postErr instanceof AudioClientError &&
+            DETERMINISTIC_REJECTION_STATUSES.has(postErr.status) &&
+            (!prior || (postErr.status !== 401 && postErr.status !== 403))
+          ) {
+            clearSavedSubmission(saved.key, current === session.current);
+          }
+          throw postErr;
+        }
         if (current !== session.current) return;
         setSelectedAssetId(null); setLiveId(result.id);
         reconcileSubmission(await api<AudioHistory>(`/api/audio/history?requestKey=${encodeURIComponent(saved.key)}`), saved);
@@ -316,7 +353,7 @@ function AudioGenerationSession({ uid }: { uid: string }) {
     {displayedError ? <p role="alert" className="audio-alert">{displayedError}</p> : null}
     {savedSubmission ? <div className="audio-alert" role="status">
       <p>{recoveryBlocked ? "This audio request needs review; it will not be submitted again automatically." : `Saved request: ${savedSubmission.payload.name}. Resume uses its original script and voice, not your current form edits.`}</p>
-      <div className="flex flex-wrap gap-3 mt-2"><button type="button" className="audio-text-button" disabled={!ready} onClick={() => void submitSpeech()}>Resume saved audio</button><button type="button" className="audio-text-button" disabled={posting} onClick={() => void refreshSavedSubmission()}>Refresh status</button></div>
+      <div className="flex flex-wrap gap-3 mt-2"><button type="button" className="audio-text-button" disabled={!ready} onClick={() => void submitSpeech()}>Resume saved audio</button><button type="button" className="audio-text-button" disabled={posting} onClick={() => void refreshSavedSubmission()}>Refresh status</button><button type="button" className="audio-text-button" disabled={posting} onClick={() => discardSavedSubmission()}>Discard</button></div>
     </div> : null}
     {bookmarks.error ? <p role="alert" className="audio-alert audio-bookmark-error">{bookmarks.error}<button type="button" className="audio-text-button" onClick={bookmarks.refresh}>Reload bookmarks</button></p> : null}
     {selection.error ? <p role="alert" className="audio-alert">{selection.error}</p> : null}

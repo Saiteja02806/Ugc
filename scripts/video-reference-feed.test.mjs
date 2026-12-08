@@ -98,7 +98,7 @@ test("feed access consumes billing plan, independent of free video grants; check
   assert.equal(nodes(loaded.ReferenceFeedUpgrade({ failed: true })).some(node => node.props?.href === "/pricing"), false);
 });
 
-test("actual Talking Head handlers sort/filter the permitted set and preserve preview/Recreate identity", () => {
+test("actual Talking Head handlers filter, sort, and prioritize mobile_app BEFORE preview slicing", () => {
   let cursor = 0, unlimited = false, chosen, states = [];
   const sample = Array.from({ length: 22 }, (_, index) => item(index, index === 21 ? undefined : index * 100));
   const loaded = load("components/explore/talking-head-references.tsx", {
@@ -119,14 +119,54 @@ test("actual Talking Head handlers sort/filter the permitted set and preserve pr
   let tree = render();
   assert.deepEqual(cards(tree).map(node => node.props.reference.id), [20, 19, 18, 17, 16, 15]);
   tree.find(node => node.type === "filter").props.views.onSort("lowest"); tree = render();
-  assert.deepEqual(cards(tree).map(node => node.props.reference.id), [15, 16, 17, 18, 19, 20]);
+  assert.deepEqual(cards(tree).map(node => node.props.reference.id), [0, 1, 2, 3, 4, 5]);
   cards(tree)[0].props.onPreview(); tree = render();
-  assert.equal(tree.find(node => node.type === "preview").props.reference.id, 15);
-  tree.find(node => node.type === "button" && node.props["data-reference-recreate"] !== undefined).props.onClick(); assert.equal(chosen, 15);
-  tree.find(node => node.type === "filter").props.views.onFilter("unavailable"); assert.equal(cards(render()).length, 0);
+  assert.equal(tree.find(node => node.type === "preview").props.reference.id, 0);
+  tree.find(node => node.type === "button" && node.props["data-reference-recreate"] !== undefined).props.onClick(); assert.equal(chosen, 0);
+  tree.find(node => node.type === "filter").props.views.onFilter("unavailable");
+  assert.deepEqual(cards(render()).map(node => node.props.reference.id), [21]);
   unlimited = true; tree = render(); assert.deepEqual(cards(tree).map(node => node.props.reference.id), [21]);
   tree.find(node => node.type === "filter").props.onClear(); assert.equal(cards(render()).length, 22);
   assert.equal(cards(render({ failed: true })).length, 0); assert.equal(cards(render({ loading: true })).length, 0);
+
+  // Mobile-app-first ordering & format filtering run BEFORE preview capping for unpaid visitors:
+  // a Talk + Voice Demo mobile_app item with no viewCount is never sliced off behind high-view universal/web items.
+  unlimited = false;
+  states = [];
+  const mixed = [
+    ...Array.from({ length: 8 }, (_, index) => ({ ...item(index + 1, (index + 1) * 10000), productFit: "web_saas", workflowRecipe: "talking_head_full" })),
+    { ...item(99, undefined), productFit: "mobile_app", workflowRecipe: "talking_head_demo" },
+    { ...item(100, undefined), productFit: "mobile_app", workflowRecipe: "talking_head_full" },
+  ];
+  let mixedTree = render({ items: mixed });
+  assert.equal(cards(mixedTree).length, 6);
+  assert.deepEqual(cards(mixedTree).slice(0, 2).map(node => node.props.reference.id), [99, 100]);
+  const voiceDemoPill = mixedTree.find(node => node.props?.["data-talking-head-format-pill"] === "voice_demo");
+  assert.ok(voiceDemoPill, "Talk + Voice Demo filter pill must render");
+  voiceDemoPill.props.onClick();
+  mixedTree = render({ items: mixed });
+  assert.deepEqual(cards(mixedTree).map(node => node.props.reference.id), [99]);
+});
+
+test("server free preview prioritizes mobile_app first and preserves Talk + Voice Demo format coverage", () => {
+  const mixed = [
+    ...Array.from({ length: 8 }, (_, index) => ({ ...item(index + 1, (index + 1) * 10000), productFit: "universal", workflowRecipe: "talking_head_sandwich" })),
+    { ...item(50, 999999), productFit: "web_saas", workflowRecipe: "talking_head_demo" },
+    { ...item(99, undefined), productFit: "mobile_app", workflowRecipe: "talking_head_demo" },
+    { ...item(100, 5000), productFit: "mobile_app", workflowRecipe: "talking_head_full" },
+  ];
+  const payload = feed.buildFreeReferencePreviewPayload(mixed, {
+    format: "hook",
+    unlimited: false,
+    detectedProductFit: null,
+    ensureFormatCoverage: recipes.getTalkingHeadReferenceFormatTag,
+  });
+  assert.equal(payload.items.length, 6);
+  assert.equal(payload.hasLockedReferences, true);
+  assert.deepEqual(payload.items.slice(0, 2).map(entry => entry.id), [100, 99]);
+  const webIdx = payload.items.findIndex(entry => entry.id === 50);
+  const lastMobileIdx = payload.items.findLastIndex(entry => entry.productFit === "mobile_app");
+  assert.ok(webIdx === -1 || lastMobileIdx < webIdx, "web_saas item stays behind all mobile_app items");
 });
 
 

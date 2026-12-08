@@ -38,13 +38,19 @@ export function useTalkingHeadReference({ ownerId, enabled, session, updateSessi
     !query.isFetching &&
     (isReferenceFeedLocked(ownerId, "talking_head") ||
       isReferenceFeedLocked(ownerId, "cutout") ||
-      query.data.some((item) => item.sourceLocked)),
+      query.data.some((item) => item.sourceLocked || item.mediaLocked)),
   );
+  const staleRefetchAttemptedFor = useRef<string | null>(null);
+  const staleRefetchKey = `${ownerId ?? "signed-out"}:${subscription.data?.planKey ?? "none"}`;
   useEffect(() => {
-    if (hasStaleFreeTalkingHeadCache) {
-      void query.refetch();
+    if (!hasStaleFreeTalkingHeadCache) {
+      staleRefetchAttemptedFor.current = null;
+      return;
     }
-  }, [hasStaleFreeTalkingHeadCache, query]);
+    if (staleRefetchAttemptedFor.current === staleRefetchKey) return;
+    staleRefetchAttemptedFor.current = staleRefetchKey;
+    void query.refetch();
+  }, [hasStaleFreeTalkingHeadCache, staleRefetchKey, query]);
   const [selectedId, setSelectedId] = useState(session.talkingReferenceId ?? null);
   const [instructions, setInstructions] = useState(session.referenceInstructions ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +62,7 @@ export function useTalkingHeadReference({ ownerId, enabled, session, updateSessi
   };
   const choose = async (id: string, restore = false) => {
     const reference = query.data?.find(item => item.id === id);
-    if (!reference) { setError("This reference is unavailable. Retry loading or remove it before generating."); return false; }
+    if (!reference || reference.mediaLocked) { setError("This reference is unavailable. Retry loading or remove it before generating."); return false; }
     const request = ++revision.current;
     controller.current?.abort(); const abort = new AbortController(); controller.current = abort;
     setPending(true); setError(null);
@@ -93,6 +99,7 @@ export function useTalkingHeadReference({ ownerId, enabled, session, updateSessi
     remove: () => { clearSelection(); media.remove(); },
   };
   return { query, selectedId, instructions, changeInstructions, choose, videoReference,
+    cutoutLocked: isReferenceFeedLocked(ownerId, "cutout"),
     retry: () => { if (query.isError) void query.refetch(); else if (selectedId) void choose(selectedId, true); },
   };
 }

@@ -18,6 +18,7 @@ import type {
 } from "./lib/queue-types.js";
 import type { SupabaseJobStore } from "./lib/supabase.js";
 import { DeferredJobError, RetryableJobError } from "./retryable-job-error.js";
+import { isProviderBalanceFailure } from "./lib/provider-balance.js";
 import { reconcileTrendingFeedInApp } from "./lib/trending-feed-reconciliation.js";
 import { enqueueTrendingFeedReconciliationTask } from "./lib/trending-feed-reconciliation-dispatch.js";
 import type { BackgroundJobRow } from "./types.js";
@@ -1018,13 +1019,19 @@ function getStructuredErrorCode(error: unknown) {
     return undefined;
   }
 
-  const code = (error as { code?: unknown }).code;
+  const rawCode = (error as { code?: unknown }).code;
+  const code = typeof rawCode === "string" && rawCode.trim()
+    ? rawCode.trim().slice(0, 120)
+    : undefined;
+  const status = typeof (error as { status?: unknown }).status === "number"
+    ? (error as { status: number }).status
+    : typeof (error as { statusCode?: unknown }).statusCode === "number"
+      ? (error as { statusCode: number }).statusCode
+      : null;
 
-  if (typeof code === "string" && code.trim()) {
-    return code.trim().slice(0, 120);
+  if (status === 402 || isProviderBalanceFailure(code, getErrorMessage(error))) {
+    return "PROVIDER_INSUFFICIENT_CREDITS";
   }
 
-  return /credit balance is too low/i.test(getErrorMessage(error))
-    ? "PROVIDER_INSUFFICIENT_CREDITS"
-    : undefined;
+  return code;
 }

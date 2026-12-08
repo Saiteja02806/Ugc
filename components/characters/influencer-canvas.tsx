@@ -19,6 +19,9 @@ interface InfluencerCanvasProps {
   isGenerating: boolean;
   onSaveCharacter: (jobId: string) => void;
   onCreateCharacterSheet?: (job: CharacterJobStatusResponse["job"]) => void;
+  onRetryJob?: (jobId: string) => void;
+  retryingJobId?: string | null;
+  retryError?: string | null;
   savingJobId: string | null;
   onReturnToSession?: () => void;
   savedCharacterIds?: Set<string>;
@@ -31,6 +34,9 @@ export function InfluencerCanvas({
   isGenerating,
   onSaveCharacter,
   onCreateCharacterSheet,
+  onRetryJob,
+  retryingJobId = null,
+  retryError = null,
   savingJobId,
   onReturnToSession,
   savedCharacterIds = new Set(),
@@ -41,6 +47,10 @@ export function InfluencerCanvas({
   const failedJobs = activeJobs.filter(
     (job) => job.isTerminal && !job.output?.url
   );
+  const runningJobs = activeJobs.filter((job) => !job.isTerminal);
+  const showPartialBatchResults = runningJobs.length > 0;
+  const showFailedState = (!isGenerating || showPartialBatchResults) && failedJobs.length > 0;
+  const showCompletedState = (!isGenerating || showPartialBatchResults) && completedJobs.length > 0;
 
   return (
     <main className={styles.canvasContainer}>
@@ -63,12 +73,47 @@ export function InfluencerCanvas({
         </div>
       )}
 
-      {/* Generated Candidates Results */}
-      {!isGenerating && failedJobs.length > 0 && (
-        <p className={styles.candidateError} role="alert">{failedJobs[0].error || "The portrait could not be generated."}</p>
+      {/* Failed Job Error State (Job ID + Retry shown ONLY when a job fails) */}
+      {showFailedState && (
+        <div className={styles.candidateError} role="alert" data-character-failed-jobs>
+          <div className="space-y-2">
+            {failedJobs.map((job) => {
+              const isRetrying = retryingJobId === job.id;
+              return (
+                <div
+                  key={job.id}
+                  data-failed-job-id={job.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-950/40 px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="m-0">{job.error || "The portrait could not be generated."}</p>
+                    <p className="m-0 font-mono text-[11px] text-red-200/75">
+                      Job ID: {job.id}
+                    </p>
+                  </div>
+                  {job.retryable && onRetryJob ? (
+                    <button
+                      type="button"
+                      data-retry-character-job={job.id}
+                      disabled={Boolean(retryingJobId)}
+                      onClick={() => onRetryJob(job.id)}
+                      className="shrink-0 rounded-md border border-red-300/35 bg-red-900/50 px-2.5 py-1 text-xs font-semibold text-red-100 hover:bg-red-800/60 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isRetrying ? "Retrying..." : "Retry"}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+            {retryError ? (
+              <p className="m-0 text-xs text-amber-200">{retryError}</p>
+            ) : null}
+          </div>
+        </div>
       )}
 
-      {!isGenerating && completedJobs.length > 0 && (
+      {/* Generated Candidates Results */}
+      {showCompletedState && (
         <div className={styles.resultsGrid}>
           {completedJobs.map((job) => {
             const isSaved = savedCharacterIds.has(job.output!.mediaAssetId) || savedCharacterIds.has(job.id);

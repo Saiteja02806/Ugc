@@ -1683,8 +1683,8 @@
       "model": "ggml-small.en",
       "extractedAt": "2026-11-08T13:37:32.403Z",
       "transcriptSha256": "50adc2fac75f473df6ef322bf7fb50ac88a8b223a8d7c67fda8d45af6dfbf416",
-      "fullText": "Are you choking?",
-      "hookText": "Are you choking?",
+      "fullText": "Are you joking?",
+      "hookText": "Are you joking?",
       "hookStartMs": 0,
       "hookEndMs": 4334,
       "review": "cross_checked_draft",
@@ -1692,12 +1692,12 @@
         "The earlier caption-only reading treated this clip as silent. The audio track has speech, and the two larger models agree."
       ],
       "selectionSha256": "071a10c716403423df6e02060efe21fe8f9a5cc233e82cdbc05e41cf4f8d36d2",
-      "reviewNotes": "Base and small English models hear “Are you choking?” in the later part of the clip. The tiny model heard “Are you joking?” The first 1.6 seconds did not return a separate line. The burned-in caption is on-screen text only and is not what she says. Do not render that caption.",
+      "reviewNotes": "Base and small English models misheard the word, while the tiny model and manual audio verification confirm “Are you joking?”. The first 1.6 seconds did not return a separate line. The burned-in caption is on-screen text only and is not what she says. Do not render that caption.",
       "wordTimingWarnings": 0,
       "hookWordCount": 3,
       "segments": [
         {
-          "text": "Are you choking?",
+          "text": "Are you joking?",
           "startMs": 1600,
           "endMs": 3000
         }

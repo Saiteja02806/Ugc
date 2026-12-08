@@ -8,6 +8,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { isPaidBillingPlan } from "@/lib/billing/policy";
 
 import { AICharacterCard } from "@/components/explore/ai-character-card";
+import { ExploreFreeBundlesBadge } from "@/components/explore/explore-free-bundles-badge";
 import { ExploreFreeVideoPassBadge } from "@/components/explore/explore-free-video-pass-badge";
 import { ExploreWorkflowCard } from "@/components/explore/explore-workflow-card";
 import { ExploreLinkIndicator } from "@/components/explore/explore-link-indicator";
@@ -57,8 +58,9 @@ export function ExploreWorkspace({ localPreview = false }: { localPreview?: bool
                 Sign up
               </Link>
             )}
+            <ExploreFreeBundlesBadge />
           </div>
-          <p className={`${styles.description} text-sm text-muted`}>Find your next format. Start with a workflow or a creation tool.</p>
+          <p className={`${styles.description} text-sm text-muted`}>Create viral AI UGC for your mobile app — hooks, talking cutouts, app-demo cutaways, and slideshows.</p>
         </header>
         <section aria-label="Workflows">
           <div className={styles.workflowGrid}>

@@ -125,9 +125,9 @@ export const seoPageContent = {
     ],
     relatedPages: [
       {
-        title: "Readable video text",
-        description: "Review contrast, text density and a phone preview before sharing a visual explanation.",
-        href: "/guides/readable-video-text",
+        title: "AI video generator for mobile apps",
+        description: "Keep App Store previews and TikTok/Reels social videos cleanly separated.",
+        href: "/blog/ai-video-generator-for-mobile-apps",
       },
       {
         title: "TikTok slideshow view data",
@@ -135,8 +135,13 @@ export const seoPageContent = {
         href: "/blog/tiktok-slideshow-view-data",
       },
       {
+        title: "Readable video text",
+        description: "Review contrast, text density and a phone preview before sharing a visual explanation.",
+        href: "/guides/readable-video-text",
+      },
+      {
         title: "AI UGC video generator",
-        description: "Create short-form video alongside your carousel workflow.",
+        description: "Create short-form mobile app hooks and demos alongside your carousel workflow.",
         href: "/ai-ugc-video-generator",
       },
       {
@@ -152,12 +157,12 @@ export const seoPageContent = {
   video: {
     example: productExamples.video,
     canonicalPath: "/ai-ugc-video-generator",
-    eyebrow: "AI UGC video generator",
-    title: "Create AI UGC videos for your SaaS or mobile app.",
+    eyebrow: "AI UGC video generator for mobile apps",
+    title: "Create AI UGC videos for your mobile app or digital product.",
     description:
-      "Use AI Studio to make short-form UGC video from a focused prompt and optional reference media, then review and keep the finished asset in your content workflow.",
-    proof: "Focused brief and reference → generated footage → reviewable content workflow",
-    workflowLabel: "Use a real brief and, when it helps, a compatible reference to guide the footage before you generate it.",
+      "Turn your iOS or Android app into viral TikTok, Reels, and Shorts hooks, talking cutout explainers, and hook-to-app-screen cutaways — also supporting SaaS and web apps.",
+    proof: "Mobile app brief and reference → creator hook → real iPhone/Android demo cutaway",
+    workflowLabel: "Start from a proven mobile app hook or cutout reference, pair it with your real iOS or Android screen recording, and review every second before export.",
     workflow: [
       {
         eyebrow: "Set direction",
@@ -230,10 +235,25 @@ export const seoPageContent = {
       {
         question: "Can I try AI video generation before choosing a paid plan?",
         answer:
-          "Vidmake is paid-only: plans start at $29 a month with daily content concepts and monthly AI credits. Review the pricing page for the current plan details before you generate or export work for a campaign.",
+          "No — Vidmake is paid-only and does not offer a free trial. Plans start at $29 a month (Starter $29, Growth $49, Startup $99) with shared monthly AI credits. Review the pricing page for current plan details before you generate or export work for a campaign.",
       },
     ],
     relatedPages: [
+      {
+        title: "AI video generator for mobile apps",
+        description: "Separate App Store previews from scroll-stopping TikTok and Reels UGC hooks.",
+        href: "/blog/ai-video-generator-for-mobile-apps",
+      },
+      {
+        title: "TikTok slideshow view data",
+        description: "28 verified slideshows, 234M views, and what drives mobile app discovery.",
+        href: "/blog/tiktok-slideshow-view-data",
+      },
+      {
+        title: "Mobile app marketing guide",
+        description: "Build a launch sequence that helps iOS and Android users understand your app.",
+        href: "/guides/mobile-app-marketing",
+      },
       {
         title: "Founder videos made with Vidmake",
         description: "Two public YouTube videos from the brand series, with the titles YouTube returns.",
@@ -251,7 +271,7 @@ export const seoPageContent = {
       },
       {
         title: "Turn a product demo into a short video",
-        description: "Choose one genuine product action, write its opening and review a complete edit.",
+        description: "Choose one genuine app action, write its opening and review a complete edit.",
         href: "/guides/product-demo-to-short-video",
       },
       {
@@ -270,14 +290,9 @@ export const seoPageContent = {
         href: "/ai-social-media-manager",
       },
       {
-        title: "Pricing and trial details",
-        description: "Review the current trial, credits, and plan choices before you begin a campaign.",
+        title: "Pricing and paid plans",
+        description: "Vidmake is paid-only (no free trial). Review Starter ($29/mo), Growth ($49/mo), and Startup ($99/mo) plans and monthly credits.",
         href: "/pricing",
-      },
-      {
-        title: "Mobile app marketing guide",
-        description: "Build a launch sequence that helps users understand your app.",
-        href: "/guides/mobile-app-marketing",
       },
     ],
     ctaTitle: "Give your next video a clear creative starting point.",
@@ -443,6 +458,16 @@ export const seoPageContent = {
       },
     ],
     relatedPages: [
+      {
+        title: "AI video generator for mobile apps",
+        description: "Compare App Store previews with native TikTok and Reels creator hooks.",
+        href: "/blog/ai-video-generator-for-mobile-apps",
+      },
+      {
+        title: "TikTok slideshow view data",
+        description: "28 verified slideshows, 234M views, and practical takeaways for app founders.",
+        href: "/blog/tiktok-slideshow-view-data",
+      },
       {
         title: "A practical weekly content plan",
         description: "Turn customer questions into useful posts using a filled example and copyable brief.",

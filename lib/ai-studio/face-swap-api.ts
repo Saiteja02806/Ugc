@@ -7,6 +7,7 @@ import { createAndDispatchBackgroundJob } from "@/lib/jobs/background-job-servic
 import { canonicalMediaReference, isTrustedMediaReferenceUrl } from "@/lib/media/media-reference";
 import { getMediaAssetForOwner } from "@/lib/media/media-storage";
 import { readSlideshowGenerationSlot } from "@/worker/src/lib/slideshow-generation-batch";
+import * as billingSubscriptionDb from "@/lib/billing/subscription-db";
 import {
   BillingAccessError,
   getGenerationCreditCost,
@@ -103,26 +104,34 @@ export async function handleAIStudioFaceSwap(request: Request) {
     return NextResponse.json({ message: "Could not reserve generation credits.", ok: false }, { status: 402 });
   }
 
+  let jobRowPersisted = false;
   try {
     const generationId = crypto.randomUUID();
-    const job = await createAndDispatchBackgroundJob({
-      jobType: "generate_image",
-      userId: user.uid,
-      projectId: "ai-studio",
-      idempotencyKey,
-      input: {
-        generationId,
-        model: "gemini_3_pro",
-        provider: "openrouter",
-        mode: "face_swap",
-        aspectRatio,
-        prompt: instructions || "Apply exact biometric influencer identity to the target scene photograph.",
-        referenceImageUrl: targetUrl,
-        referenceImageUrls: urls as string[],
-        creditCost,
-        ...(slideshowGeneration ? { slideshowGeneration, exploreFormat: "slideshow" } : {}),
+    const job = await createAndDispatchBackgroundJob(
+      {
+        jobType: "generate_image",
+        userId: user.uid,
+        projectId: "ai-studio",
+        idempotencyKey,
+        input: {
+          generationId,
+          model: "gemini_3_pro",
+          provider: "openrouter",
+          mode: "face_swap",
+          aspectRatio,
+          prompt: instructions || "Apply exact biometric influencer identity to the target scene photograph.",
+          referenceImageUrl: targetUrl,
+          referenceImageUrls: urls as string[],
+          creditCost,
+          ...(slideshowGeneration ? { slideshowGeneration, exploreFormat: "slideshow" } : {}),
+        },
       },
-    });
+      {
+        beforeDispatch: async () => {
+          jobRowPersisted = true;
+        },
+      },
+    );
 
     return NextResponse.json({
       ok: true,
@@ -132,6 +141,16 @@ export async function handleAIStudioFaceSwap(request: Request) {
       message: "Face swap started.",
     });
   } catch (error) {
+    if (!jobRowPersisted && typeof billingSubscriptionDb.releaseBillingCredits === "function") {
+      await billingSubscriptionDb
+        .releaseBillingCredits({ idempotencyKey, userId: user.uid })
+        .catch((releaseError) =>
+          console.error(
+            "Could not release face swap generation credits:",
+            releaseError,
+          ),
+        );
+    }
     console.error("Failed to dispatch face swap background job:", error);
     return NextResponse.json({ message: "Could not start face swap job.", ok: false }, { status: 502 });
   }

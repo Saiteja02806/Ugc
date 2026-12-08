@@ -1,6 +1,10 @@
 "use client";
 
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
+import {
+  parseIsoBmffVideoMetadata,
+  resolveMediaFileContentType,
+} from "@/lib/media/iso-bmff-video-metadata";
 import type { MediaAsset, MediaCollection, MediaRatio } from "@/lib/media/types";
 
 export type AIStudioReferenceKind = "image" | "video" | "audio";
@@ -24,8 +28,9 @@ export async function uploadAIStudioReferenceMedia(
 ): Promise<AIStudioReferenceMedia> {
   const collection: MediaCollection = kind;
   const expectedPrefix = `${kind}/`;
+  const resolvedContentType = resolveMediaFileContentType(file, kind);
 
-  if (!file.type.startsWith(expectedPrefix)) {
+  if (!resolvedContentType.startsWith(expectedPrefix)) {
     throw new Error(`Choose a valid ${kind} file.`);
   }
 
@@ -44,7 +49,7 @@ export async function uploadAIStudioReferenceMedia(
   const preparedResponse = await fetchUploadStep("/api/media/create-upload-url", {
     body: JSON.stringify({
       collection,
-      contentType: file.type,
+      contentType: resolvedContentType,
       fileName: file.name,
       fileSize: file.size,
       projectId: options?.purpose ?? "ai-studio",
@@ -154,7 +159,8 @@ async function uploadOriginalReference(url: string, file: File, headers?: Record
 /** Local validation shared by read-only workflow previews and owned uploads. */
 export async function readAIStudioReferenceMetadata(file: File, kind: AIStudioReferenceKind, maxVideoDurationSeconds = DEFAULT_MAX_REFERENCE_VIDEO_SECONDS,
   options?: { maxAudioDurationSeconds?: number; requireVideoReferenceRatio?: boolean }) {
-  if (!file.type.startsWith(`${kind}/`)) throw new Error(`Choose a valid ${kind} file.`);
+  const resolvedType = resolveMediaFileContentType(file, kind);
+  if (!resolvedType.startsWith(`${kind}/`)) throw new Error(`Choose a valid ${kind} file.`);
   return kind === "image" ? readImageMetadata(file)
     : kind === "audio" ? readAudioMetadata(file, options?.maxAudioDurationSeconds ?? 30)
     : readVideoMetadata(file, maxVideoDurationSeconds, options?.requireVideoReferenceRatio ?? true);
@@ -188,44 +194,66 @@ async function readImageMetadata(file: File) {
 
 async function readVideoMetadata(file: File, maxDurationSeconds: number, requireReferenceRatio: boolean) {
   const objectUrl = URL.createObjectURL(file);
+  let durationSeconds: number | null = null;
+  let width = 0;
+  let height = 0;
 
   try {
     const video = document.createElement("video");
     video.preload = "metadata";
-    await waitForReferenceMetadata((resolve, reject) => {
-      video.onloadedmetadata = () => resolve();
-      video.onerror = () => reject(new Error("Could not read this reference video."));
-      video.src = objectUrl;
-    });
-
-    if (
-      !Number.isFinite(video.duration) ||
-      video.duration <= 0 ||
-      video.videoWidth <= 0 ||
-      video.videoHeight <= 0
-    ) {
-      throw new Error("This reference video does not contain valid video data.");
+    try {
+      await waitForReferenceMetadata((resolve, reject) => {
+        video.onloadedmetadata = () => resolve();
+        video.onerror = () => reject(new Error("Could not read this reference video."));
+        video.src = objectUrl;
+      });
+      if (
+        Number.isFinite(video.duration) &&
+        video.duration > 0 &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0
+      ) {
+        durationSeconds = video.duration;
+        width = video.videoWidth;
+        height = video.videoHeight;
+      }
+    } catch {
+      // Browser `<video>` cannot decode HEVC (H.265) iPhone `.mov` clips on many
+      // Windows/Linux setups; fall back to container-box metadata parsing below.
     }
-
-    if (video.duration > maxDurationSeconds) {
-      throw new Error(`Reference videos can be up to ${maxDurationSeconds} seconds long.`);
-    }
-
-    const ratio = getRatio(video.videoWidth, video.videoHeight);
-
-    if (requireReferenceRatio && ratio !== "9:16" && ratio !== "16:9") {
-      throw new Error("Use a 9:16 vertical or 16:9 landscape reference video.");
-    }
-
-    return {
-      durationSeconds: video.duration,
-      height: video.videoHeight,
-      ratio,
-      width: video.videoWidth,
-    };
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+
+  if (durationSeconds === null || width <= 0 || height <= 0) {
+    const parsed = await parseIsoBmffVideoMetadata(file).catch(() => null);
+    if (parsed) {
+      durationSeconds = parsed.durationSeconds;
+      width = parsed.width;
+      height = parsed.height;
+    }
+  }
+
+  if (durationSeconds === null || !Number.isFinite(durationSeconds) || durationSeconds <= 0 || width <= 0 || height <= 0) {
+    throw new Error("Could not read this reference video.");
+  }
+
+  if (durationSeconds > maxDurationSeconds) {
+    throw new Error(`Reference videos can be up to ${maxDurationSeconds} seconds long.`);
+  }
+
+  const ratio = getRatio(width, height);
+
+  if (requireReferenceRatio && ratio !== "9:16" && ratio !== "16:9") {
+    throw new Error("Use a 9:16 vertical or 16:9 landscape reference video.");
+  }
+
+  return {
+    durationSeconds,
+    height,
+    ratio,
+    width,
+  };
 }
 
 function waitForReferenceMetadata(register: (resolve: () => void, reject: (error: Error) => void) => void) {

@@ -19,6 +19,7 @@ const safeErrors: Record<string, string> = {
   PROVIDER_REQUEST_UNCERTAIN: "The transcription response is unconfirmed. It will not be submitted again automatically.",
   provider_submission_uncertain: "The transcription may already have been submitted. It will not be submitted again automatically.",
   PROVIDER_AUTH_FAILED: "Subtitle transcription is unavailable. Your original video is unchanged.",
+  PROVIDER_INSUFFICIENT_CREDITS: "Subtitle transcription is temporarily unavailable due to a provider credit limit. Contact support before trying again. Your original video is unchanged.",
   PROVIDER_RATE_LIMIT: "The subtitle provider is temporarily unavailable. Your original video is unchanged.",
 };
 

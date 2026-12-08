@@ -153,19 +153,21 @@ test("validation enforces mode-specific scripts, voice, scene reference, and bac
   );
 });
 
-test("computeDemoVideoSpeedFit auto-paces up to 2x and flags over-2x demos cleanly", () => {
-  const smooth = computeDemoVideoSpeedFit(28, 15);
-  assert.equal(smooth.speedFactor, 1.87);
-  assert.equal(smooth.trimmedAtCap, false);
-  assert.equal(smooth.loops, false);
-  assert.equal(smooth.maxCleanSourceSeconds, 30);
+test("computeDemoVideoSpeedFit never silently auto-speeds and flags longer demos cleanly", () => {
+  const longer = computeDemoVideoSpeedFit(28, 15);
+  assert.equal(longer.speedFactor, 1);
+  assert.equal(longer.trimmedAtCap, true);
+  assert.equal(longer.loops, false);
+  assert.equal(longer.maxCleanSourceSeconds, 15);
 
-  const capped = computeDemoVideoSpeedFit(42, 15);
-  assert.equal(capped.speedFactor, 2);
-  assert.equal(capped.trimmedAtCap, true);
+  const exact = computeDemoVideoSpeedFit(15, 15);
+  assert.equal(exact.speedFactor, 1);
+  assert.equal(exact.trimmedAtCap, false);
+  assert.equal(exact.loops, false);
 
   const shortLoop = computeDemoVideoSpeedFit(7, 15);
   assert.equal(shortLoop.speedFactor, 1);
+  assert.equal(shortLoop.trimmedAtCap, false);
   assert.equal(shortLoop.loops, true);
 });
 

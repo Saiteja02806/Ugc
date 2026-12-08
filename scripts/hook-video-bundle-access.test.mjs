@@ -12,7 +12,12 @@ const element = (type, props) => ({ type, props });
 const exports = {};
 vm.runInNewContext(compiled, { exports, require(name) {
   if (name === "react/jsx-runtime") return { jsx: element, jsxs: element };
+  if (name === "react") return { useEffect() {} };
   if (name === "next/navigation") return { usePathname: () => pathname };
+  if (name === "next/dynamic") return () => "dynamic-gallery";
+  if (name === "@/contexts/auth-context") return { useAuth: () => ({ user: null, loading: false }) };
+  if (name === "@/lib/explore/public-reference-preview") return { publicReferenceWorkflow: () => null };
+  if (name === "@/components/explore/use-explore-workflow-preload") return { useExploreWorkflowPreload: () => () => {} };
   if (name === "@/lib/navigation/workspace-route") return { getWorkspaceRouteConfig, isFocusedVideoWorkflowRoute: () => false };
   if (name === "@/components/auth/auth-guard") return { AuthGuard: "guard" };
   if (name === "@/components/layout/app-shell") return { AppShell: "shell" };

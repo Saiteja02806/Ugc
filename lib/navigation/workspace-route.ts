@@ -74,6 +74,8 @@ export function isFocusedVideoWorkflowRoute(pathname: string) {
 
 function shouldDefaultSidebarToCollapsed(pathname: string) {
   return (
+    pathname === "/settings" ||
+    pathname.startsWith("/settings/") ||
     /^\/avatars\/media\/[^/]+\/edit$/.test(pathname) ||
     /^\/library\/demos\/[^/]+\/edit$/.test(pathname)
   );

@@ -378,3 +378,170 @@ test("Kling 4 preserves long prompt content and enforces the shared application 
     fetchImpl: (async () => { calls++; return json({ id: "must-not-submit" }); }) as typeof fetch }), ProviderRequestNotSubmittedError);
   assert.equal(calls, 0);
 });
+
+test("ReAPI video preserves redacted provider details, classifies non-402 balance errors, and parses clamped Retry-After on 429", async () => {
+  const longDetail = `Invalid parameter for ${apiKey}: ${"z".repeat(500)}`;
+  await assert.rejects(
+    generateReapiVideoBuffer({ ...input, ...callbacks }, {
+      apiKey,
+      fetchImpl: (async () => json({ error: { message: longDetail } }, 400)) as typeof fetch,
+    }),
+    (error: unknown) => {
+      assert(error instanceof Error);
+      assert.equal((error as { status?: number }).status, 400);
+      assert.equal((error as { code?: string }).code, "reapi_http_400");
+      assert.match(error.message, /Invalid parameter for \[redacted\]:/);
+      assert.equal(error.message.includes(apiKey), false);
+      assert.ok(error.message.length <= 440);
+      return true;
+    },
+  );
+
+  // Terminal failed task preserves sanitized provider detail without leaking apiKey.
+  await assert.rejects(
+    generateReapiVideoBuffer({ ...input, ...callbacks, providerOperationId: "failed-detail" }, {
+      apiKey,
+      fetchImpl: (async () => json({ status: "failed", error: { message: `Reference decode failed for ${apiKey}` } })) as typeof fetch,
+    }),
+    (error: unknown) => {
+      assert(error instanceof ProviderOperationTerminalError);
+      assert.match(error.message, /Reference decode failed for \[redacted\]/);
+      assert.equal(error.message.includes(apiKey), false);
+      return true;
+    },
+  );
+
+  // Non-402 HTTP error with balance message classifies as insufficient_credits.
+  for (const status of [400, 403, 429]) {
+    await assert.rejects(
+      generateReapiVideoBuffer({ ...input, ...callbacks }, {
+        apiKey,
+        fetchImpl: (async () => json({ message: "Insufficient credits for this video generation" }, status)) as typeof fetch,
+      }),
+      (error: unknown) =>
+        error instanceof Error &&
+        (error as { status?: number }).status === status &&
+        (error as { code?: string }).code === "insufficient_credits",
+    );
+  }
+
+  // Numeric Retry-After on HTTP 429 is parsed and clamped to [5, 300].
+  for (const [header, expected] of [["2", 5], ["45", 45], ["900", 300], ["Wed, 21 Oct 2026 07:28:00 GMT", undefined]] as const) {
+    await assert.rejects(
+      generateReapiVideoBuffer({ ...input, ...callbacks }, {
+        apiKey,
+        fetchImpl: (async () =>
+          new Response(JSON.stringify({ error: { message: "Rate limit exceeded" } }), {
+            status: 429,
+            headers: { "content-type": "application/json", "retry-after": header },
+          })) as typeof fetch,
+      }),
+      (error: unknown) =>
+        error instanceof Error &&
+        (error as { code?: string }).code === "reapi_http_429" &&
+        (error as { retryAfterSeconds?: number }).retryAfterSeconds === expected,
+    );
+  }
+});
+
+test("MAGI-2 builds official image-to-video and reference-to-video payloads and accepts output.url", async () => {
+  const i2v = buildReapiVideoRequest({
+    model: "magi_2",
+    prompt: "Speak clearly to camera.",
+    aspectRatio: "3:4",
+    durationSeconds: 12,
+    resolution: "1080p",
+    generateAudio: true,
+    startingFrameImageUrl: "https://storage.example.com/neutral-portrait.png",
+  });
+  assert.deepEqual(i2v, {
+    model: "magi-2-image-to-video",
+    prompt: "Speak clearly to camera.",
+    image_urls: ["https://storage.example.com/neutral-portrait.png"],
+    duration: 12,
+    quality: "1080p",
+    aspect_ratio: "3:4",
+    generate_audio: true,
+  });
+
+  const r2v = buildReapiVideoRequest({
+    model: "magi_2",
+    prompt: "Speak clearly to camera.",
+    aspectRatio: "3:4",
+    durationSeconds: 20,
+    resolution: "1080p",
+    generateAudio: true,
+    startingFrameImageUrl: "https://storage.example.com/neutral-portrait.png",
+    referenceImageUrls: ["https://storage.example.com/extra-angle.png"],
+    referenceAudioUrls: ["https://storage.example.com/voice-ref.mp3"],
+    referenceAudioDurationSeconds: [6.5],
+  });
+  assert.deepEqual(r2v, {
+    model: "magi-2-reference-to-video",
+    prompt: "Speak clearly to camera.",
+    image_urls: [
+      "https://storage.example.com/neutral-portrait.png",
+      "https://storage.example.com/extra-angle.png",
+    ],
+    audio_urls: ["https://storage.example.com/voice-ref.mp3"],
+    duration: 20,
+    quality: "1080p",
+    aspect_ratio: "3:4",
+    generate_audio: true,
+  });
+
+  // Invalid durations (<4 or >30) or non-1080p fail before submission
+  assert.throws(
+    () =>
+      buildReapiVideoRequest({
+        model: "magi_2",
+        prompt: "Hi",
+        aspectRatio: "3:4",
+        durationSeconds: 3,
+        resolution: "1080p",
+        startingFrameImageUrl: "https://storage.example.com/neutral-portrait.png",
+      }),
+    ProviderRequestNotSubmittedError,
+  );
+  assert.throws(
+    () =>
+      buildReapiVideoRequest({
+        model: "magi_2",
+        prompt: "Hi",
+        aspectRatio: "3:4",
+        durationSeconds: 10,
+        resolution: "720p",
+        startingFrameImageUrl: "https://storage.example.com/neutral-portrait.png",
+      }),
+    ProviderRequestNotSubmittedError,
+  );
+
+  // Accepts output.url fallback documented on ReAPI MAGI-2
+  const bytes = await generateReapiVideoBuffer(
+    {
+      model: "magi_2",
+      prompt: "Speak clearly.",
+      aspectRatio: "3:4",
+      durationSeconds: 8,
+      resolution: "1080p",
+      startingFrameImageUrl: "https://storage.example.com/neutral-portrait.png",
+      ...callbacks,
+    },
+    {
+      apiKey,
+      fetchImpl: (async (url, init) => {
+        if (init?.method === "POST") return json({ id: "magi-task-1", status: "processing" }, 202);
+        if (String(url).includes("/tasks/magi-task-1")) {
+          return json({
+            id: "magi-task-1",
+            status: "completed",
+            output: { url: "https://cdn.reapi.ai/magi/result.mp4" },
+            usage: { credits: 640 },
+          });
+        }
+        return video();
+      }) as typeof fetch,
+    },
+  );
+  assert.ok(bytes.byteLength > 0);
+});

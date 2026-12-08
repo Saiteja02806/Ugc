@@ -88,7 +88,7 @@ function buildStorageKeyForRow(row, kind, filePath, fallbackBuffer) {
   const sha =
     kind === "audio"
       ? (row.audioSha256 || (fallbackBuffer ? computeBufferSha256(fallbackBuffer) : "unhashed"))
-      : kind === "preview"
+      : kind === "preview" || kind === "poster"
         ? (fallbackBuffer ? computeBufferSha256(fallbackBuffer) : row.sourceSha256 || "unhashed")
         : (row.sourceSha256 || (fallbackBuffer ? computeBufferSha256(fallbackBuffer) : "unhashed"));
   const shortHash = sha.slice(0, 16);

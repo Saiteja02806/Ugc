@@ -47,7 +47,25 @@ export function RecreateGenerationPanel({ localPreview, mode, onModeChange, onPr
     </div>
     {reference.format === "slideshow" ? <div className="mb-2 flex gap-2 overflow-x-auto py-1">{reference.slides.map((slide, index) => <button key={slide.id} type="button" aria-label={`Use slide ${index + 1}`} aria-pressed={index === slideIndex} onClick={() => setSlideSelection({ referenceId: reference.id, index })} className={cn("w-8 shrink-0 overflow-hidden rounded-lg bg-card-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus", index === slideIndex ? "ring-2 ring-primary" : "opacity-65 hover:opacity-100")}><img src={slide.url} alt="" width={slide.width} height={slide.height} loading="lazy" className="aspect-[4/5] w-full object-contain" /></button>)}</div> : null}
   </div> : undefined;
+  const isSlideshowReference = reference?.format === "slideshow";
+  const activeSlide = isSlideshowReference ? reference.slides[slideIndex] : undefined;
   const recreateView = { contextBanner, emptyContent, preview: localPreview, referenceImageUrl: sourceImage };
+  const imageRecreateView = {
+    ...recreateView,
+    ...(isSlideshowReference && activeSlide && sourceImage
+      ? {
+          referenceImageUrls: [sourceImage],
+          slideshowSlideCount: 1,
+          slideshowSources: [
+            {
+              referenceId: reference.id,
+              slideId: activeSlide.id,
+              slideNumber: slideIndex + 1,
+            },
+          ],
+        }
+      : {}),
+  };
 
   return <aside aria-label="Creation chat" className={cn(studio.chat, "flex h-[540px] min-h-0 min-w-0 shrink-0 flex-col bg-card-muted/25 lg:h-auto lg:flex-1 lg:w-full")}>
     <div className={cn(layout.panelHeader, "flex h-16 shrink-0 items-center px-5")}>
@@ -62,7 +80,7 @@ export function RecreateGenerationPanel({ localPreview, mode, onModeChange, onPr
       </div>
     </div>
     <div className={cn(layout.panelBody, "flex min-h-0 flex-1 flex-col px-3")}>
-      <ImagePanel active={mode === "images"} accessState={accessState} accessMessage={accessMessage} creditCost={subscription?.imageGenerationCreditCost ?? 1} creditsRemaining={subscription?.creditsRemaining ?? null} recreateView={recreateView} />
+      <ImagePanel active={mode === "images"} accessState={accessState} accessMessage={accessMessage} creditCost={subscription?.imageGenerationCreditCost ?? 1} creditsRemaining={subscription?.creditsRemaining ?? null} recreateView={imageRecreateView} workflow={isSlideshowReference ? "slideshow" : undefined} />
       <VideoPanel active={mode === "videos"} accessState={accessState} accessMessage={accessMessage} creditsPerSecond={subscription?.videoGenerationCreditsPerSecond} creditsRemaining={subscription?.creditsRemaining ?? null} recreateView={recreateView} />
     </div>
   </aside>;

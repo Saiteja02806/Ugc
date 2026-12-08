@@ -13,7 +13,7 @@ import { fetchAIStudioMediaAsset } from "@/lib/ai-studio/media-client";
 import { uploadAIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
 import { createWorkflowGenerationClient, getWorkflowGenerationBilledDuration, getWorkflowGenerationDraftError, persistWorkflowGenerationJobs, readWorkflowGenerationJobs, readWorkflowGenerationRequest, recoverWorkflowGenerationRequest, workflowGenerationRequestStorageKey, workflowGenerationStorageKey, type WorkflowGenerationBatch, type WorkflowGenerationDraft, type WorkflowImageSource, type WorkflowKind } from "@/lib/explore/workflow-generation-client";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
-import { persistJobIdInUrl, useBackgroundJobs, usePersistedJobIdFromUrl } from "@/lib/jobs/background-job-client";
+import { persistJobIdInUrl, useBackgroundJobs, usePersistedJobIdFromUrl, useRetryBackgroundJob } from "@/lib/jobs/background-job-client";
 import type { MediaAsset } from "@/lib/media/types";
 import type { AIStudioVideoAspectRatio } from "@/lib/ai-studio/generation-settings";
 import { workflowVisitStorage } from "@/lib/explore/workflow-visit-storage";
@@ -31,10 +31,29 @@ export type WorkflowGenerationView = {
   selected: MediaAsset | null;
   pendingCount?: number;
   pendingPreview?: { aspectRatio: AIStudioVideoAspectRatio; referenceImageUrl: string | null; label: string; prompt?: string; createdAt?: string };
+  failedJobId?: string | null;
+  canRetryFailedJob?: boolean;
+  retryingFailedJob?: boolean;
+  onRetryFailedJob?: () => void;
+  /** 1-based original batch slot index by completed MediaAsset ID (preserves V1/V2/V3 when a slot fails). */
+  resultSlotNumbers?: Record<string, number>;
+  /** 1-based original batch slot indices that failed or were cancelled. */
+  failedSlotIndices?: number[];
+  /** Live estimated credit cost for the active draft (shown on the ready Generate CTA). */
+  requiredCredits?: number;
+  /** True when the signed-in account has fewer credits than requiredCredits. */
+  insufficientCredits?: boolean;
+  /** Draft readiness error shown even when credits are insufficient so founders know what else is needed. */
+  draftError?: string | null;
   onGenerate: () => void;
   selectResult: (id: string) => void;
   refreshStatus: () => void;
 };
+
+const useSafeRetryBackgroundJob =
+  typeof useRetryBackgroundJob === "function"
+    ? useRetryBackgroundJob
+    : () => ({ isPending: false, mutateAsync: async () => undefined });
 
 const STORAGE_CHANGED = "ugc-explore:generation-jobs-changed";
 const JOB_ID = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -167,6 +186,7 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
   // yesterday's result after the automatic editing visit has expired.
   const jobIds = submittedIds ?? (storedIds.length ? storedIds : draft.kind !== "hook" && urlJob && JOB_ID.test(urlJob) ? [urlJob] : []);
   const jobQueries = useBackgroundJobs(jobIds);
+  const retryJob = useSafeRetryBackgroundJob();
   const jobs = jobQueries.flatMap((query) => query.data ? [query.data] : []);
   const invalidJob = jobs.some((job) => job.jobType !== "video_generation" || job.projectId !== "ai-studio");
   const assetIds = invalidJob ? [] : jobs.flatMap((job) => {
@@ -199,9 +219,39 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
   const queryError = jobQueries.some((query) => query.isError) || mediaQueries.some((query) => query.isError);
   const pending = jobQueries.some((query) => query.isPending) || mediaQueries.some((query) => query.isPending);
   const busy = submitting || recovering || pending || jobs.some((job) => !terminal.has(job.status));
+  const nonStalledBusy = submitting || recovering || pending || jobs.some((job) => !terminal.has(job.status) && job.status !== "stalled");
   const uncertainProvider = jobs.some((job) => job.error?.code === "provider_submission_uncertain");
-  const failedJob = jobs.find((job) => job.status === "failed" || job.status === "cancelled");
-  const missingOutput = jobs.some((job) => job.status === "completed") && assetIds.length < jobs.filter((job) => job.status === "completed").length;
+  const failedJobs = jobs.filter((job) => job.status === "failed" || job.status === "cancelled");
+  const retryableFailedJob = jobs.find((job) => (job.status === "failed" || job.status === "stalled") && Boolean(job.error?.retryable));
+  const failedJob = retryableFailedJob ?? failedJobs[0];
+  const missingOutputJob = jobs.find((job) => {
+    if (job.status !== "completed") return false;
+    const output = job.output;
+    return !output || typeof output !== "object" || Array.isArray(output) || typeof output.mediaAssetId !== "string" || !JOB_ID.test(output.mediaAssetId);
+  });
+  const missingOutput = Boolean(missingOutputJob);
+  const failedJobId = failedJob?.id ?? missingOutputJob?.id ?? null;
+  const canRetryFailedJob = Boolean(retryableFailedJob && !nonStalledBusy);
+  const resultSlotNumbers: Record<string, number> = {};
+  const failedSlotIndices: number[] = [];
+  if (jobIds.length > 1) {
+    for (let index = 0; index < jobIds.length; index += 1) {
+      const job = jobs.find((value) => value.id === jobIds[index]);
+      if (!job) continue;
+      if (job.status === "failed" || job.status === "cancelled") {
+        failedSlotIndices.push(index + 1);
+      } else if (
+        job.status === "completed" &&
+        job.output &&
+        typeof job.output === "object" &&
+        !Array.isArray(job.output) &&
+        typeof job.output.mediaAssetId === "string" &&
+        JOB_ID.test(job.output.mediaAssetId)
+      ) {
+        resultSlotNumbers[job.output.mediaAssetId] = index + 1;
+      }
+    }
+  }
   const draftError = getWorkflowGenerationDraftError(draft);
   const rate = getVideoModelCreditsPerSecond(draft.settings.model);
   const requiredCredits = getWorkflowGenerationBilledDuration(draft) * draft.settings.quantity * (rate ?? 0);
@@ -360,7 +410,39 @@ function ConnectedGeneration({ ownerId, draft, children, restoredSelection, onSe
     ...(submittedPreview ?? { aspectRatio: draft.settings.aspectRatio, referenceImageUrl: draft.startingFrame?.url ?? draft.talkingHeadAutoReference?.posterUrl ?? (draft.referenceImages ? draft.referenceImages[0]?.url ?? null : draft.creator?.url ?? null) }),
     label: submitting ? "Preparing your video" : recovering ? "Checking your saved video" : activeJob ? (stageInfo?.label ?? "Creating your video") : "Loading your video",
   };
-  return children({ busy, disabled, message, error: actionError ?? statusError, notice, results, selected, pendingCount, pendingPreview,
+  const onRetryFailedJob = useCallback(() => {
+    if (!retryableFailedJob || retryJob.isPending || !active.current) return;
+    setActionError(null);
+    void retryJob.mutateAsync(retryableFailedJob.id).catch((error) => {
+      if (active.current) {
+        setActionError(
+          error instanceof Error && error.message
+            ? error.message
+            : "Could not retry this generation.",
+        );
+      }
+    });
+  }, [retryableFailedJob, retryJob]);
+
+  return children({
+    busy,
+    disabled,
+    message,
+    error: actionError ?? statusError,
+    notice,
+    results,
+    selected,
+    pendingCount,
+    pendingPreview,
+    failedJobId,
+    canRetryFailedJob,
+    retryingFailedJob: retryJob.isPending,
+    onRetryFailedJob,
+    ...(Object.keys(resultSlotNumbers).length ? { resultSlotNumbers } : {}),
+    ...(failedSlotIndices.length ? { failedSlotIndices } : {}),
+    ...(Number.isFinite(requiredCredits) && requiredCredits > 0 ? { requiredCredits } : {}),
+    ...(insufficientCredits ? { insufficientCredits: true } : {}),
+    ...(draftError ? { draftError } : {}),
     onGenerate: () => { void generate(); },
     selectResult: (id) => { const asset = results.find(value => value.id === id); if (asset) { setSelectedId(id); onSelectionChange?.(asset); } },
     refreshStatus: () => {

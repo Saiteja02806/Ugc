@@ -4,12 +4,16 @@ import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireAIStudioProUser, requirePaidExploreRemixUser } from "@/lib/ai-studio/server-access";
+import { isPaidBillingPlan } from "@/lib/billing/policy";
+import { getUserSubscription } from "@/lib/billing/subscription-db";
 import { FirebaseAuthRequestError, requireFirebaseUser } from "@/lib/firebase/server-auth";
 import { getBusinessProfileForUser } from "@/lib/business-profiles/db";
 import { getTalkingHeadScript } from "./talking-head-script-store";
 import { getStaticTalkingHeadFormat } from "./talking-head-static-formats";
 import { detectBusinessProductFit } from "./product-fit-targeting";
+import { parseLibraryViralBlueprint } from "./library-excel-contract";
 import {
+  SilentReactionBeatsRequestSchema as SilentReactionBeatsBody,
   TalkingHeadBlueprintVersionsRequestSchema as BlueprintVersionsBody,
   TalkingHeadScriptRequestSchema as Body,
   TalkingHeadSectionsScriptRequestSchema as SectionsBody,
@@ -17,6 +21,10 @@ import {
 import { ReferenceTextSchema, validateRemixOutput, type ReferenceText } from "./reference-text";
 import {
   hasTalkingHeadRemixDurationLimit,
+  SILENT_REACTION_BEATS_PROMPT_VERSION,
+  SILENT_REACTION_BEATS_SYSTEM,
+  SilentReactionBeatsOutputSchema,
+  silentReactionBeatsRemixPayload,
   TALKING_HEAD_BLUEPRINT_VERSIONS_PROMPT_VERSION,
   TALKING_HEAD_BLUEPRINT_VERSIONS_SYSTEM,
   TALKING_HEAD_DURATION_INSTRUCTIONS,
@@ -33,6 +41,7 @@ import {
   talkingHeadBlueprintVersionsPayload,
   talkingHeadScriptRemixPayload,
   talkingHeadSectionsRemixPayload,
+  validateSilentReactionBeatsOutput,
   validateTalkingHeadBlueprintVersionsOutput,
   validateTalkingHeadScriptOutput,
   validateTalkingHeadSectionsOutput,
@@ -70,55 +79,7 @@ function parseReferenceBlueprint(
     return undefined;
   }
   const bp = (rawScriptJson as { blueprint?: unknown }).blueprint;
-  if (!bp || typeof bp !== "object" || Array.isArray(bp)) return undefined;
-  const rec = bp as Record<string, unknown>;
-  const hookFormula =
-    typeof rec.hookFormula === "string" && rec.hookFormula.trim()
-      ? rec.hookFormula.trim().slice(0, 600)
-      : undefined;
-  const demoCoachingTip =
-    typeof rec.demoCoachingTip === "string" && rec.demoCoachingTip.trim()
-      ? rec.demoCoachingTip.trim().slice(0, 260)
-      : undefined;
-  const deliveryStyle =
-    typeof rec.deliveryStyle === "string" && rec.deliveryStyle.trim()
-      ? rec.deliveryStyle.trim().slice(0, 240)
-      : undefined;
-  const avoidCopying =
-    typeof rec.avoidCopying === "string" && rec.avoidCopying.trim()
-      ? rec.avoidCopying.trim().slice(0, 400)
-      : undefined;
-  const speedRaw = Number(rec.voiceSpeed);
-  const voiceSpeed =
-    rec.voiceSpeed !== null &&
-    rec.voiceSpeed !== undefined &&
-    Number.isFinite(speedRaw) &&
-    speedRaw >= 0.7 &&
-    speedRaw <= 1.3
-      ? Math.round(speedRaw * 100) / 100
-      : undefined;
-  const recommendedCutoutLayout =
-    typeof rec.recommendedCutoutLayout === "string" && rec.recommendedCutoutLayout.trim()
-      ? rec.recommendedCutoutLayout.trim().slice(0, 60)
-      : undefined;
-  if (
-    !hookFormula &&
-    !demoCoachingTip &&
-    !deliveryStyle &&
-    !avoidCopying &&
-    voiceSpeed === undefined &&
-    !recommendedCutoutLayout
-  ) {
-    return undefined;
-  }
-  return {
-    ...(hookFormula ? { hookFormula } : {}),
-    ...(demoCoachingTip ? { demoCoachingTip } : {}),
-    ...(voiceSpeed !== undefined ? { voiceSpeed } : {}),
-    ...(deliveryStyle ? { deliveryStyle } : {}),
-    ...(recommendedCutoutLayout ? { recommendedCutoutLayout } : {}),
-    ...(avoidCopying ? { avoidCopying } : {}),
-  };
+  return parseLibraryViralBlueprint(bp);
 }
 
 async function resolveReferenceScriptContext(
@@ -253,6 +214,45 @@ function blueprintVersionsReceipt(
   }
 }
 
+function silentReactionBeatsReceipt(
+  status: string,
+  output: unknown,
+  referenceId?: string | null,
+) {
+  if (status !== "completed") {
+    return reply(
+      {
+        ok: false,
+        outcome: status === "failed" ? "failed" : "uncertain",
+        message:
+          status === "failed"
+            ? "Could not remix overlay lines. Your text is kept; you can try again."
+            : "This remix may still be processing. Check its saved result; it will not be submitted again.",
+      },
+      409,
+    );
+  }
+  try {
+    const parsed = SilentReactionBeatsOutputSchema.parse(output);
+    return reply({
+      ok: true,
+      mode: "silent_reaction_beats",
+      ...(referenceId ? { referenceId } : {}),
+      hookText: parsed.hookText,
+      demoBeats: parsed.demoBeats,
+    });
+  } catch {
+    return reply(
+      {
+        ok: false,
+        outcome: "uncertain",
+        message: "The saved overlay lines could not be verified. They will not be regenerated automatically.",
+      },
+      503,
+    );
+  }
+}
+
 function buildBusinessSummary(profile: Awaited<ReturnType<typeof getBusinessProfileForUser>>) {
   return {
     name: profile?.context.businessName ?? null,
@@ -315,17 +315,27 @@ export async function handleTalkingHeadScriptGet(request: Request) {
           referenceId: result.data.input_json?.referenceId ?? null,
         });
       }
+      if (result.data?.input_json?.purpose === "silent_reaction_beats") {
+        return silentReactionBeatsReceipt(
+          result.data.status,
+          result.data.output_json,
+          result.data.input_json?.referenceId ?? null,
+        );
+      }
       if (!result.data || result.data.input_json?.purpose !== "talking_head_script") return reply({ ok: false, message: "Saved script remix not found." }, 404);
       return receipt(result.data.status, result.data.output_json, result.data.input_json.source);
     }
 
     const enabled = process.env.EXPLORE_TEXT_REMIX_ENABLED === "true" && Boolean(process.env.OPENAI_API_KEY?.trim());
+    const subscription = await getUserSubscription(user.uid, { strict: false }).catch(() => null);
+    const requiresUpgrade =
+      !subscription || !(subscription.isActive && isPaidBillingPlan(subscription.planKey));
     const referenceId = url.searchParams.get("referenceId") ?? "";
     const sectionsModeRequested = url.searchParams.get("mode") === "sections";
 
     if (!referenceId && sectionsModeRequested) {
       const profile = await getBusinessProfileForUser(user.uid);
-      return reply({ ok: true, source: null, enabled, business: buildBusinessSummary(profile) });
+      return reply({ ok: true, source: null, enabled, requiresUpgrade, business: buildBusinessSummary(profile) });
     }
 
     let source;
@@ -339,6 +349,15 @@ export async function handleTalkingHeadScriptGet(request: Request) {
           const dbRef = await getUnifiedExploreReferenceById(referenceId);
           if (dbRef && dbRef.format === "talking_head" && dbRef.status === "published") {
             const profile = await getBusinessProfileForUser(user.uid);
+            if (dbRef.workflow_recipe === "cutout_avatar" && requiresUpgrade) {
+              return reply({
+                ok: true,
+                source: null,
+                enabled,
+                requiresUpgrade,
+                business: buildBusinessSummary(profile),
+              });
+            }
             const scriptObj =
               dbRef.script_json && typeof dbRef.script_json === "object" && !Array.isArray(dbRef.script_json)
                 ? (dbRef.script_json as { hook?: unknown; demo?: unknown; outro?: unknown })
@@ -384,6 +403,7 @@ export async function handleTalkingHeadScriptGet(request: Request) {
                 unified: true,
               },
               enabled,
+              requiresUpgrade,
               business: buildBusinessSummary(profile),
             });
           }
@@ -393,15 +413,32 @@ export async function handleTalkingHeadScriptGet(request: Request) {
       }
       if (sectionsModeRequested) {
         const profile = await getBusinessProfileForUser(user.uid);
-        return reply({ ok: true, source: null, enabled, business: buildBusinessSummary(profile) });
+        return reply({ ok: true, source: null, enabled, requiresUpgrade, business: buildBusinessSummary(profile) });
       }
       return reply({ ok: false, message: (legacyError as Error).message }, 409);
     }
     const { referenceId: refId, sourceSha256, transcriptSha256, selectionSha256, hookText, hookEndMs } = source;
     const profile = await getBusinessProfileForUser(user.uid);
     const staticFormat = sectionsModeRequested ? getStaticTalkingHeadFormat(refId) : null;
-    const hasStaticSections = Boolean(staticFormat?.script?.demo || staticFormat?.script?.outro);
+    const hasStaticSections = Boolean(
+      staticFormat?.script?.hook || staticFormat?.script?.demo || staticFormat?.script?.outro,
+    );
     const hasStaticSectionsSupport = Boolean(sectionsModeRequested && staticFormat);
+    const staticHookMarker = hasStaticSections
+      ? staticFormat?.cutMarkers?.find(
+          (m) => /hook/i.test(m.label) && typeof m.endSeconds === "number" && m.endSeconds > 0.5,
+        )
+      : undefined;
+    const staticDemoMarker = hasStaticSections
+      ? staticFormat?.cutMarkers?.find(
+          (m) => /demo|walkthrough|cut/i.test(m.label) && m.startSeconds > 0.5,
+        )
+      : undefined;
+    const derivedStaticHookEndSec = staticHookMarker?.endSeconds ?? staticDemoMarker?.startSeconds;
+    const resolvedHookEndMs =
+      hasStaticSections && typeof derivedStaticHookEndSec === "number" && Number.isFinite(derivedStaticHookEndSec)
+        ? Math.round(derivedStaticHookEndSec * 1000)
+        : hookEndMs;
     return reply({
       ok: true,
       source: {
@@ -412,10 +449,11 @@ export async function handleTalkingHeadScriptGet(request: Request) {
         hookText: hasStaticSections && staticFormat?.script?.hook ? staticFormat.script.hook : hookText,
         ...(hasStaticSections && staticFormat?.script?.demo ? { demoText: staticFormat.script.demo } : {}),
         ...(hasStaticSections && staticFormat?.script?.outro ? { outroText: staticFormat.script.outro } : {}),
-        hookEndMs,
+        hookEndMs: resolvedHookEndMs,
         ...(hasStaticSectionsSupport ? { unified: true } : {}),
       },
       enabled,
+      requiresUpgrade,
       business: buildBusinessSummary(profile),
     });
   } catch (error) { return failure(error); }
@@ -477,10 +515,14 @@ async function handleSectionsPost(
     throw Error("Unvalidated script model configuration.");
   }
 
-  const needDemo =
-    body.avatarMode === "talk_demo" ||
-    body.avatarMode === "sandwich" ||
-    Boolean(body.demoScript?.trim());
+  const originalDemoAudio =
+    (body.avatarMode === "talk_demo" || body.avatarMode === "sandwich") &&
+    body.demoAudioMode === "original";
+  const needDemo = originalDemoAudio
+    ? false
+    : body.avatarMode === "talk_demo" ||
+      body.avatarMode === "sandwich" ||
+      Boolean(body.demoScript?.trim());
   const needOutro = body.avatarMode === "sandwich";
   const referenceContext = await resolveReferenceScriptContext(body.referenceId);
 
@@ -491,18 +533,19 @@ async function handleSectionsPost(
     purpose: "talking_head_sections",
     referenceId: body.referenceId ?? null,
     avatarMode: body.avatarMode,
+    ...(originalDemoAudio ? { demoAudioMode: "original" as const } : {}),
     ...(body.targetDurationSeconds !== undefined
       ? { targetDurationSeconds: body.targetDurationSeconds }
       : {}),
-    ...(body.demoDurationSeconds !== undefined
+    ...(!originalDemoAudio && body.demoDurationSeconds !== undefined
       ? { demoDurationSeconds: body.demoDurationSeconds }
       : {}),
-    ...(body.demoNotes?.trim() ? { demoNotes: body.demoNotes.trim() } : {}),
-    ...(body.demoBeats?.length ? { demoBeats: body.demoBeats } : {}),
+    ...(!originalDemoAudio && body.demoNotes?.trim() ? { demoNotes: body.demoNotes.trim() } : {}),
+    ...(!originalDemoAudio && body.demoBeats?.length ? { demoBeats: body.demoBeats } : {}),
     ...(body.tighten ? { tighten: true } : {}),
     originalSections: {
       hookScript: body.hookScript,
-      demoScript: body.demoScript ?? "",
+      demoScript: originalDemoAudio ? "" : (body.demoScript ?? ""),
       outroScript: body.outroScript ?? "",
     },
     businessProfileId: hasReadyProfile ? profile!.id : null,
@@ -547,7 +590,12 @@ async function handleSectionsPost(
     ]
       .filter(Boolean)
       .join("\n\n");
-    const hasDemoBeats = Boolean(body.demoBeats && body.demoBeats.length > 0);
+    const hasDemoBeats = !originalDemoAudio && Boolean(body.demoBeats && body.demoBeats.length > 0);
+    const rawEffectiveVoiceSpeed = body.voiceSpeed ?? referenceContext?.blueprint?.voiceSpeed;
+    const effectiveVoiceSpeed =
+      typeof rawEffectiveVoiceSpeed === "number" && Number.isFinite(rawEffectiveVoiceSpeed)
+        ? Math.min(1.2, Math.max(0.8, rawEffectiveVoiceSpeed))
+        : undefined;
     const result = await ai.responses.create({
       model,
       reasoning: { effort: "medium" },
@@ -555,14 +603,16 @@ async function handleSectionsPost(
       input: talkingHeadSectionsRemixPayload({
         avatarMode: body.avatarMode,
         hookScript: body.hookScript,
-        demoScript: body.demoScript,
+        demoScript: originalDemoAudio ? "" : body.demoScript,
         outroScript: body.outroScript,
         businessContext: enrichedBusinessContext,
         referenceContext,
         targetDurationSeconds: body.targetDurationSeconds,
-        demoDurationSeconds: body.demoDurationSeconds,
-        demoNotes: body.demoNotes,
-        demoBeats: body.demoBeats,
+        demoDurationSeconds: originalDemoAudio ? undefined : body.demoDurationSeconds,
+        ...(effectiveVoiceSpeed !== undefined ? { voiceSpeed: effectiveVoiceSpeed } : {}),
+        ...(originalDemoAudio ? { demoAudioMode: "original" as const } : {}),
+        demoNotes: originalDemoAudio ? undefined : body.demoNotes,
+        demoBeats: originalDemoAudio ? undefined : body.demoBeats,
         tighten: body.tighten,
       }),
       max_output_tokens: 4000,
@@ -591,11 +641,6 @@ async function handleSectionsPost(
       },
     });
     if (result.status !== "completed") throw Error("Incomplete script output.");
-    const effectiveVoiceSpeed =
-      typeof referenceContext?.blueprint?.voiceSpeed === "number" &&
-      Number.isFinite(referenceContext.blueprint.voiceSpeed)
-        ? Math.min(1.2, Math.max(0.8, referenceContext.blueprint.voiceSpeed))
-        : undefined;
     const output = validateTalkingHeadSectionsOutput(JSON.parse(result.output_text), {
       needDemo,
       needOutro,
@@ -732,7 +777,10 @@ async function handleBlueprintVersionsPost(
     throw Error("Unvalidated script model configuration.");
   }
 
-  const needDemo = body.avatarMode !== "full";
+  const originalDemoAudio =
+    (body.avatarMode === "talk_demo" || body.avatarMode === "sandwich") &&
+    body.demoAudioMode === "original";
+  const needDemo = originalDemoAudio ? false : body.avatarMode !== "full";
   const needOutro = body.avatarMode === "sandwich";
   const referenceContext = await resolveReferenceScriptContext(body.referenceId);
   const enrichedBusinessContext = hasReadyProfile
@@ -745,14 +793,15 @@ async function handleBlueprintVersionsPost(
     concept: body.concept,
     customInstructions: body.customInstructions?.trim() ?? "",
     referenceId: body.referenceId ?? null,
+    ...(originalDemoAudio ? { demoAudioMode: "original" as const } : {}),
     ...(body.targetDurationSeconds !== undefined
       ? { targetDurationSeconds: body.targetDurationSeconds }
       : {}),
-    ...(body.demoDurationSeconds !== undefined
+    ...(!originalDemoAudio && body.demoDurationSeconds !== undefined
       ? { demoDurationSeconds: body.demoDurationSeconds }
       : {}),
-    ...(body.demoNotes?.trim() ? { demoNotes: body.demoNotes.trim() } : {}),
-    ...(body.demoBeats?.length ? { demoBeats: body.demoBeats } : {}),
+    ...(!originalDemoAudio && body.demoNotes?.trim() ? { demoNotes: body.demoNotes.trim() } : {}),
+    ...(!originalDemoAudio && body.demoBeats?.length ? { demoBeats: body.demoBeats } : {}),
     ...(body.tighten ? { tighten: true } : {}),
     ...(body.sourceSections ? { sourceSections: body.sourceSections } : {}),
     businessProfileId: hasReadyProfile ? profile!.id : null,
@@ -800,7 +849,12 @@ async function handleBlueprintVersionsPost(
     ]
       .filter(Boolean)
       .join("\n\n");
-    const hasDemoBeats = Boolean(body.demoBeats && body.demoBeats.length > 0);
+    const hasDemoBeats = !originalDemoAudio && Boolean(body.demoBeats && body.demoBeats.length > 0);
+    const rawEffectiveVoiceSpeed = body.voiceSpeed ?? referenceContext?.blueprint?.voiceSpeed;
+    const effectiveVoiceSpeed =
+      typeof rawEffectiveVoiceSpeed === "number" && Number.isFinite(rawEffectiveVoiceSpeed)
+        ? Math.min(1.2, Math.max(0.8, rawEffectiveVoiceSpeed))
+        : undefined;
     const result = await ai.responses.create({
       model,
       reasoning: { effort: "medium" },
@@ -814,9 +868,11 @@ async function handleBlueprintVersionsPost(
         referenceContext,
         businessContext: enrichedBusinessContext,
         targetDurationSeconds: body.targetDurationSeconds,
-        demoDurationSeconds: body.demoDurationSeconds,
-        demoNotes: body.demoNotes,
-        demoBeats: body.demoBeats,
+        demoDurationSeconds: originalDemoAudio ? undefined : body.demoDurationSeconds,
+        ...(effectiveVoiceSpeed !== undefined ? { voiceSpeed: effectiveVoiceSpeed } : {}),
+        ...(originalDemoAudio ? { demoAudioMode: "original" as const } : {}),
+        demoNotes: originalDemoAudio ? undefined : body.demoNotes,
+        demoBeats: originalDemoAudio ? undefined : body.demoBeats,
         tighten: body.tighten,
       }),
       max_output_tokens: 4500,
@@ -873,11 +929,6 @@ async function handleBlueprintVersionsPost(
       },
     });
     if (result.status !== "completed") throw Error("Incomplete script output.");
-    const effectiveVoiceSpeed =
-      typeof referenceContext?.blueprint?.voiceSpeed === "number" &&
-      Number.isFinite(referenceContext.blueprint.voiceSpeed)
-        ? Math.min(1.2, Math.max(0.8, referenceContext.blueprint.voiceSpeed))
-        : undefined;
     const output = validateTalkingHeadBlueprintVersionsOutput(JSON.parse(result.output_text), {
       count: body.count,
       needDemo,
@@ -942,6 +993,183 @@ async function handleBlueprintVersionsPost(
   }
 }
 
+async function handleSilentReactionBeatsPost(
+  request: Request,
+  rawJson: Record<string, unknown>,
+  user: { uid: string },
+) {
+  const parsed = SilentReactionBeatsBody.safeParse(rawJson);
+  if (!parsed.success || request.headers.get("Idempotency-Key") !== parsed.data.requestKey) {
+    return reply({ ok: false, message: "Review your silent reaction text before remixing." }, 400);
+  }
+  const body = parsed.data;
+  const storage = db();
+  const payloadHash = createHash("sha256")
+    .update(JSON.stringify({ purpose: "silent_reaction_beats", ...body, requestKey: undefined }))
+    .digest("hex");
+  const previous = await storage
+    .from("explore_text_remixes")
+    .select("payload_hash,status,output_json,input_json")
+    .eq("user_id", user.uid)
+    .eq("request_key", body.requestKey)
+    .maybeSingle();
+  if (previous.error) throw Error("Storage unavailable.");
+  if (previous.data) {
+    return previous.data.payload_hash !== payloadHash
+      ? reply({ ok: false, message: "This request belongs to different overlay inputs." }, 409)
+      : silentReactionBeatsReceipt(
+          previous.data.status,
+          previous.data.output_json,
+          previous.data.input_json?.referenceId ?? null,
+        );
+  }
+
+  const profile = await getBusinessProfileForUser(user.uid);
+  const hasReadyProfile = Boolean(profile?.context.businessName && profile.context.productSummary);
+  if (!hasReadyProfile) {
+    return reply({ ok: false, message: "Add your business context in Settings before remixing." }, 409);
+  }
+  if (profile!.profileVersion !== body.businessProfileVersion) {
+    return reply({ ok: false, message: "Your business context changed. Reload before remixing." }, 409);
+  }
+  if (!process.env.OPENAI_API_KEY?.trim()) throw Error("Provider unavailable.");
+  const model = process.env.OPENAI_TALKING_HEAD_SCRIPT_MODEL?.trim() || TALKING_HEAD_SCRIPT_MODEL;
+  if (!["gpt-6.1-terra", "gpt-6-luna"].includes(model)) {
+    throw Error("Unvalidated script model configuration.");
+  }
+
+  const referenceContext = await resolveReferenceScriptContext(body.referenceId);
+  const enrichedBusinessContext = buildTalkingHeadScriptBusinessContext(profile);
+  const input = {
+    purpose: "silent_reaction_beats",
+    referenceId: body.referenceId ?? null,
+    beatCount: body.beatCount,
+    ...(body.hookText?.trim() ? { hookText: body.hookText.trim() } : {}),
+    ...(body.demoBeats?.length ? { demoBeats: body.demoBeats } : {}),
+    ...(body.demoNotes?.trim() ? { demoNotes: body.demoNotes.trim() } : {}),
+    businessProfileId: profile!.id,
+    businessProfileVersion: profile!.profileVersion,
+    businessContext: enrichedBusinessContext,
+    model,
+    reasoningEffort: "medium",
+    promptVersion: SILENT_REACTION_BEATS_PROMPT_VERSION,
+  };
+
+  const claim = await storage.rpc("explore_claim_text_remix", {
+    p_user_id: user.uid,
+    p_request_key: body.requestKey,
+    p_payload_hash: payloadHash,
+    p_input: input,
+  });
+  if (claim.error) {
+    const isDailyLimit = claim.error.message.includes("remix_daily_limit");
+    const isConflict = claim.error.message.includes("remix_request_conflict");
+    return reply(
+      {
+        ok: false,
+        message: isDailyLimit
+          ? "You've reached today's 20 text remixes. Try again tomorrow."
+          : isConflict
+            ? "This request belongs to different overlay inputs."
+            : "Could not reserve this remix. No AI request was made.",
+      },
+      isDailyLimit ? 429 : isConflict ? 409 : 503,
+    );
+  }
+  if (!claim.data?.claimed) {
+    return silentReactionBeatsReceipt(
+      claim.data?.status,
+      claim.data?.output,
+      body.referenceId ?? null,
+    );
+  }
+
+  try {
+    const ai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, maxRetries: 0, timeout: 60000 });
+    const result = await ai.responses.create({
+      model,
+      reasoning: { effort: "medium" },
+      instructions: SILENT_REACTION_BEATS_SYSTEM,
+      input: silentReactionBeatsRemixPayload({
+        hookText: body.hookText,
+        demoBeats: body.demoBeats,
+        beatCount: body.beatCount,
+        demoNotes: body.demoNotes,
+        businessContext: enrichedBusinessContext,
+        referenceContext,
+      }),
+      max_output_tokens: 1200,
+      store: false,
+      text: {
+        format: {
+          type: "json_schema",
+          name: "silent_reaction_beats",
+          strict: true,
+          schema: {
+            type: "object",
+            properties: {
+              hookText: { type: "string" },
+              demoBeats: { type: "array", items: { type: "string" } },
+            },
+            required: ["hookText", "demoBeats"],
+            additionalProperties: false,
+          },
+        },
+      },
+    });
+    if (result.status !== "completed") throw Error("Incomplete overlay output.");
+    const output = validateSilentReactionBeatsOutput(JSON.parse(result.output_text), body.beatCount);
+    const saved = await storage
+      .from("explore_text_remixes")
+      .update({
+        status: "completed",
+        output_json: output,
+        input_json: {
+          ...input,
+          providerResponseId: result.id,
+          providerModel: result.model,
+          usage: result.usage,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("user_id", user.uid)
+      .eq("request_key", body.requestKey)
+      .eq("status", "pending")
+      .select("request_key")
+      .single();
+    if (saved.error) {
+      return reply(
+        {
+          ok: false,
+          outcome: "uncertain",
+          message:
+            "The AI answered, but saving could not be confirmed. Check the saved request; do not resubmit.",
+        },
+        503,
+      );
+    }
+    return silentReactionBeatsReceipt("completed", output, body.referenceId ?? null);
+  } catch (error) {
+    await storage
+      .from("explore_text_remixes")
+      .update({ status: "failed", updated_at: new Date().toISOString() })
+      .eq("user_id", user.uid)
+      .eq("request_key", body.requestKey)
+      .eq("status", "pending");
+    return reply(
+      {
+        ok: false,
+        outcome: "failed",
+        message: formatRemixCatchErrorMessage(
+          error,
+          "Could not remix overlay lines right now. Your text is unchanged.",
+        ),
+      },
+      502,
+    );
+  }
+}
+
 export async function handleTalkingHeadScriptPost(request: Request) {
   try {
     const user = await requirePaidExploreRemixUser(request, { allowFreeVideoPass: false });
@@ -956,6 +1184,9 @@ export async function handleTalkingHeadScriptPost(request: Request) {
       }
       if (mode === "blueprint_versions") {
         return handleBlueprintVersionsPost(request, jsonBody as Record<string, unknown>, user);
+      }
+      if (mode === "silent_reaction_beats") {
+        return handleSilentReactionBeatsPost(request, jsonBody as Record<string, unknown>, user);
       }
     }
     const parsed = Body.safeParse(jsonBody);

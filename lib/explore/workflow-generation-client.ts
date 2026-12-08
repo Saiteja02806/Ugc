@@ -1,6 +1,8 @@
 import { AI_STUDIO_KLING_PROMPT_MAX_LENGTH, AI_STUDIO_VIDEO_PROMPT_MAX_LENGTH, getAIStudioPromptLengthError, getAIStudioVideoPromptMaxLength, normalizeAIStudioPrompt } from "../ai-studio/prompt-policy";
+import { getAIStudioVideoDurations } from "../ai-studio/generation-settings";
 import { normalizeWorkflowGenerationSettings, type WorkflowGenerationSettings } from "./workflow-generation-settings";
 import { getVideoReferencePolicy, getVideoReferenceTypeError, getVideoTimedReferenceError } from "../ai-studio/video-reference-policy";
+import { resolveMediaFileContentType } from "../media/iso-bmff-video-metadata";
 import { uploadedStartingFrameRatio, type StartingFrameSelection } from "./uploaded-starting-frame";
 import { isHookStartingFrameVideoModel, hookStartingFrameVideoDurations, hookStartingFrameVideoProvider } from "../../worker/src/lib/hook-starting-frame-video";
 import { startingFrameFaceReferenceError, startingFrameForwardsPhotos } from "./starting-frame-animation-input";
@@ -9,21 +11,35 @@ import { talkingHeadScriptInputError } from "./talking-head-script-input";
 import { buildTalkingHeadAnimationPrompt } from "./talking-head-animation-prompt";
 import {
   buildTalkingHeadAutoPrompt,
+  computeTalkingHeadBackgroundDemoSeconds,
+  computeTalkingHeadBatchBilledSecondsPerVideo,
   DEFAULT_AVATAR_CAPTION_STYLE,
   DEFAULT_ELEVENLABS_AVATAR_MODEL_ID,
   estimateTalkingHeadAvatarDurations,
   getTalkingHeadAutoDurations,
   getTalkingHeadAutoScriptError,
   getTalkingHeadAvatarValidationError,
+  isSilentReactionCutoutModel,
   isTalkingHeadAutoModel,
+  isTalkingHeadDemoPlaybackSpeed,
+  isTalkingHeadDemoVideoModel,
   normalizeTalkingHeadDeliveryStyle,
   supportsTalkingHeadVoiceReference,
   TALKING_HEAD_AUTO_AUDIO_MIME_TYPES,
   TALKING_HEAD_AUTO_MAX_PHOTOS,
   talkingHeadAvatarModeRequiresSceneReference,
+  talkingHeadModeSupportsDemoAudioToggle,
+  talkingHeadModeSupportsDemoVideoModel,
+  talkingHeadModeSupportsOriginalDemoAudio,
   type AvatarCaptionStyle,
   type CutoutAvatarLayout,
+  type CutoutStyle,
+  type CutoutTextOverlayBeat,
+  type SilentReactionCutoutModel,
+  type TalkingHeadAutoModel,
   type TalkingHeadAvatarMode,
+  type TalkingHeadDemoAudioMode,
+  type TalkingHeadDemoPlaybackSpeed,
   type TalkingHeadSceneSetting,
   type TalkingHeadScriptVariant,
 } from "./talking-head-auto-scene";
@@ -51,20 +67,32 @@ export type TalkingHeadAvatarBackgroundSource = {
   durationSeconds?: number | null;
   trimStartSec?: number | null;
   trimEndSec?: number | null;
+  playbackSpeed?: TalkingHeadDemoPlaybackSpeed | null;
   scriptLine?: string;
 };
 export type TalkingHeadAvatarDraft = {
   mode: TalkingHeadAvatarMode;
+  useSourceAudioMotion?: boolean;
+  sourceMotionBilledSeconds?: number;
   voiceId: string;
   voiceModelId?: string;
   voiceSpeed?: number;
   hookScript: string;
   demoScript?: string;
   outroScript?: string;
+  demoAudioMode?: TalkingHeadDemoAudioMode;
   variants?: TalkingHeadScriptVariant[];
   sceneSetting?: TalkingHeadSceneSetting;
   cutoutLayout: CutoutAvatarLayout;
   cutoutOutline?: boolean;
+  cutoutStyle?: CutoutStyle;
+  cutoutGestureCue?: string;
+  reactionMotionPrompt?: string;
+  reactionDurationSeconds?: number;
+  cutoutEndsAtSplit?: boolean;
+  reactionModel?: SilentReactionCutoutModel;
+  textOverlayBeats?: CutoutTextOverlayBeat[];
+  usePairedAudio?: boolean;
   maxTotalSeconds?: number;
   burnCaptions: boolean;
   captionStyle?: AvatarCaptionStyle;
@@ -105,36 +133,120 @@ export type WorkflowGenerationBatch = {
 const JOB_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
+function isSilentReactionCutoutAvatar(avatar: TalkingHeadAvatarDraft | null | undefined): boolean {
+  return Boolean(avatar && avatar.mode === "cutout" && avatar.cutoutStyle === "silent_reaction");
+}
+
+function isSourceAudioMotionAvatar(avatar: TalkingHeadAvatarDraft | null | undefined): boolean {
+  return Boolean(avatar && avatar.useSourceAudioMotion === true && avatar.mode !== "cutout");
+}
+
+function resolveSilentReactionCutoutModel(avatar: TalkingHeadAvatarDraft): SilentReactionCutoutModel {
+  return isSilentReactionCutoutModel(avatar.reactionModel) ? avatar.reactionModel : "wan_3_0";
+}
+
+function resolveSilentReactionCutoutDuration(avatar: TalkingHeadAvatarDraft): number {
+  const model = resolveSilentReactionCutoutModel(avatar);
+  const minDur = Number(getAIStudioVideoDurations(model)[0] ?? 2);
+  const raw =
+    typeof avatar.reactionDurationSeconds === "number" && Number.isFinite(avatar.reactionDurationSeconds)
+      ? avatar.reactionDurationSeconds
+      : 3;
+  return Math.max(minDur, Math.min(6, Math.ceil(raw)));
+}
+
+function isMagi2CutoutAvatar(
+  model: WorkflowGenerationSettings["model"] | undefined,
+  avatar: Pick<TalkingHeadAvatarDraft, "mode" | "cutoutStyle"> | null | undefined,
+): boolean {
+  return Boolean(
+    avatar &&
+      avatar.mode === "cutout" &&
+      avatar.cutoutStyle !== "silent_reaction" &&
+      model === "magi_2",
+  );
+}
+
+function isReapiDemoVideoAvatar(
+  model: WorkflowGenerationSettings["model"] | undefined,
+  avatar: Pick<TalkingHeadAvatarDraft, "mode" | "demoAudioMode"> | null | undefined,
+): boolean {
+  return Boolean(
+    avatar &&
+      isTalkingHeadDemoVideoModel(model) &&
+      talkingHeadModeSupportsDemoVideoModel(avatar.mode, avatar.demoAudioMode),
+  );
+}
+
 export function getWorkflowGenerationBilledDuration(draft: Pick<WorkflowGenerationDraft, "settings" | "talkingHeadAvatar">): number {
-  if (draft.talkingHeadAvatar && draft.settings.model === "heygen_avatar_6") {
+  if (draft.talkingHeadAvatar) {
     const avatar = draft.talkingHeadAvatar;
-    if (avatar.variants && avatar.variants.length > 1 && avatar.variants.length === draft.settings.quantity) {
-      return Math.max(
-        ...avatar.variants.map(
-          (variant) =>
-            estimateTalkingHeadAvatarDurations({
-              mode: avatar.mode,
-              hookScript: variant.hookScript,
-              demoScript: variant.demoScript,
-              outroScript: variant.outroScript,
-              speed: avatar.voiceSpeed,
-            }).billedAvatarSeconds,
-        ),
-      );
+    if (isSilentReactionCutoutAvatar(avatar)) {
+      return resolveSilentReactionCutoutDuration(avatar);
     }
-    return estimateTalkingHeadAvatarDurations({
-      mode: avatar.mode,
-      hookScript: avatar.hookScript,
-      demoScript: avatar.demoScript,
-      outroScript: avatar.outroScript,
-      speed: avatar.voiceSpeed,
-    }).billedAvatarSeconds;
+    if (isSourceAudioMotionAvatar(avatar)) {
+      if (
+        typeof avatar.sourceMotionBilledSeconds === "number" &&
+        Number.isInteger(avatar.sourceMotionBilledSeconds) &&
+        avatar.sourceMotionBilledSeconds >= 3 &&
+        avatar.sourceMotionBilledSeconds <= 30
+      ) {
+        return avatar.sourceMotionBilledSeconds;
+      }
+      return Math.max(3, Math.min(30, Math.round(draft.settings.duration)));
+    }
+    const isMagi2Cutout = isMagi2CutoutAvatar(draft.settings.model, avatar);
+    const isReapiDemoVideo = isReapiDemoVideoAvatar(draft.settings.model, avatar);
+    if (draft.settings.model === "heygen_avatar_6" || isMagi2Cutout || isReapiDemoVideo) {
+      const keepOriginalDemoAudio =
+        talkingHeadModeSupportsOriginalDemoAudio(avatar.mode) &&
+        avatar.demoAudioMode === "original";
+      const demoMediaSeconds = keepOriginalDemoAudio
+        ? computeTalkingHeadBackgroundDemoSeconds(avatar.backgroundMedia)
+        : undefined;
+      const estimateModel =
+        isReapiDemoVideo || isMagi2Cutout
+          ? (draft.settings.model as TalkingHeadAutoModel)
+          : undefined;
+      if (avatar.variants && avatar.variants.length > 1 && avatar.variants.length === draft.settings.quantity) {
+        return computeTalkingHeadBatchBilledSecondsPerVideo(
+          avatar.variants.map(
+            (variant) =>
+              estimateTalkingHeadAvatarDurations({
+                mode: avatar.mode,
+                hookScript: variant.hookScript,
+                demoScript: keepOriginalDemoAudio ? "" : variant.demoScript,
+                outroScript: variant.outroScript,
+                speed: avatar.voiceSpeed,
+                ...(keepOriginalDemoAudio ? { demoAudioMode: "original" as const, demoMediaSeconds } : {}),
+                ...(estimateModel ? { model: estimateModel } : {}),
+              }).billedAvatarSeconds,
+          ),
+        );
+      }
+      return estimateTalkingHeadAvatarDurations({
+        mode: avatar.mode,
+        hookScript: avatar.hookScript,
+        demoScript: keepOriginalDemoAudio ? "" : avatar.demoScript,
+        outroScript: avatar.outroScript,
+        speed: avatar.voiceSpeed,
+        ...(keepOriginalDemoAudio ? { demoAudioMode: "original" as const, demoMediaSeconds } : {}),
+        ...(estimateModel ? { model: estimateModel } : {}),
+      }).billedAvatarSeconds;
+    }
   }
   return draft.settings.duration;
 }
 
 export function workflowGenerationPrompt(draft: Pick<WorkflowGenerationDraft, "instructions" | "referenceInstructions" | "talkingHeadScript" | "talkingHeadAutoReference" | "talkingHeadAvatar" | "workflow" | "startingFrame">) {
-  if (draft.talkingHeadAvatar) return normalizeAIStudioPrompt(draft.talkingHeadAvatar.hookScript);
+  if (draft.talkingHeadAvatar) {
+    if (isSourceAudioMotionAvatar(draft.talkingHeadAvatar)) return "";
+    return normalizeAIStudioPrompt(
+      isSilentReactionCutoutAvatar(draft.talkingHeadAvatar)
+        ? (draft.talkingHeadAvatar.reactionMotionPrompt ?? "")
+        : draft.talkingHeadAvatar.hookScript,
+    );
+  }
   if (draft.talkingHeadAutoReference) return normalizeAIStudioPrompt(draft.talkingHeadScript ?? draft.instructions);
   if (draft.talkingHeadScript !== undefined) return normalizeAIStudioPrompt(draft.referenceInstructions ?? "") || "Perform the approved talking-head script naturally in the approved scene. Keep the camera stable with subtle gestures.";
   const own = normalizeAIStudioPrompt(draft.instructions);
@@ -155,34 +267,113 @@ export function getWorkflowGenerationDraftError(draft: WorkflowGenerationDraft) 
   if (draft.referencesError) return draft.referencesError;
   if (draft.talkingHeadAvatar) {
     const avatar = draft.talkingHeadAvatar;
+    const silentReaction = isSilentReactionCutoutAvatar(avatar);
+    const sourceAudioMotion = isSourceAudioMotionAvatar(avatar);
+    const magi2Cutout = !sourceAudioMotion && isMagi2CutoutAvatar(draft.settings.model, avatar);
+    const reapiDemoVideo = !sourceAudioMotion && isReapiDemoVideoAvatar(draft.settings.model, avatar);
     if (draft.kind !== "hook" || draft.workflow !== "talking_head") return "Avatar 6 Talking Head is available in the Talking Head workflow.";
-    if (draft.settings.model !== "heygen_avatar_6") return "Select Avatar 6 to use this Talking Head format.";
+    if (sourceAudioMotion) {
+      if (draft.settings.model !== "kling_motion_control") {
+        return "Original sound mode uses Kling Motion Control.";
+      }
+      if (draft.settings.quantity !== 1) {
+        return "Original sound mode generates 1 video at a time.";
+      }
+      if (avatar.variants && avatar.variants.length > 0) {
+        return "Script versions are not used in Original sound mode.";
+      }
+    } else if (silentReaction) {
+      if (avatar.reactionModel !== undefined && !isSilentReactionCutoutModel(avatar.reactionModel)) {
+        return "Choose WAN 3.0, Kling 3.0, or Seedance 2.5 for silent reaction cutout.";
+      }
+      if (
+        draft.settings.model !== "heygen_avatar_6" &&
+        draft.settings.model !== "magi_2" &&
+        !isSilentReactionCutoutModel(draft.settings.model)
+      ) {
+        return "Choose WAN 3.0, Kling 3.0, or Seedance 2.5 for silent reaction cutout.";
+      }
+    } else if (draft.settings.model !== "heygen_avatar_6" && !magi2Cutout && !reapiDemoVideo) {
+      return avatar.mode === "talk_demo" || avatar.mode === "sandwich"
+        ? "Talk + Demo uses HeyGen with your chosen voice."
+        : "Select MAGI-2 or Avatar 6 to use this Talking Head format.";
+    }
     if (draft.startingFrame || draft.videoReference || draft.appScreen) return "Remove other video or starting-frame references before generating.";
     const images = selectedWorkflowImages(draft);
     if (images.length < 1) return "Pick at least one AI influencer photo so we know who appears on camera.";
     if (images.length > TALKING_HEAD_AUTO_MAX_PHOTOS) {
       return `Use up to ${TALKING_HEAD_AUTO_MAX_PHOTOS} influencer photos. Remove an extra photo.`;
     }
-    const policy = getVideoReferencePolicy("heygen_avatar_6");
+    const policy = getVideoReferencePolicy(
+      sourceAudioMotion
+        ? "kling_motion_control"
+        : silentReaction
+        ? resolveSilentReactionCutoutModel(avatar)
+        : magi2Cutout || reapiDemoVideo
+          ? draft.settings.model
+          : "heygen_avatar_6",
+    );
     for (const image of images) {
-      if (image.file && (!["image/png", "image/jpeg", "image/webp"].includes(image.file.type) || !Number.isFinite(image.file.size) || image.file.size <= 0 || image.file.size > policy.maxImageBytes)) {
-        return `Use a PNG, JPEG or WebP influencer photo up to ${policy.maxImageBytes / 1024 ** 2} MB.`;
+      if (image.file) {
+        const resolvedImageMime = resolveMediaFileContentType(image.file);
+        if (!["image/png", "image/jpeg", "image/webp"].includes(resolvedImageMime) || !Number.isFinite(image.file.size) || image.file.size <= 0 || image.file.size > policy.maxImageBytes) {
+          return `Use a PNG, JPEG or WebP influencer photo up to ${policy.maxImageBytes / 1024 ** 2} MB.`;
+        }
       }
     }
+    if ((reapiDemoVideo || magi2Cutout) && draft.audioReference) {
+      if (!supportsTalkingHeadVoiceReference(draft.settings.model)) {
+        return "Choose MAGI-2, Seedance 2.5, or WAN 3.0 to use a voice reference, or remove the audio reference.";
+      }
+      if (draft.audioReference.file && (!TALKING_HEAD_AUTO_AUDIO_MIME_TYPES.includes(draft.audioReference.file.type as (typeof TALKING_HEAD_AUTO_AUDIO_MIME_TYPES)[number]) || !Number.isFinite(draft.audioReference.file.size) || draft.audioReference.file.size <= 0 || draft.audioReference.file.size > policy.maxAudioBytes)) {
+        return `Use an MP3 or WAV voice reference up to ${policy.maxAudioBytes / 1024 ** 2} MB.`;
+      }
+      if (typeof draft.audioReference.duration === "number") {
+        const audioDurationError = getVideoTimedReferenceError(draft.settings.model, "audio", draft.audioReference.duration);
+        if (audioDurationError) return audioDurationError;
+      }
+    }
+    const keepOriginalDemoAudio =
+      talkingHeadModeSupportsOriginalDemoAudio(avatar.mode) &&
+      (sourceAudioMotion || avatar.demoAudioMode === "original");
+    const demoMediaSeconds = keepOriginalDemoAudio
+      ? computeTalkingHeadBackgroundDemoSeconds(avatar.backgroundMedia)
+      : undefined;
     const validationError = getTalkingHeadAvatarValidationError({
       mode: avatar.mode,
-      voiceId: avatar.voiceId,
-      hookScript: avatar.hookScript,
-      demoScript: avatar.demoScript,
-      outroScript: avatar.outroScript,
+      ...(sourceAudioMotion
+        ? {
+            model: "kling_motion_control" as const,
+            useSourceAudioMotion: true,
+            sourceMotionSeconds: avatar.sourceMotionBilledSeconds ?? draft.settings.duration,
+          }
+        : reapiDemoVideo || magi2Cutout
+          ? { model: draft.settings.model as TalkingHeadAutoModel }
+          : {}),
+      voiceId: sourceAudioMotion || magi2Cutout ? "" : avatar.voiceId,
+      hookScript: sourceAudioMotion ? "" : avatar.hookScript,
+      demoScript: keepOriginalDemoAudio ? "" : avatar.demoScript,
+      outroScript: sourceAudioMotion ? "" : avatar.outroScript,
+      ...(sourceAudioMotion
+        ? avatar.mode !== "full"
+          ? { demoAudioMode: "original" as const }
+          : {}
+        : avatar.demoAudioMode
+          ? { demoAudioMode: avatar.demoAudioMode }
+          : {}),
+      ...(demoMediaSeconds !== undefined ? { demoMediaSeconds } : {}),
       backgroundMediaCount: avatar.backgroundMedia.length,
       hasSceneReference: !talkingHeadAvatarModeRequiresSceneReference(avatar.mode) || Boolean(avatar.referenceId),
-      sceneSetting: avatar.sceneSetting,
+      sceneSetting: sourceAudioMotion ? undefined : avatar.sceneSetting,
       voiceSpeed: avatar.voiceSpeed,
+      ...(avatar.cutoutStyle ? { cutoutStyle: avatar.cutoutStyle } : {}),
+      ...(avatar.reactionDurationSeconds !== undefined ? { reactionDurationSeconds: avatar.reactionDurationSeconds } : {}),
+      ...(avatar.reactionMotionPrompt !== undefined ? { reactionMotionPrompt: avatar.reactionMotionPrompt } : {}),
+      ...(avatar.textOverlayBeats !== undefined ? { textOverlayBeats: avatar.textOverlayBeats } : {}),
       ...(typeof avatar.maxTotalSeconds === "number" ? { maxTotalSeconds: avatar.maxTotalSeconds } : {}),
     });
     if (validationError) return validationError;
-    if (avatar.variants && avatar.variants.length > 0) {
+    if (!silentReaction && !sourceAudioMotion && avatar.variants && avatar.variants.length > 0) {
       if (avatar.variants.length < 2 || avatar.variants.length > 4 || avatar.variants.length !== draft.settings.quantity) {
         return "Choose 1 video or generate all script versions together.";
       }
@@ -190,10 +381,13 @@ export function getWorkflowGenerationDraftError(draft: WorkflowGenerationDraft) 
         const variant = avatar.variants[i]!;
         const vErr = getTalkingHeadAvatarValidationError({
           mode: avatar.mode,
-          voiceId: avatar.voiceId,
+          ...(reapiDemoVideo || magi2Cutout ? { model: draft.settings.model as TalkingHeadAutoModel } : {}),
+          voiceId: sourceAudioMotion || magi2Cutout ? "" : avatar.voiceId,
           hookScript: variant.hookScript,
-          demoScript: variant.demoScript,
+          demoScript: keepOriginalDemoAudio ? "" : variant.demoScript,
           outroScript: variant.outroScript,
+          ...(avatar.demoAudioMode ? { demoAudioMode: avatar.demoAudioMode } : {}),
+          ...(demoMediaSeconds !== undefined ? { demoMediaSeconds } : {}),
           backgroundMediaCount: avatar.backgroundMedia.length,
           hasSceneReference: !talkingHeadAvatarModeRequiresSceneReference(avatar.mode) || Boolean(avatar.referenceId),
           sceneSetting: avatar.sceneSetting,
@@ -205,10 +399,11 @@ export function getWorkflowGenerationDraftError(draft: WorkflowGenerationDraft) 
     }
     for (const item of avatar.backgroundMedia) {
       if (item.file) {
-        if (item.kind === "image" && (!["image/png", "image/jpeg", "image/webp"].includes(item.file.type) || item.file.size <= 0 || item.file.size > 20 * 1024 ** 2)) {
+        const resolvedBgMime = resolveMediaFileContentType(item.file);
+        if (item.kind === "image" && (!["image/png", "image/jpeg", "image/webp"].includes(resolvedBgMime) || item.file.size <= 0 || item.file.size > 20 * 1024 ** 2)) {
           return "Use PNG, JPEG, or WebP demo screenshots up to 20 MB.";
         }
-        if (item.kind === "video" && (!["video/mp4", "video/quicktime", "video/webm"].includes(item.file.type) || item.file.size <= 0 || item.file.size > 100 * 1024 ** 2)) {
+        if (item.kind === "video" && (!["video/mp4", "video/quicktime", "video/webm"].includes(resolvedBgMime) || item.file.size <= 0 || item.file.size > 100 * 1024 ** 2)) {
           return "Use MP4, MOV, or WebM demo videos up to 100 MB.";
         }
       } else if (!item.assetId || !item.url.startsWith("https://")) {
@@ -226,6 +421,12 @@ export function getWorkflowGenerationDraftError(draft: WorkflowGenerationDraft) 
         }
         if (typeof item.durationSeconds === "number" && Number.isFinite(item.durationSeconds) && item.durationSeconds > 0 && end > item.durationSeconds + 0.15) {
           return "Clip end time cannot exceed the uploaded demo duration.";
+        }
+      }
+      if (item.playbackSpeed !== undefined && item.playbackSpeed !== null) {
+        if (item.kind !== "video") return "Playback speed applies to video clips only.";
+        if (!isTalkingHeadDemoPlaybackSpeed(item.playbackSpeed)) {
+          return "Choose a demo playback speed of 1×, 1.25×, 1.5×, or 2×.";
         }
       }
       if (typeof item.scriptLine === "string") {
@@ -266,8 +467,11 @@ export function getWorkflowGenerationDraftError(draft: WorkflowGenerationDraft) 
     }
     const policy = getVideoReferencePolicy(draft.settings.model, { hasTimedReferences: Boolean(draft.audioReference) });
     for (const image of images) {
-      if (image.file && (!["image/png", "image/jpeg", "image/webp"].includes(image.file.type) || !Number.isFinite(image.file.size) || image.file.size <= 0 || image.file.size > policy.maxImageBytes)) {
-        return `Use a PNG, JPEG or WebP influencer photo up to ${policy.maxImageBytes / 1024 ** 2} MB.`;
+      if (image.file) {
+        const resolvedImageMime = resolveMediaFileContentType(image.file);
+        if (!["image/png", "image/jpeg", "image/webp"].includes(resolvedImageMime) || !Number.isFinite(image.file.size) || image.file.size <= 0 || image.file.size > policy.maxImageBytes) {
+          return `Use a PNG, JPEG or WebP influencer photo up to ${policy.maxImageBytes / 1024 ** 2} MB.`;
+        }
       }
     }
     const scriptText = draft.talkingHeadScript ?? draft.instructions;
@@ -490,6 +694,7 @@ export function createWorkflowGenerationClient(dependencies: {
       const avatarDraft = draft.talkingHeadAvatar ? {
         ...draft.talkingHeadAvatar,
         ...(draft.talkingHeadAvatar.variants ? { variants: draft.talkingHeadAvatar.variants.map((item) => ({ ...item, ...(item.beatLines ? { beatLines: [...item.beatLines] } : {}) })) } : {}),
+        ...(draft.talkingHeadAvatar.textOverlayBeats ? { textOverlayBeats: draft.talkingHeadAvatar.textOverlayBeats.map((beat) => ({ ...beat })) } : {}),
         backgroundMedia: draft.talkingHeadAvatar.backgroundMedia.map((item) => ({ ...item })),
       } : null;
       const autoDeliveryStyleForFingerprint = autoReference
@@ -498,7 +703,18 @@ export function createWorkflowGenerationClient(dependencies: {
           ? normalizeTalkingHeadDeliveryStyle(avatarDraft.deliveryStyle)
           : undefined;
       const autoScript = autoReference ? (draft.talkingHeadScript ?? draft.instructions) : talkingHeadScript;
-      const fingerprint = JSON.stringify({ kind: draft.kind, ...(startingFrameMode ? { startingFrameMode } : {}), prompt, ...(autoScript !== undefined ? { talkingHeadScript: autoScript } : {}), ...(autoReference ? { talkingHeadAutoReference: { referenceId: autoReference.referenceId, sourceSha256: autoReference.sourceSha256, aspectRatio: autoReference.aspectRatio, generateAudio: autoReference.generateAudio, ...(autoDeliveryStyleForFingerprint ? { deliveryStyle: autoDeliveryStyleForFingerprint } : {}) } } : {}), ...(avatarDraft ? { talkingHeadAvatar: { mode: avatarDraft.mode, voiceId: avatarDraft.voiceId, voiceModelId: avatarDraft.voiceModelId ?? DEFAULT_ELEVENLABS_AVATAR_MODEL_ID, voiceSpeed: avatarDraft.voiceSpeed ?? 1, hookScript: avatarDraft.hookScript, demoScript: avatarDraft.demoScript ?? "", outroScript: avatarDraft.outroScript ?? "", ...(avatarDraft.variants?.length ? { variants: avatarDraft.variants.map((v) => ({ label: v.label, ...(v.angle?.trim() ? { angle: v.angle.trim() } : {}), hookScript: v.hookScript, demoScript: v.demoScript ?? "", outroScript: v.outroScript ?? "", ...(v.deliveryStyle?.trim() ? { deliveryStyle: v.deliveryStyle.trim() } : {}), ...(v.beatLines?.some((line) => line.trim()) ? { beatLines: v.beatLines.map((line) => line.trim()) } : {}) })) } : {}), ...(avatarDraft.sceneSetting ? { sceneSetting: avatarDraft.sceneSetting } : {}), cutoutLayout: avatarDraft.cutoutLayout, ...(avatarDraft.cutoutOutline !== undefined ? { cutoutOutline: avatarDraft.cutoutOutline } : {}), burnCaptions: avatarDraft.burnCaptions, ...(avatarDraft.burnCaptions ? { captionStyle: avatarDraft.captionStyle ?? DEFAULT_AVATAR_CAPTION_STYLE } : {}), referenceId: avatarDraft.referenceId ?? null, aspectRatio: avatarDraft.aspectRatio, ...(autoDeliveryStyleForFingerprint ? { deliveryStyle: autoDeliveryStyleForFingerprint } : {}), backgroundMedia: avatarDraft.backgroundMedia.map((item) => ({ id: item.id, kind: item.kind, url: item.url, durationSeconds: item.durationSeconds ?? null, ...(typeof item.trimStartSec === "number" ? { trimStartSec: item.trimStartSec } : {}), ...(typeof item.trimEndSec === "number" ? { trimEndSec: item.trimEndSec } : {}), ...(item.scriptLine?.trim() ? { scriptLine: item.scriptLine.trim() } : {}) })) } } : {}), settings, images: images.map((image) => image.url), video: video?.url, audio: audio?.url, startingFrame: startingFrame ? { assetId: startingFrame.assetId, jobId: startingFrame.jobId, referenceId: startingFrame.referenceId, generateAudio: startingFrame.generateAudio } : null });
+      const avatarSourceAudioMotion = isSourceAudioMotionAvatar(avatarDraft);
+      const avatarOriginalDemoAudio = Boolean(
+        avatarDraft &&
+          talkingHeadModeSupportsOriginalDemoAudio(avatarDraft.mode) &&
+          (avatarSourceAudioMotion || avatarDraft.demoAudioMode === "original"),
+      );
+      const avatarKeepDemoSound = Boolean(
+        avatarDraft &&
+          talkingHeadModeSupportsDemoAudioToggle(avatarDraft.mode) &&
+          (avatarSourceAudioMotion || avatarDraft.demoAudioMode === "original"),
+      );
+      const fingerprint = JSON.stringify({ kind: draft.kind, ...(startingFrameMode ? { startingFrameMode } : {}), prompt, ...(autoScript !== undefined ? { talkingHeadScript: autoScript } : {}), ...(autoReference ? { talkingHeadAutoReference: { referenceId: autoReference.referenceId, sourceSha256: autoReference.sourceSha256, aspectRatio: autoReference.aspectRatio, generateAudio: autoReference.generateAudio, ...(autoDeliveryStyleForFingerprint ? { deliveryStyle: autoDeliveryStyleForFingerprint } : {}) } } : {}), ...(avatarDraft ? { talkingHeadAvatar: { mode: avatarDraft.mode, ...(avatarSourceAudioMotion ? { useSourceAudioMotion: true, sourceMotionBilledSeconds: avatarDraft.sourceMotionBilledSeconds ?? settings.duration } : {}), ...(avatarKeepDemoSound ? { demoAudioMode: "original" } : {}), voiceId: avatarSourceAudioMotion ? "" : avatarDraft.voiceId, voiceModelId: avatarDraft.voiceModelId ?? DEFAULT_ELEVENLABS_AVATAR_MODEL_ID, voiceSpeed: avatarDraft.voiceSpeed ?? 1, hookScript: avatarSourceAudioMotion ? "" : avatarDraft.hookScript, demoScript: avatarOriginalDemoAudio || avatarSourceAudioMotion ? "" : (avatarDraft.demoScript ?? ""), outroScript: avatarSourceAudioMotion ? "" : (avatarDraft.outroScript ?? ""), ...(!avatarSourceAudioMotion && avatarDraft.variants?.length ? { variants: avatarDraft.variants.map((v) => ({ label: v.label, ...(v.angle?.trim() ? { angle: v.angle.trim() } : {}), hookScript: v.hookScript, demoScript: avatarOriginalDemoAudio ? "" : (v.demoScript ?? ""), outroScript: v.outroScript ?? "", ...(v.deliveryStyle?.trim() ? { deliveryStyle: v.deliveryStyle.trim() } : {}), ...(!avatarOriginalDemoAudio && v.beatLines?.some((line) => line.trim()) ? { beatLines: v.beatLines.map((line) => line.trim()) } : {}) })) } : {}), ...(!avatarSourceAudioMotion && avatarDraft.sceneSetting ? { sceneSetting: avatarDraft.sceneSetting } : {}), cutoutLayout: avatarDraft.cutoutLayout, ...(avatarDraft.cutoutOutline !== undefined ? { cutoutOutline: avatarDraft.cutoutOutline } : {}), ...(avatarDraft.cutoutStyle ? { cutoutStyle: avatarDraft.cutoutStyle } : {}), ...(avatarDraft.cutoutGestureCue?.trim() ? { cutoutGestureCue: avatarDraft.cutoutGestureCue.trim() } : {}), ...(avatarDraft.reactionMotionPrompt?.trim() ? { reactionMotionPrompt: avatarDraft.reactionMotionPrompt.trim() } : {}), ...(avatarDraft.reactionDurationSeconds !== undefined ? { reactionDurationSeconds: avatarDraft.reactionDurationSeconds } : {}), ...(avatarDraft.cutoutEndsAtSplit !== undefined ? { cutoutEndsAtSplit: avatarDraft.cutoutEndsAtSplit } : {}), ...(avatarDraft.reactionModel ? { reactionModel: avatarDraft.reactionModel } : {}), ...(avatarDraft.textOverlayBeats?.length ? { textOverlayBeats: avatarDraft.textOverlayBeats } : {}), ...(avatarDraft.usePairedAudio !== undefined ? { usePairedAudio: avatarDraft.usePairedAudio } : {}), burnCaptions: avatarSourceAudioMotion ? false : avatarDraft.burnCaptions, ...(!avatarSourceAudioMotion && avatarDraft.burnCaptions ? { captionStyle: avatarDraft.captionStyle ?? DEFAULT_AVATAR_CAPTION_STYLE } : {}), referenceId: avatarDraft.referenceId ?? null, aspectRatio: avatarDraft.aspectRatio, ...(autoDeliveryStyleForFingerprint ? { deliveryStyle: autoDeliveryStyleForFingerprint } : {}), backgroundMedia: avatarDraft.backgroundMedia.map((item) => ({ id: item.id, kind: item.kind, url: item.url, durationSeconds: item.durationSeconds ?? null, ...(typeof item.trimStartSec === "number" ? { trimStartSec: item.trimStartSec } : {}), ...(typeof item.trimEndSec === "number" ? { trimEndSec: item.trimEndSec } : {}), ...(item.kind === "video" && isTalkingHeadDemoPlaybackSpeed(item.playbackSpeed) && item.playbackSpeed !== 1 ? { playbackSpeed: item.playbackSpeed } : {}), ...(!avatarOriginalDemoAudio && item.scriptLine?.trim() ? { scriptLine: item.scriptLine.trim() } : {}) })) } } : {}), settings, images: images.map((image) => image.url), video: video?.url, audio: avatarSourceAudioMotion ? undefined : audio?.url, startingFrame: startingFrame ? { assetId: startingFrame.assetId, jobId: startingFrame.jobId, referenceId: startingFrame.referenceId, generateAudio: startingFrame.generateAudio } : null });
       if (pending?.attempted && pending.fingerprint !== fingerprint) {
         throw new Error("The previous request has not been confirmed. Restore its original instructions, references and settings, then retry to recover its saved status before starting a different request.");
       }
@@ -527,7 +743,10 @@ export function createWorkflowGenerationClient(dependencies: {
             uploadedMedia.set(cacheKey, result);
             return result;
           }
-          const videoReference = await prepareMedia(video, "video"), audioReference = await prepareMedia(audio, "audio");
+          const avatarSilentReaction = isSilentReactionCutoutAvatar(avatarDraft);
+          const avatarMagi2Cutout = !avatarSourceAudioMotion && isMagi2CutoutAvatar(settings.model, avatarDraft);
+          const avatarReapiDemoVideo = !avatarSourceAudioMotion && isReapiDemoVideoAvatar(settings.model, avatarDraft);
+          const videoReference = await prepareMedia(video, "video"), audioReference = await prepareMedia(!avatarDraft || avatarReapiDemoVideo || avatarMagi2Cutout ? audio : null, "audio");
           const autoDeliveryStyle = autoReference
             ? normalizeTalkingHeadDeliveryStyle(autoReference.deliveryStyle)
             : avatarDraft
@@ -540,6 +759,7 @@ export function createWorkflowGenerationClient(dependencies: {
             durationSeconds?: number;
             trimStartSec?: number;
             trimEndSec?: number;
+            playbackSpeed?: TalkingHeadDemoPlaybackSpeed;
             scriptLine?: string;
           }> = [];
           if (avatarDraft && avatarDraft.backgroundMedia.length > 0) {
@@ -550,7 +770,10 @@ export function createWorkflowGenerationClient(dependencies: {
               ...(item.kind === "video" && typeof item.trimEndSec === "number" && Number.isFinite(item.trimEndSec)
                 ? { trimEndSec: Math.round(item.trimEndSec * 100) / 100 }
                 : {}),
-              ...(item.scriptLine?.trim() ? { scriptLine: item.scriptLine.trim() } : {}),
+              ...(item.kind === "video" && isTalkingHeadDemoPlaybackSpeed(item.playbackSpeed) && item.playbackSpeed !== 1
+                ? { playbackSpeed: item.playbackSpeed }
+                : {}),
+              ...(!avatarOriginalDemoAudio && item.scriptLine?.trim() ? { scriptLine: item.scriptLine.trim() } : {}),
             });
             uploadedAvatarBg = await Promise.all(
               avatarDraft.backgroundMedia.map(async (item) => {
@@ -616,50 +839,78 @@ export function createWorkflowGenerationClient(dependencies: {
               }),
             );
           }
+          const avatarResolvedModel = avatarDraft
+            ? avatarSourceAudioMotion
+              ? "kling_motion_control"
+              : avatarSilentReaction
+              ? resolveSilentReactionCutoutModel(avatarDraft)
+              : avatarMagi2Cutout || avatarReapiDemoVideo
+                ? settings.model
+                : "heygen_avatar_6"
+            : null;
           const avatarBilledSeconds = avatarDraft
             ? getWorkflowGenerationBilledDuration({ settings, talkingHeadAvatar: avatarDraft })
             : null;
-          submission.body = JSON.stringify(avatarDraft && avatarBilledSeconds !== null ? {
+          const avatarResolution = avatarSourceAudioMotion || avatarSilentReaction
+            ? "720p"
+            : avatarReapiDemoVideo
+              ? (avatarResolvedModel === "seedance_2_5" ? (settings.resolution === "480p" ? "480p" : "720p") : settings.resolution)
+              : "1080p";
+          submission.body = JSON.stringify(avatarDraft && avatarBilledSeconds !== null && avatarResolvedModel ? {
             talkingHeadAvatar: {
               mode: avatarDraft.mode,
-              voiceId: avatarDraft.voiceId,
+              ...(avatarSourceAudioMotion ? { useSourceAudioMotion: true as const } : {}),
+              ...(avatarKeepDemoSound ? { demoAudioMode: "original" as const } : {}),
+              voiceId: avatarSourceAudioMotion || avatarSilentReaction || avatarMagi2Cutout || avatarReapiDemoVideo ? "" : avatarDraft.voiceId,
               voiceModelId: avatarDraft.voiceModelId ?? DEFAULT_ELEVENLABS_AVATAR_MODEL_ID,
               voiceSpeed: avatarDraft.voiceSpeed ?? 1,
-              hookScript: avatarDraft.hookScript,
-              ...(avatarDraft.demoScript?.trim() ? { demoScript: avatarDraft.demoScript.trim() } : {}),
-              ...(avatarDraft.outroScript?.trim() ? { outroScript: avatarDraft.outroScript.trim() } : {}),
-              ...(avatarDraft.variants?.length
+              hookScript: avatarSourceAudioMotion || avatarSilentReaction ? "" : avatarDraft.hookScript,
+              ...(!avatarSourceAudioMotion && !avatarSilentReaction && !avatarOriginalDemoAudio && avatarDraft.demoScript?.trim() ? { demoScript: avatarDraft.demoScript.trim() } : {}),
+              ...(!avatarSourceAudioMotion && !avatarSilentReaction && avatarDraft.outroScript?.trim() ? { outroScript: avatarDraft.outroScript.trim() } : {}),
+              ...(!avatarSourceAudioMotion && !avatarSilentReaction && avatarDraft.variants?.length
                 ? {
                     variants: avatarDraft.variants.map((variant) => ({
                       label: variant.label,
                       ...(variant.angle?.trim() ? { angle: variant.angle.trim() } : {}),
                       hookScript: variant.hookScript,
-                      ...(variant.demoScript?.trim() ? { demoScript: variant.demoScript.trim() } : {}),
+                      ...(!avatarOriginalDemoAudio && variant.demoScript?.trim() ? { demoScript: variant.demoScript.trim() } : {}),
                       ...(variant.outroScript?.trim() ? { outroScript: variant.outroScript.trim() } : {}),
                       ...(variant.deliveryStyle?.trim() ? { deliveryStyle: variant.deliveryStyle.trim() } : {}),
-                      ...(variant.beatLines?.some((line) => line.trim()) ? { beatLines: variant.beatLines.map((line) => line.trim()) } : {}),
+                      ...(!avatarOriginalDemoAudio && variant.beatLines?.some((line) => line.trim()) ? { beatLines: variant.beatLines.map((line) => line.trim()) } : {}),
                     })),
                   }
                 : {}),
-              ...(avatarDraft.sceneSetting && !avatarDraft.referenceId ? { sceneSetting: avatarDraft.sceneSetting } : {}),
+              ...(!avatarSourceAudioMotion && avatarDraft.sceneSetting && !avatarDraft.referenceId ? { sceneSetting: avatarDraft.sceneSetting } : {}),
               cutoutLayout: avatarDraft.cutoutLayout,
               ...(avatarDraft.cutoutOutline !== undefined ? { cutoutOutline: avatarDraft.cutoutOutline } : {}),
-              burnCaptions: avatarDraft.burnCaptions,
-              ...(avatarDraft.burnCaptions ? { captionStyle: avatarDraft.captionStyle ?? DEFAULT_AVATAR_CAPTION_STYLE } : {}),
-              ...(autoDeliveryStyle ? { deliveryStyle: autoDeliveryStyle } : {}),
+              ...(avatarDraft.cutoutStyle ? { cutoutStyle: avatarDraft.cutoutStyle } : {}),
+              ...(avatarDraft.cutoutGestureCue?.trim() ? { cutoutGestureCue: avatarDraft.cutoutGestureCue.trim() } : {}),
+              ...(avatarSilentReaction && avatarDraft.reactionMotionPrompt?.trim()
+                ? { reactionMotionPrompt: avatarDraft.reactionMotionPrompt.trim() }
+                : {}),
+              ...(avatarSilentReaction && typeof avatarDraft.reactionDurationSeconds === "number"
+                ? { reactionDurationSeconds: avatarDraft.reactionDurationSeconds }
+                : {}),
+              ...(avatarDraft.cutoutEndsAtSplit !== undefined ? { cutoutEndsAtSplit: avatarDraft.cutoutEndsAtSplit } : {}),
+              ...(avatarDraft.textOverlayBeats?.length ? { textOverlayBeats: avatarDraft.textOverlayBeats } : {}),
+              ...(avatarDraft.usePairedAudio !== undefined ? { usePairedAudio: avatarDraft.usePairedAudio } : {}),
+              burnCaptions: avatarSourceAudioMotion || avatarReapiDemoVideo ? false : avatarDraft.burnCaptions,
+              ...(!avatarSourceAudioMotion && !avatarReapiDemoVideo && avatarDraft.burnCaptions ? { captionStyle: avatarDraft.captionStyle ?? DEFAULT_AVATAR_CAPTION_STYLE } : {}),
+              ...(!avatarSourceAudioMotion && autoDeliveryStyle ? { deliveryStyle: autoDeliveryStyle } : {}),
               backgroundMedia: uploadedAvatarBg,
             },
             ...(avatarDraft.referenceId ? { referenceId: avatarDraft.referenceId } : {}),
             exploreFormat: "hook",
             workflow: "talking_head",
-            generateAudio: true,
-            model: "heygen_avatar_6",
+            generateAudio: !avatarSilentReaction,
+            model: avatarResolvedModel,
             durationSeconds: avatarBilledSeconds,
-            quantity: settings.quantity,
-            resolution: "1080p",
+            quantity: avatarSourceAudioMotion ? 1 : settings.quantity,
+            resolution: avatarResolution,
             aspectRatio: avatarDraft.aspectRatio,
             referenceImageUrls,
             imageReferencePurpose: "person",
+            ...((avatarReapiDemoVideo || avatarMagi2Cutout) && audioReference ? { referenceAudioUrls: [audioReference.url], referenceAudioAssetIds: [audioReference.assetId] } : {}),
             idempotencyKey: submission.key,
             ...(dependencies.recovery ? { workflowKind: draft.kind } : {}),
           } : autoReference ? {

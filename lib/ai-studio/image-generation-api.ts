@@ -29,6 +29,7 @@ import {
   getBackgroundJobById,
   getMissingBackgroundJobStorageEnvVars,
 } from "@/lib/jobs/background-jobs";
+import { getPublicBackgroundJob } from "@/lib/jobs/background-job-contract";
 import { createAndDispatchBackgroundJob } from "@/lib/jobs/background-job-service";
 import { canonicalMediaReference, isTrustedMediaReferenceUrl as isTrustedStorageUrl } from "@/lib/media/media-reference";
 import { getMediaAssetForOwner } from "@/lib/media/media-storage";
@@ -610,7 +611,7 @@ export async function handleAIStudioImageStatus(request: Request) {
 
     return NextResponse.json({
       job: {
-        error: job.errorMessage,
+        error: getPublicBackgroundJob(job).error?.message ?? null,
         id: job.id,
         isTerminal: TERMINAL_STATUSES.has(job.status),
         output: getSafeOutput(job.output),

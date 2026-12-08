@@ -4,6 +4,7 @@ import {
   type RenderEditVideoPayload,
 } from "../lib/render-engine.js";
 import type { SupabaseJobStore } from "../lib/supabase.js";
+import { RetryableJobError } from "../retryable-job-error.js";
 import type { BackgroundJobRow, Json } from "../types.js";
 
 const videoRatios = new Set(["9:16", "1:1", "4:5", "16:9"]);
@@ -73,11 +74,20 @@ export async function runRenderEditVideoJob(
 
     return result satisfies Record<string, Json>;
   } catch (error) {
-    await reconcileRenderEditVideoJobFailure(
-      job,
-      context.store,
-      getErrorMessage(error),
-    );
+    // Let durable job retries run first before marking the persisted edit render
+    // as terminally failed. Reconcile only on non-retryable or final attempts.
+    const isTerminalAttempt =
+      !(error instanceof RetryableJobError) ||
+      (typeof job.attempt_count === "number" &&
+        typeof job.max_attempts === "number" &&
+        job.attempt_count + 1 >= job.max_attempts);
+    if (isTerminalAttempt) {
+      await reconcileRenderEditVideoJobFailure(
+        job,
+        context.store,
+        getErrorMessage(error),
+      );
+    }
     throw error;
   }
 }

@@ -97,7 +97,7 @@ export default function RevidAlternativePage() {
           <li><strong className="text-foreground-strong">Business context:</strong> the creative work starts from your website and offer, not a blank prompt.</li>
           <li><strong className="text-foreground-strong">Formats:</strong> <ArticleLink href="/ai-ugc-video-generator">AI UGC video</ArticleLink>, <ArticleLink href="/guides/talking-head-with-saas-demo">talking-head plus demo</ArticleLink>, text-led video, <ArticleLink href="/guides/wall-of-text-video-for-saas">text on screen</ArticleLink>, slideshows and the <ArticleLink href="/instagram-carousel-maker">Instagram carousel maker</ArticleLink>.</li>
           <li><strong className="text-foreground-strong">Review:</strong> inspect the result, compare versions and download the approved asset.</li>
-          <li><strong className="text-foreground-strong">Price:</strong> paid plans with monthly credits; Starter $29 (200 credits), Growth $49 (600), Startup $99 (1,200).</li>
+          <li><strong className="text-foreground-strong">Price:</strong> paid-only (no free trial) with monthly credits; Starter $29 (200 credits), Growth $49 (600), Startup $99 (1,200).</li>
           <li><strong className="text-foreground-strong">Boundary:</strong> generated footage is not product proof; real demos stay real recordings.</li>
         </ul>
 
@@ -117,7 +117,7 @@ export default function RevidAlternativePage() {
               <tr className="border-t border-border"><th scope="row" className="p-4 font-semibold text-foreground-strong">Starts from</th><td className="p-4 align-top">Prompt, link, media, trend</td><td className="p-4 align-top">Website and business context</td></tr>
               <tr className="border-t border-border"><th scope="row" className="p-4 font-semibold text-foreground-strong">Editing</th><td className="p-4 align-top">Built-in editor</td><td className="p-4 align-top">Format-specific review before download</td></tr>
               <tr className="border-t border-border"><th scope="row" className="p-4 font-semibold text-foreground-strong">Publishing</th><td className="p-4 align-top">TikTok, Instagram, YouTube, X</td><td className="p-4 align-top">Asset creation and review; verify scheduling support for your platforms</td></tr>
-              <tr className="border-t border-border"><th scope="row" className="p-4 font-semibold text-foreground-strong">Entry price</th><td className="p-4 align-top">$39/mo, 2,000 credits (public FAQ)</td><td className="p-4 align-top">Paid plans; $29/mo Starter</td></tr>
+              <tr className="border-t border-border"><th scope="row" className="p-4 font-semibold text-foreground-strong">Entry price</th><td className="p-4 align-top">$39/mo, 2,000 credits (public FAQ)</td><td className="p-4 align-top">Paid-only (no free trial); $29/mo Starter</td></tr>
               <tr className="border-t border-border"><th scope="row" className="p-4 font-semibold text-foreground-strong">Developer surface</th><td className="p-4 align-top">API, MCP, CLI advertised</td><td className="p-4 align-top">MCP server and tools reference</td></tr>
             </tbody>
           </table>
@@ -137,7 +137,7 @@ export default function RevidAlternativePage() {
           <li>You need a review step where a person approves every claim before download.</li>
         </ul>
 
-        <ArticleH2>How to evaluate both without wasting a trial</ArticleH2>
+        <ArticleH2>How to evaluate both side by side</ArticleH2>
         <ol className="list-decimal space-y-3 pl-5">
           <li>Pick one real customer question from your support or sales calls.</li>
           <li>Produce the same message in both tools with the same permitted inputs.</li>

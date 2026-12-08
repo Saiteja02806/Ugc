@@ -1,4 +1,9 @@
-import type { ExploreWorkflowRecipe } from "./workflow-recipes.ts";
+import type {
+  CutoutStyle,
+  CutoutTextOverlayBeat,
+  ExploreProductFit,
+  ExploreWorkflowRecipe,
+} from "./workflow-recipes.ts";
 
 export type StaticTalkingHeadBlueprint = {
   hookFormula?: string;
@@ -12,6 +17,17 @@ export type StaticTalkingHeadBlueprint = {
     | "corner_hop"
     | "bottom_center_fixed";
   avoidCopying?: string;
+  cutoutStyle?: CutoutStyle;
+  cutoutOutlineDefault?: boolean;
+  cutoutGestureCue?: string;
+  reactionMotionPrompt?: string;
+  reactionDurationSeconds?: number;
+  cutoutEndsAtSplit?: boolean;
+  overlayHook?: string;
+  textOverlayBeats?: CutoutTextOverlayBeat[];
+  clarityFrameSeconds?: number;
+  hookCaptionStyle?: string;
+  defaultDemoAudioMode?: "voiceover" | "original";
 };
 
 export type StaticTalkingHeadCutMarker = {
@@ -25,6 +41,8 @@ export type StaticTalkingHeadFormatProfile = {
     ExploreWorkflowRecipe,
     "talking_head_full" | "talking_head_demo" | "talking_head_sandwich"
   >;
+  /** Product-fit bucket so static mobile-app examples rank ahead of web-only templates by default. */
+  productFit?: ExploreProductFit;
   /**
    * True when the reference video is a short spoken talking-head hook followed
    * by a silent, music-only, or app-audio demo cutaway (no voiceover script
@@ -37,7 +55,7 @@ export type StaticTalkingHeadFormatProfile = {
    */
   script?: {
     hook: string;
-    demo: string;
+    demo?: string;
     outro?: string;
   };
   /** Clean visual-only framing & prop guidance (never embeds competitor spoken lines). */
@@ -61,6 +79,7 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
   // ── 1. Pure Talking Head (2 active videos — person stays on camera, no full-screen demo cutaway) ──
   "talking-car-explainer": {
     workflowRecipe: "talking_head_full",
+    productFit: "mobile_app",
     scenePrompt:
       "Seated inside a parked car in natural daylight with the steering wheel visible at lower left; fixed handheld phone selfie framing, no held props, direct conversational eye contact.",
     cutMarkers: [
@@ -68,6 +87,9 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
       { label: "Story", startSeconds: 4.1, endSeconds: 43.5 },
       { label: "CTA", startSeconds: 43.5, endSeconds: 46.4 },
     ],
+    script: {
+      hook: "Negative side effects of vaping that I didn't realize were because of vaping until I quit. Number one is brain fog and trouble concentrating. I literally cannot hold a single thought to save my life. I had trouble concentrating on literally anything, and now that I've stopped vaping, the mental clarity is insane. Okay, the next one is crazy because I literally went to the doctor for this: digestive issues, stomach pain constantly, nicotine is affecting your stomach. Since I've stopped vaping, I haven't had any stomach pain this week. I'm still tracking my journey on Vape Quitter, which is helping me a lot as well. But one last thing I noticed was also anger, constant anger which was tied in with anxiety, so just being angry all the time and having to find my vape to calm my stress, calm my anger, which just made it worse. If you're looking to quit, here is your sign.",
+    },
     blueprint: {
       hookFormula:
         "Unexpected hidden-pain listicle opening ('things I didn't realize until I stopped/switched') -> 3 relatable symptom beats with casual product tracking mention -> crisp direct-to-camera sign-off.",
@@ -81,6 +103,7 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
   },
   "talking-warm-story": {
     workflowRecipe: "talking_head_full",
+    productFit: "mobile_app",
     scenePrompt:
       "Indoor bedroom/living room in warm lamp light; low steady handheld selfie angle, no held props, earnest open-hand gestures at chest height.",
     cutMarkers: [
@@ -88,6 +111,9 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
       { label: "App Pop-up", startSeconds: 24.8, endSeconds: 31.2 },
       { label: "CTA", startSeconds: 31.2, endSeconds: 35.3 },
     ],
+    script: {
+      hook: "Universe, send the girl on the other side of this screen so much money that she has more money than is physically possible to spend. Make the girl on the other side of the screen earn 10k a week. Bless the girl on the other side of the screen so that she can go to Pilates whenever she wants, drive her Porsche to get her matcha, she lives in the penthouse, she makes the millions. Give her all of it. Let her spoil whoever she wants, whenever she wants, travel wherever. I've been listening to these audio visualizations on the Stella app and I've been having 10k weeks back to back. Try it for yourself, see what happens, and may the universe bless you with abundance, diva.",
+    },
     blueprint: {
       hookFormula:
         "Direct-to-viewer warm aspirational hook ('wishing the person watching this...') -> vivid lifestyle beats -> natural product mention (with optional floating right-side app pop-up) & warm close.",
@@ -144,6 +170,9 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     scenePrompt:
       "Indoor kitchen handheld selfie in soft daylight; steady distance with natural handheld drift, hands relaxed below frame, wide-eyed incredulous disbelief.",
     cutMarkers: [{ label: "Hook", startSeconds: 0, endSeconds: 3.7 }],
+    script: {
+      hook: "Are you joking?",
+    },
     blueprint: {
       hookFormula:
         "Short 3–4 second wide-eyed incredulous reaction (3–7 words) paired with an immediate visual product reveal.",
@@ -189,34 +218,34 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
 
-  // ── 4. Talk + Demo + CTA (7 active videos + 2 archived — spoken hook → demo cutaway → back on camera CTA) ──
+  // ── 4. Talk + Voice Demo (5 active static videos — spoken hook → continuous voiceover over app demo; Talk -> Demo -> Talk hidden for now) ──
   "talking-tessam-bible": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
+    productFit: "mobile_app",
     scenePrompt:
-      "Close indoor handheld selfie with plain handled tumbler held low in foreground; gentle head tilts, lifted brows, enthusiastic storytelling smile, then leans wide-eyed toward camera at the close.",
+      "Close indoor handheld selfie with plain handled tumbler held low in foreground; gentle head tilts, lifted brows, enthusiastic storytelling smile.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 4.9 },
-      { label: "Demo", startSeconds: 4.9, endSeconds: 13.2 },
-      { label: "CTA", startSeconds: 13.2, endSeconds: 15.8 },
+      { label: "Demo", startSeconds: 4.9, endSeconds: 15.8 },
     ],
     script: {
       hook: "God bless the girl who read through the entire Bible, but made it sound like tea. Listen to this.",
-      demo: "Holy trust fall. And Jesus says, 'Come.' So Peter steps out of the boat and starts walking on water with his eyes locked in on Jesus.",
-      outro: "But then he notices...",
+      demo: "Holy trust fall. And Jesus says, 'Come.' So Peter steps out of the boat and starts walking on water with his eyes locked in on Jesus. Wait until you hear what happens next — you have to try this.",
     },
     blueprint: {
       hookFormula:
-        "Enthusiastic 5-second friend-discovery hook ('whoever made X deserves an award — listen/watch this') -> 8-second live product proof/audio sample demo -> 2–3s back-on-camera wide-eyed cliffhanger reaction & punchy CTA.",
+        "Enthusiastic 5-second friend-discovery hook ('whoever made X deserves an award — listen/watch this') -> 10-second live product proof demo and punchy CTA.",
       demoCoachingTip:
-        "Show the live app experience or result for ~8s right after 'listen/watch this', then snap back on camera for a punchy 2–3s reaction or cliffhanger CTA.",
+        "Show the live app experience or result right after 'listen/watch this' and finish with a crisp voiceover CTA over your app screen.",
       voiceSpeed: 1.05,
-      deliveryStyle: "Enthusiastic, upbeat friend-recommendation tone with lifted brows and a wide-eyed finish",
+      deliveryStyle: "Enthusiastic, upbeat friend-recommendation tone with lifted brows",
       avoidCopying:
-        "Do not mention the Bible, Bible bff, Peter walking on water, or 'Holy trust fall' — adapt the enthusiastic friend-discovery hook, 8s live proof demo, and back-on-camera CTA to the user's product.",
+        "Do not mention the Bible, Bible bff, Peter walking on water, or 'Holy trust fall' — adapt the enthusiastic friend-discovery hook and live proof demo to the user's product.",
     },
   },
   "talking-studyfetchlauren": {
     workflowRecipe: "talking_head_sandwich",
+    productFit: "mobile_app",
     scenePrompt:
       "Seated indoors at a warm desk with a plain tablet resting against the chest; steady low desk framing, upbeat proud creator energy, direct eye contact, returning to camera with the tablet for the warm sign-off.",
     cutMarkers: [
@@ -241,24 +270,23 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
   "talking-mug-story": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
+    productFit: "mobile_app",
     scenePrompt:
       "Seated indoors at a tabletop holding a plain ceramic mug that lowers naturally to chest height; fixed tabletop framing, warm relatable storytelling with a gentle lean-in.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 27.8 },
-      { label: "Demo", startSeconds: 27.8, endSeconds: 46.8 },
-      { label: "CTA", startSeconds: 46.8, endSeconds: 49.8 },
+      { label: "Demo", startSeconds: 27.8, endSeconds: 49.8 },
     ],
     script: {
       hook: "I didn't procrastinate for exams because I was dumb, I procrastinated because I was overwhelmed and afraid of failure, but this is how I went from being a complete mess to having my life together academically. During my freshman year, I could not force myself to study, like I knew that I had to, I just didn't know where to start, what to focus on, or if I was even studying the right stuff so I would just avoid it altogether. But one night when I was up at 3am cramming, my roommate showed me this way of studying that actually made me feel calm instead of panicked and ever since then, I've gotten straight A's and 8 hours of sleep.",
-      demo: "The week before every exam, I take a ton of practice tests, 15 minutes a day. It's actually kind of fun. There's no stress and this website I use is free and it automatically generates the practice questions for me, and they're just like the ones that show up on my tests. I upload my notes and my lecture slides and then it just makes the questions for me. And if I get something wrong, it explains why and I actually learn the right answer instead of just getting lost.",
-      outro: "If exams give you anxiety, this is going to save your life.",
+      demo: "The week before every exam, I take a ton of practice tests, 15 minutes a day. It's actually kind of fun. There's no stress and this website I use is free and it automatically generates the practice questions for me, and they're just like the ones that show up on my tests. I upload my notes and my lecture slides and then it just makes the questions for me. And if I get something wrong, it explains why and I actually learn the right answer instead of just getting lost. If exams give you anxiety, this is going to save your life.",
     },
     blueprint: {
       hookFormula:
-        "Vulnerable emotional reframe ('I didn't fail because I was lazy, I was overwhelmed...') -> turning-point story -> clear 15–20s product demo showing the calm simple workflow -> short empathetic 3s on-camera CTA.",
+        "Vulnerable emotional reframe ('I didn't fail because I was lazy, I was overwhelmed...') -> turning-point story -> clear 15–20s product demo showing the calm simple workflow and empathetic CTA.",
       demoCoachingTip:
-        "Show the simple 3-step relief workflow (upload/start → instant output → why it feels effortless) within 15–20s, then cut back on camera for the punchy CTA.",
+        "Show the simple 3-step relief workflow (upload/start → instant output → why it feels effortless) within 15–20s and close with a warm voiceover CTA.",
       voiceSpeed: 1.12,
       deliveryStyle: "Intimate, relatable storytelling energy with a gentle forward lean",
       avoidCopying:
@@ -266,24 +294,22 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
   "talking-room-explainer-full": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
     scenePrompt:
       "Bright indoor room setting; slightly low handheld selfie angle with natural drift, helpful creator explainer posture with casual counting/pointing hand beats.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 7.8 },
-      { label: "Demo", startSeconds: 7.8, endSeconds: 36.8 },
-      { label: "CTA", startSeconds: 36.8, endSeconds: 42.0 },
+      { label: "Demo", startSeconds: 7.8, endSeconds: 42.0 },
     ],
     script: {
       hook: "Okay, if you're going to nursing, pharmacy, radiology, or pre-med, or really any other healthcare profession, you're going to need these websites. Trust me.",
-      demo: "First is anatomylearning.com. It gives you detailed 3D models of any anatomical structure, so you never have to worry about anatomy again. Anatomy and physiology is one of the hardest courses you'll ever take, so this will save your life. Second is turbo.ai. You can take any YouTube video, paste in the link, and it'll generate a detailed lesson plan, just like Duolingo. My favorite part is the quiz section, and I like to spam these in order to prepare for my exams. This website literally helped me ace all of my classes. The last one is Anna's Archive. It has all the textbooks you could ever need completely for free.",
-      outro: "Those things are so expensive, and it saved me so much money. Follow for more pre-med advice.",
+      demo: "First is anatomylearning.com. It gives you detailed 3D models of any anatomical structure, so you never have to worry about anatomy again. Anatomy and physiology is one of the hardest courses you'll ever take, so this will save your life. Second is turbo.ai. You can take any YouTube video, paste in the link, and it'll generate a detailed lesson plan, just like Duolingo. My favorite part is the quiz section, and I like to spam these in order to prepare for my exams. This website literally helped me ace all of my classes. The last one is Anna's Archive. It has all the textbooks you could ever need completely for free. Those things are so expensive, and it saved me so much money. Follow for more pre-med advice.",
     },
     blueprint: {
       hookFormula:
-        "Direct audience callout ('If you're in [target audience], you need this — trust me') -> rapid value-packed screen walkthrough of 2–3 key capabilities -> crisp 4–5s payoff & follow/try CTA back on camera.",
+        "Direct audience callout ('If you're in [target audience], you need this — trust me') -> rapid value-packed screen walkthrough of 2–3 key capabilities ending with a crisp payoff & CTA.",
       demoCoachingTip:
-        "Walk through 2–3 distinct screens or features quickly — show a fresh screen every 5–8 seconds to match the reference's fast listicle rhythm (note: original cuts back on camera between items; recreate as one continuous demo run into the final CTA).",
+        "Walk through 2–3 distinct screens or features quickly — show a fresh screen every 5–8 seconds to match the reference's fast listicle rhythm.",
       voiceSpeed: 1.06,
       deliveryStyle: "Direct, helpful creator explainer with crisp counting hand beats",
       avoidCopying:
@@ -299,24 +325,23 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
   "talking-emmgr4c3": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
+    productFit: "mobile_app",
     scenePrompt:
       "Seated indoors in natural room light; low steady framing, leaning slightly forward with engaging insider-tip open-hand gestures.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 12.8 },
-      { label: "Demo", startSeconds: 12.8, endSeconds: 28.3 },
-      { label: "CTA", startSeconds: 28.3, endSeconds: 33.9 },
+      { label: "Demo", startSeconds: 12.8, endSeconds: 33.9 },
     ],
     script: {
       hook: "If you cruise at least once per year and you're not doing this, then you're basically leaving money on the table. As an avid cruiser, there are only a couple of things I do before a trip that are like mandatory now, but this is one of them and I'll show you.",
-      demo: "I will always go to this app and put my booking code in there and watch the price drop because you can file a claim for more money back. So when I get this money back, a lot of times I'll put that toward my next cruise and I'll have multiple booked at once",
-      outro: "and just continue to get money back when the price is dropping and they're trying to like get rid of the cabins really quick.",
+      demo: "I will always go to this app and put my booking code in there and watch the price drop because you can file a claim for more money back. So when I get this money back, a lot of times I'll put that toward my next cruise and I'll have multiple booked at once and just continue to get money back when the price is dropping and they're trying to like get rid of the cabins really quick.",
     },
     blueprint: {
       hookFormula:
-        "Specific habit callout + FOMO ('If you do [activity] and aren't doing this, you're missing out — I'll show you') -> practical 15s insider walkthrough -> natural 5–6s payoff wrap-up back on camera.",
+        "Specific habit callout + FOMO ('If you do [activity] and aren't doing this, you're missing out — I'll show you') -> practical 15–20s insider walkthrough and payoff wrap-up.",
       demoCoachingTip:
-        "Show the exact 1-step input and the payoff screen right away (within the first 5s of the demo) so the value feels instant, then cut back on camera for the closing payoff.",
+        "Show the exact 1-step input and the payoff screen right away (within the first 5s of the demo) so the value feels instant.",
       voiceSpeed: 1.08,
       deliveryStyle: "Engaging insider-tip explainer leaning slightly forward",
       avoidCopying:
@@ -326,7 +351,7 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
   "talking-katiemeidt8": {
     workflowRecipe: "talking_head_sandwich",
     scenePrompt:
-      "Seated at an indoor desk with a clear cup resting on the desk; steady desk-height framing, candid hot-take explainer energy with natural chest-height open-palm gestures.",
+      "Seated at an indoor desk with a clear water cup and blue flavor squeeze bottle resting on the desk; steady desk-height framing, candid hot-take explainer energy with natural chest-height open-palm gestures.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 26.3 },
       { label: "Demo", startSeconds: 26.3, endSeconds: 61.8 },
@@ -349,22 +374,20 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
   "talking-studywithsawyer": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
     scenePrompt:
       "Indoor room with wall decor behind; low handheld selfie angle with slight natural side-to-side drift, urgent news-update delivery with expressive brows and centered lens gaze.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 14.3 },
-      { label: "Demo", startSeconds: 14.3, endSeconds: 43.3 },
-      { label: "CTA", startSeconds: 43.3, endSeconds: 47.0 },
+      { label: "Demo", startSeconds: 14.3, endSeconds: 47.0 },
     ],
     script: {
       hook: "So they just made it pretty much impossible to use ChatGPT or any kind of AI in college, because now whenever I pull up my paper, there's a new button.",
-      demo: "You go down here, you press it, and then watch writing report. And what this basically does is you press play and it'll show exactly what you started with and then what you wrote to like change the text. And then it'll say who did what, how natural it sounds — this one's a bit iffy, but it has pauses, errors, and proof of effort — and then it shows you how long it took to write the edits and pastes.",
-      outro: "You can't even just paste in AI and then edit it anymore.",
+      demo: "You go down here, you press it, and then watch writing report. And what this basically does is you press play and it'll show exactly what you started with and then what you wrote to like change the text. And then it'll say who did what, how natural it sounds — this one's a bit iffy, but it has pauses, errors, and proof of effort — and then it shows you how long it took to write the edits and pastes. You can't even just paste in AI and then edit it anymore.",
     },
     blueprint: {
       hookFormula:
-        "Urgent breaking-news / big-shift hook ('So they just changed X — now whenever I open Y there's a new feature...') in 10–14s -> live screen proof clicking the key button and walking through the output -> punchy 3–4s takeaway back on camera.",
+        "Urgent breaking-news / big-shift hook ('So they just changed X — now whenever I open Y there's a new feature...') in 10–14s -> live screen proof clicking the key button and walking through the output.",
       demoCoachingTip:
         "Start your demo right on the exact button click or feature reveal within the first 5s and let the screen prove the hook.",
       voiceSpeed: 1.05,

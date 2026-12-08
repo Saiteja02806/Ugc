@@ -60,6 +60,7 @@ export function referenceAudioBaseStorageKey(assetId: string) {
 export type DbExploreReferenceAudioRow = {
   id: string;
   format?: string | null;
+  workflow_recipe?: string | null;
   status?: string | null;
   audio_url?: string | null;
   audio_sha256?: string | null;
@@ -68,7 +69,7 @@ export type DbExploreReferenceAudioRow = {
 
 export type DbExplorePairedReference = {
   id: string;
-  format: "hook" | "wall_text";
+  format: "hook" | "wall_text" | "talking_head";
   audioUrl: string;
   audioStorageKey: string;
   audioSha256: string;
@@ -131,7 +132,8 @@ export function toDbExplorePairedReference(
 ): DbExplorePairedReference | null {
   if (!row || typeof row.id !== "string" || !row.id.trim()) return null;
   if (row.status !== undefined && row.status !== null && row.status !== "published") return null;
-  if (row.format !== "hook" && row.format !== "wall_text") return null;
+  if (row.workflow_recipe === "hook_vocal") return null;
+  if (row.format !== "hook" && row.format !== "wall_text" && row.format !== "talking_head") return null;
   if (typeof row.audio_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(row.audio_sha256)) return null;
   const audioStorageKey = extractPrimaryStorageKeyFromAudioUrl(row.audio_url, env);
   if (!audioStorageKey || typeof row.audio_url !== "string") return null;
@@ -193,7 +195,7 @@ export async function lookupExploreReferenceSoundtrackFromDb(
     const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data, error } = await db
       .from("explore_references")
-      .select("id,format,status,audio_url,audio_sha256,audio_duration_seconds")
+      .select("id,format,workflow_recipe,status,audio_url,audio_sha256,audio_duration_seconds")
       .eq("id", referenceId.trim())
       .eq("status", "published")
       .maybeSingle();

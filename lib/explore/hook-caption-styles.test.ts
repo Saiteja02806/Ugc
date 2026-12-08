@@ -71,4 +71,20 @@ test("a fresh Hook remix of a banner reference starts on Snapchat Classic; saved
   // Wall remixes ignore the Hook caption style.
   const wall = applyVideoTextRemix({ ...empty, format: "wall_text" }, { blocks: ["Wall words"], heading: "", body: "" }, { ...classicSource, format: "wall_text" });
   assert.equal(wall.textOverlays![0].preset, "reference-social");
+  // Unified DB Hook references carrying blueprint.hookCaptionStyle ("snapchat-classic") honor it too.
+  const dbClassicSource = {
+    referenceId: "hook-nomadtable-australia",
+    slideId: null,
+    sourceSha256: "b".repeat(64),
+    format: "hook" as const,
+    status: "ready" as const,
+    blocks: [{ text: "an Australian girl showed me this", startMs: 0, endMs: 4770 }],
+    extractedAt: "2026-11-26T00:00:00.000Z",
+    model: "unified-explore-library",
+    notes: "",
+    captionStyle: "snapchat-classic" as const,
+  };
+  const dbClassic = applyVideoTextRemix(empty, { blocks: ["Our travel discovery"], heading: "", body: "" }, dbClassicSource);
+  assert.equal(dbClassic.textOverlays![0].preset, "snapchat-classic");
+  assert.equal(dbClassic.textOverlays![0].backgroundOpacity, .58);
 });

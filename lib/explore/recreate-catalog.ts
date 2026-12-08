@@ -88,7 +88,7 @@ export function getRecreateReferences(includeArchivedHooks = false): RecreateRef
   const references = [...hooks, ...existingWallText, ...importedItems.filter((item) => item.format !== "hook").map((item) => toImportedReference(item))].map(item => {
     const generationPrompt = getReferenceVideoPrompt(item.id, item.videoUrl);
     const wallMeta = item.format === "wall_text" ? getWallTextAutoMetadata(item.id) : undefined;
-    const effectivePrompt = generationPrompt ?? wallMeta?.defaultPrompt;
+    const effectivePrompt = item.format === "wall_text" ? (wallMeta?.defaultPrompt ?? generationPrompt) : generationPrompt;
     return {
       ...item,
       ...(wallMeta && item.durationSeconds === undefined ? { durationSeconds: wallMeta.durationSeconds } : {}),

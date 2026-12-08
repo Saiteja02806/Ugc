@@ -41,7 +41,13 @@ mock.module(local("../../dist/lib/openrouter-gemini-image.js"), { namedExports: 
   },
   performOpenRouterFaceSwap: async () => assert.fail("Wrong provider"),
 } });
-mock.module(local("../../dist/lib/openai-image.js"), { namedExports: { SLIDESHOW_IMAGE_MODEL: "gpt-fixture", SLIDESHOW_FLARE_IMAGE_MODEL: "flare-fixture", generateOpenAiImageBuffer: async () => assert.fail("Wrong provider") } });
+mock.module(local("../../dist/lib/openai-image.js"), { namedExports: {
+  SLIDESHOW_IMAGE_MODEL: "gpt-fixture",
+  SLIDESHOW_FLARE_IMAGE_MODEL: "flare-fixture",
+  GPT_IMAGE_2_6_FLARE_MODEL: "gpt-image-2.6-flare",
+  GPT_IMAGE_2_6_SUNBURST_MODEL: "gpt-image-2.6-sunburst",
+  generateOpenAiImageBuffer: async () => assert.fail("Wrong provider"),
+} });
 mock.module("@google/genai", { namedExports: { GoogleGenAI: class {
   interactions = { create: async request => {
     calls.push({ google: request });
@@ -57,7 +63,10 @@ mock.module(local("../../dist/lib/gemini-image.js"), { namedExports: {
   generateGeminiImageBuffer: async (prompt, ratio, references, hookKeyframe) => { calls.push({ paid: { prompt, ratio, references, hookKeyframe } }); return { buffer: storedImage, model: "nano-fixture", requestId: "image-operation" }; },
 } });
 mock.module(local("../../dist/lib/seedream-image.js"), { namedExports: { SEEDREAM_5_PRO_IMAGE_MODEL: "seedream-fixture", generateSeedreamImageBuffer: async () => assert.fail("Wrong provider") } });
-mock.module(local("../../dist/lib/openrouter-seedream-image.js"), { namedExports: { generateOpenRouterSeedreamImage: async () => assert.fail("Wrong provider") } });
+mock.module(local("../../dist/lib/openrouter-seedream-image.js"), { namedExports: {
+  OPENROUTER_SEEDREAM_5_5_IMAGE_MODEL: "bytedance-seed/seedream-5-5",
+  generateOpenRouterSeedreamImage: async () => assert.fail("Wrong provider"),
+} });
 mock.module(local("../../dist/lib/image-output.js"), { namedExports: {
   assertImageOutputAspectRatio,
   AI_STUDIO_IMAGE_RATIO: "9:16", AI_STUDIO_IMAGE_RATIOS: ["9:16", "16:9", "4:5", "1:1"], getAIStudioImageDimensions: () => ({ width: 720, height: 1280 }),

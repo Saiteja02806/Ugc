@@ -215,7 +215,9 @@ export async function assertFreeTrialInstagramSchedulingAccess(userId: string) {
 
   if (trial.status !== "active") {
     throw new FreeTrialAccessError(
-      "Your free Instagram scheduling has ended. Upgrade to schedule another Instagram post.",
+      trial.startedAt === null
+        ? "Instagram scheduling requires a paid plan. Upgrade to schedule posts."
+        : "Your free Instagram scheduling has ended. Upgrade to schedule another Instagram post.",
       "free_trial_schedule_expired",
     );
   }

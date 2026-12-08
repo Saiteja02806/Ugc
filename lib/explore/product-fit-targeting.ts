@@ -153,12 +153,13 @@ function interleave7030<T>(primary: readonly T[], secondary: readonly T[]): T[] 
 }
 
 /**
- * Orders Explore gallery items according to the user's detected Mobile/Web fit and focus mode:
+ * Orders Explore gallery items according to the user's focus mode and detected Mobile/Web fit:
  * - `for_your_app` (with detected `mobile_app` or `web_saas`): excludes opposite-platform-only
  *   items and interleaves exact-fit items (70%) with universal items (30%), keeping the gallery
  *   rich even when only a handful of targeted DB cards exist.
- * - `all` (or undetected profile): retains all items; when targeted items exist, interleaves
- *   targeted items at 70% mobile_app / 30% web_saas and blends cleanly with universal items.
+ * - `all`: retains all items and always puts `mobile_app` items first, followed by `web_saas`
+ *   items (blended cleanly 70/30 with `universal` items), so every user sees phone videos first
+ *   and web videos right after while `"For your web app"` remains one click away.
  */
 export function applyProductFitFeedOrder<T extends { productFit?: ExploreProductFit | null }>(
   items: readonly T[],
@@ -187,16 +188,13 @@ export function applyProductFitFeedOrder<T extends { productFit?: ExploreProduct
     return interleave7030(matching, universal);
   }
 
-  // "All" mode (or undetected profile): preserve exact existing order if there are no targeted items at all.
+  // "All" mode: preserve exact existing order if there are no targeted items at all.
   if (mobile.length === 0 && web.length === 0) {
     return [...items];
   }
 
-  const targeted7030 =
-    detectedProductFit === "web_saas"
-      ? interleave7030(web, mobile)
-      : interleave7030(mobile, web);
-  return interleave7030(targeted7030, universal);
+  // Always show mobile_app (phone) videos first, followed by web_saas videos, blended cleanly with universal items.
+  return interleave7030([...mobile, ...web], universal);
 }
 
 export function getForYourAppLabel(

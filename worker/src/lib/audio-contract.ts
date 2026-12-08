@@ -3,7 +3,7 @@ export const AUDIO_MAX_CHARACTERS = 1500;
 export const AUDIO_MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
 export const AUDIO_MAX_OUTPUT_BYTES = 12 * 1024 * 1024;
 export const AUDIO_UPLOAD_TYPES = ["audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/mp4", "audio/x-m4a", "audio/ogg", "audio/webm"];
-export const AUDIO_MODEL_IDS = ["eleven_flash_v2_5", "eleven_multilingual_v2"] as const;
+export const AUDIO_MODEL_IDS = ["eleven_v4", "eleven_v4_turbo", "eleven_v3", "eleven_flash_v2_5", "eleven_multilingual_v2"] as const;
 export type AudioRequestKind = "speech" | "clone" | "upload";
 export type AudioVoice = { id: string; name: string; description: string; previewUrl: string | null; labels: Record<string, string>; category: string; private: boolean; available: boolean; profileId?: string };
 export type AudioModel = { id: string; name: string; languages: string[] };
@@ -48,5 +48,5 @@ export function isVoiceEligible(voice: Record<string, unknown>, account: AudioAc
   const tiers = Array.isArray(voice.available_for_tiers) ? voice.available_for_tiers : [];
   return tiers.length === 0 || tiers.includes(account.tier);
 }
-export function audioCostMicros(model: string, characters: number) { return characters * (model === "eleven_flash_v2_5" ? 50 : 100); }
+export function audioCostMicros(model: string, characters: number) { return characters * (model === "eleven_flash_v2_5" || model === "eleven_v4_turbo" ? 50 : 100); }
 export function audioObjectPrefix(userId: string, id: string) { return `${encodeURIComponent(userId)}/${id}`; }

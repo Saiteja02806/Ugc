@@ -99,6 +99,73 @@ test("public video jobs explain a provider balance failure without exposing diag
     retryable: false,
   });
   assert.equal(JSON.stringify(getPublicBackgroundJob(job)).includes("request-private"), false);
+
+  // OpenRouter HTTP 402 max-cost balance rejections persisted as JOB_FAILED on older workers
+  // must also surface the balance failure and disable automatic retry suggestions.
+  for (const errorMessage of [
+    "This request's maximum cost exceeds your available credits. Add credits, or request a shorter or lower-resolution video.",
+    "The OpenRouter API key has insufficient remaining spending allowance for this video.",
+    "OpenRouter cutout portrait generation failed with HTTP 402: Insufficient credits",
+    "Your account has 5 credits but this video requires 10 credits.",
+  ]) {
+    const orJob = {
+      attemptCount: 1,
+      errorCode: "JOB_FAILED",
+      errorMessage,
+      jobType: "generate_hook_video",
+      maxAttempts: 3,
+      status: "failed",
+    } as BackgroundJobRecord;
+    assert.deepEqual(getPublicBackgroundJob(orJob).error, {
+      code: "JOB_FAILED",
+      message:
+        "The video provider's credit balance is too low to create this video. Contact support before starting a new generation.",
+      retryable: false,
+    });
+    assert.equal(isRetryableBackgroundJob(orJob), false);
+    assert.doesNotMatch(
+      getPublicBackgroundJob(orJob).error?.message ?? "",
+      /cause could not be identified|You can retry|OpenRouter/i,
+    );
+  }
+
+  const ttsRetryJob = {
+    attemptCount: 1,
+    errorCode: "ELEVENLABS_TRANSIENT_ERROR",
+    errorMessage: "ElevenLabs internal 503",
+    jobType: "generate_hook_video",
+    maxAttempts: 3,
+    status: "failed",
+  } as BackgroundJobRecord;
+  assert.deepEqual(getPublicBackgroundJob(ttsRetryJob).error, {
+    code: "ELEVENLABS_TRANSIENT_ERROR",
+    message: "Voice generation is temporarily unavailable. You can retry the job.",
+    retryable: true,
+  });
+
+  // Additional real worker error codes must never fall back to "cause could not be identified".
+  for (const [errorCode, expectedMatch, expectedRetryable] of [
+    ["provider_image_missing", /did not return a usable image/, false],
+    ["audio_not_configured", /Voice generation is not configured/, false],
+    ["elevenlabs_error", /selected voice or script/, false],
+    ["portrait_stage_transient_error", /Portrait preparation is temporarily unavailable/, true],
+    ["provider_submission_rejected", /generation provider is busy/, true],
+    ["job_completion_persistence_failed", /generated output could not be saved/, true],
+  ] as const) {
+    const mappedJob = {
+      attemptCount: 1,
+      errorCode,
+      errorMessage: "private-provider-diagnostic",
+      jobType: "generate_hook_video",
+      maxAttempts: 3,
+      status: "failed",
+    } as BackgroundJobRecord;
+    const mapped = getPublicBackgroundJob(mappedJob).error;
+    assert.equal(mapped?.code, errorCode);
+    assert.equal(mapped?.retryable, expectedRetryable);
+    assert.match(mapped?.message ?? "", expectedMatch);
+    assert.doesNotMatch(mapped?.message ?? "", /private-provider-diagnostic|cause could not be identified/i);
+  }
 });
 
 test("image billing failures identify provider credits without exposing raw diagnostics or inviting retries", () => {
@@ -322,4 +389,103 @@ test("public jobs expose only compatible Explore format tags", () => {
     const result=getPublicBackgroundJob({jobType,input:{exploreFormat:format,privateSecret:"hidden"}} as unknown as BackgroundJobRecord);
     assert.equal(result.exploreFormat,expected);assert.equal(JSON.stringify(result).includes("privateSecret"),false);
   }
+});
+
+test("permanent client/config/subtitle failure codes are non-retryable and never leak raw diagnostics or generic fallback", () => {
+  const permanentCodes = [
+    "request_not_submitted",
+    "reapi_http_400",
+    "reapi_http_401",
+    "reapi_http_403",
+    "reapi_http_404",
+    "reapi_http_422",
+    "heygen_http_400",
+    "heygen_http_401",
+    "heygen_http_403",
+    "heygen_http_404",
+    "heygen_http_422",
+    "audio_error",
+    "explore_finish_invalid",
+    "explore_finish_transcript_invalid",
+    "NO_AUDIO",
+    "NO_SPEECH",
+    "SUBTITLE_LANGUAGE_UNSUPPORTED",
+    "SUBTITLE_DURATION_UNSUPPORTED",
+    "FONT_UNAVAILABLE",
+    "PROVIDER_AUTH_FAILED",
+    "PROVIDER_KEY_MISSING",
+    "TEXT_DOES_NOT_FIT",
+  ] as const;
+
+  for (const errorCode of permanentCodes) {
+    const job = {
+      attemptCount: 1,
+      errorCode,
+      errorMessage: "private-provider-diagnostic token=secret-value",
+      jobType: "generate_hook_video",
+      maxAttempts: 3,
+      status: "failed",
+    } as BackgroundJobRecord;
+    assert.equal(isRetryableBackgroundJob(job), false, errorCode);
+    const error = getPublicBackgroundJob(job).error;
+    assert.equal(error?.code, errorCode);
+    assert.equal(error?.retryable, false);
+    assert.ok(error?.message && error.message.length > 10, errorCode);
+    assert.doesNotMatch(
+      error?.message ?? "",
+      /private-provider-diagnostic|secret-value|cause could not be identified|You can retry/i,
+      errorCode,
+    );
+  }
+});
+
+test("transient storage, finalization, and pre-submission retryable codes provide safe actionable messages", () => {
+  const retryableCodes = [
+    "audio_storage_error",
+    "explore_finish_storage_error",
+    "explore_schedule_finalization_pending",
+    "explore_finish_finalization_pending",
+    "explore_finish_upload_uncertain",
+    "image_stage_persistence_pending",
+    "request_not_submitted_retryable",
+  ] as const;
+
+  for (const errorCode of retryableCodes) {
+    const retryableJob = {
+      attemptCount: 1,
+      errorCode,
+      errorMessage: "private-storage-bucket-error token=secret-value",
+      jobType: "render_demo_video",
+      maxAttempts: 3,
+      status: "failed",
+    } as BackgroundJobRecord;
+    assert.equal(isRetryableBackgroundJob(retryableJob), true, errorCode);
+    const publicRetry = getPublicBackgroundJob(retryableJob).error;
+    assert.equal(publicRetry?.code, errorCode);
+    assert.equal(publicRetry?.retryable, true);
+    assert.match(publicRetry?.message ?? "", /You can retry the job\./, errorCode);
+    assert.doesNotMatch(
+      publicRetry?.message ?? "",
+      /private-storage-bucket-error|secret-value|cause could not be identified/i,
+      errorCode,
+    );
+
+    const exhaustedJob = { ...retryableJob, attemptCount: 3 };
+    assert.equal(isRetryableBackgroundJob(exhaustedJob), false, `${errorCode}:exhausted`);
+    const publicExhausted = getPublicBackgroundJob(exhaustedJob).error;
+    assert.equal(publicExhausted?.retryable, false);
+    assert.match(publicExhausted?.message ?? "", /Contact support with this job's ID\./, errorCode);
+    assert.doesNotMatch(publicExhausted?.message ?? "", /You can retry/i, errorCode);
+  }
+
+  const scribe402Job = {
+    attemptCount: 1,
+    errorCode: "JOB_FAILED",
+    errorMessage: "Scribe transcription failed (HTTP 402). No automatic paid retry was made.",
+    jobType: "render_demo_video",
+    maxAttempts: 3,
+    status: "failed",
+  } as BackgroundJobRecord;
+  assert.equal(isRetryableBackgroundJob(scribe402Job), false);
+  assert.match(getPublicBackgroundJob(scribe402Job).error?.message ?? "", /credit balance is too low/i);
 });

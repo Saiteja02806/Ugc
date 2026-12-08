@@ -37,7 +37,7 @@ function load(file, imports = {}, globals = {}) {
     if (name === "../../worker/src/lib/slideshow-generation-batch.ts" || name === "@/worker/src/lib/slideshow-generation-batch") return slideshowBatch;
     if (name === "@/lib/explore/slideshow-generation-groups") return slideshowGroups;
     if (name === "@/lib/explore/slideshow-composer-draft") return load("lib/explore/slideshow-composer-draft.ts");
-    if (name === "../../lib/explore/reference-video-prompts.ts") return referencePrompts;
+    if (name === "../../lib/explore/reference-video-prompts.ts" || name === "../../lib/explore/reference-video-prompt-utils.ts") return referencePrompts;
     if (name === "../explore/remix-source.ts") return remixSource;
     if (name === "@/lib/explore/slideshow-image") return { resolveSlideshowImage: async image => image };
     if (name === "@/worker/src/lib/image-reference-context") return load("worker/src/lib/image-reference-context.ts");
@@ -591,17 +591,15 @@ test("slideshow pending cards restore prompt and ratio from the same owner/scope
   assert.equal(card.props.prompt, "Original slide instructions"); assert.equal(card.props.aspectRatio, "4:5");
 });
 
-test("slideshow failures have a stable dismissal identity across polling and a new identity for another failed job", () => {
+test("slideshow failure notices stay visible instead of auto-dismissing across polling", () => {
   const failed = { id: "failed-slide-one", jobType: "image_generation", exploreFormat: "slideshow", status: "failed", error: { message: "The image provider's credit balance is too low.", retryable: false } };
   const h = harness("slideshow", { completedJob: failed });
   const before = h.render().output.props;
   assert.equal(before.status.tone, "error");
-  assert.ok(before.dismissibleStatusKey);
+  assert.equal(before.dismissibleStatusKey, undefined, "slideshow error banners must stay visible rather than auto-dismissing after 3s");
   failed.updatedAt = "2026-10-16T08:00:00Z";
-  assert.equal(h.render().output.props.dismissibleStatusKey, before.dismissibleStatusKey, "a status poll must not restart the notice");
-  failed.id = "failed-slide-two";
-  assert.notEqual(h.render().output.props.dismissibleStatusKey, before.dismissibleStatusKey, "a distinct failed job must announce its error");
-  assert.equal(failed.status, "failed", "dismissal identity never changes durable job status");
+  assert.equal(h.render().output.props.dismissibleStatusKey, undefined);
+  assert.equal(failed.status, "failed", "status rendering never changes durable job status");
   assert.equal(harness("studio").output.props.dismissibleStatusKey, undefined);
 });
 
@@ -1350,6 +1348,7 @@ test("Hook offers FLUX 3 and hides Omni Flash", () => {
   assert.ok(selector);
   assert.equal(selector.props.value, "seedance_2_5", "Paid Hook keeps the existing Seedance default when enabled");
   assert.equal(selector.props.options.some(option => option.value === "google_omni"), false, "Omni Flash is hidden in Hook");
+  assert.equal(selector.props.options.some(option => option.value === "heygen_avatar_6"), false, "Avatar 6 is never leaked in Hook");
   assert.equal(selector.props.options.find(option => option.value === "flux_3").disabled, false);
   assert.equal(selector.props.options.find(option => option.value === "kling_3_0").disabled, false);
 });

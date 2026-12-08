@@ -15,7 +15,7 @@ export async function downloadVideoToBuffer(
 ) {
   return downloadMediaToBuffer(url, {
     ...options,
-    acceptedContentTypes: ["video/", "application/octet-stream"],
+    acceptedContentTypes: ["video/", "application/octet-stream", "binary/octet-stream"],
     mediaLabel: "video",
   });
 }

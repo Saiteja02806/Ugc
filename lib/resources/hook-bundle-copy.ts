@@ -1,1 +1,2 @@
-export const BATCH_ONE_COMPLETE = "Batch 1 is fully downloaded. Wait for Batch 2.";
+export const BATCH_COMPLETE = "Batch 2 is fully downloaded. Wait for Batch 3.";
+export const BATCH_ONE_COMPLETE = BATCH_COMPLETE;

@@ -218,7 +218,10 @@ export async function generateOpenRouterGeminiImage(
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "");
-    throw Object.assign(new Error(`OpenRouter image generation failed with HTTP ${response.status}: ${errorText.slice(0, 500)}`), { status: response.status });
+    throw Object.assign(
+      new Error(`OpenRouter image generation failed with HTTP ${response.status}: ${errorText.slice(0, 500)}`),
+      { status: response.status, ...(response.status === 402 ? { code: "insufficient_credits" } : {}) },
+    );
   }
 
   const data = (await response.json()) as {

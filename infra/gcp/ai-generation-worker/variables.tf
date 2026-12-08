@@ -250,7 +250,13 @@ variable "higgsfield_credentials_secret_id" {
 }
 
 variable "openrouter_api_key_secret_id" {
-  description = "Optional Secret Manager secret ID injected as OPENROUTER_API_KEY for historical video-job recovery."
+  description = "Secret Manager secret ID injected as OPENROUTER_API_KEY for active OpenRouter image generation and legacy OpenRouter Avatar 6 recovery."
+  type        = string
+  default     = ""
+}
+
+variable "heygen_api_key_secret_id" {
+  description = "Optional Secret Manager secret ID injected as HEYGEN_API_KEY for direct HeyGen v3 Avatar 6 Turbo video jobs."
   type        = string
   default     = ""
 }

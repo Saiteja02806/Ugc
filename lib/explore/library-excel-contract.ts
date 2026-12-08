@@ -1,6 +1,9 @@
 import {
   EXPLORE_PRODUCT_FITS,
   EXPLORE_WORKFLOW_RECIPES,
+  isCutoutStyle,
+  type CutoutStyle,
+  type CutoutTextOverlayBeat,
   type ExploreProductFit,
   type ExploreWorkflowRecipe,
 } from "./workflow-recipes.ts";
@@ -108,6 +111,8 @@ export const LIBRARY_EXCEL_COLUMNS = [
   "delivery_style",
   "cutout_layout",
   "avoid_copying",
+  "blueprint_json",
+  "cut_markers_json",
 ] as const;
 
 export type LibraryExcelColumn = (typeof LIBRARY_EXCEL_COLUMNS)[number];
@@ -139,7 +144,156 @@ export type LibraryViralBlueprint = {
   deliveryStyle?: string;
   recommendedCutoutLayout?: LibraryCutoutLayout;
   avoidCopying?: string;
+  cutoutStyle?: CutoutStyle;
+  cutoutOutlineDefault?: boolean;
+  cutoutGestureCue?: string;
+  reactionMotionPrompt?: string;
+  reactionDurationSeconds?: number;
+  cutoutEndsAtSplit?: boolean;
+  overlayHook?: string;
+  textOverlayBeats?: CutoutTextOverlayBeat[];
+  clarityFrameSeconds?: number;
+  hookCaptionStyle?: string;
+  defaultDemoAudioMode?: "voiceover" | "original";
 };
+
+const BLUEPRINT_CONTROL_CHAR_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/gu;
+
+function cleanBlueprintString(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.replace(BLUEPRINT_CONTROL_CHAR_RE, "").trim();
+  return cleaned ? cleaned.slice(0, maxLength) : undefined;
+}
+
+function parseBlueprintTextOverlayBeats(raw: unknown): CutoutTextOverlayBeat[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const beats: CutoutTextOverlayBeat[] = [];
+  for (const item of raw) {
+    if (beats.length >= 10) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const startSec = Number(rec.startSec);
+    const endSec = Number(rec.endSec);
+    const text = cleanBlueprintString(rec.text, 120);
+    if (
+      !text ||
+      !Number.isFinite(startSec) ||
+      !Number.isFinite(endSec) ||
+      startSec < 0 ||
+      endSec <= startSec ||
+      endSec > 30
+    ) {
+      continue;
+    }
+    const position =
+      rec.position === "top" || rec.position === "middle" || rec.position === "bottom"
+        ? rec.position
+        : undefined;
+    beats.push({
+      startSec: Math.round(startSec * 1000) / 1000,
+      endSec: Math.round(endSec * 1000) / 1000,
+      text,
+      ...(position ? { position } : {}),
+    });
+  }
+  return beats.length > 0 ? beats : undefined;
+}
+
+export function parseLibraryViralBlueprint(raw: unknown): LibraryViralBlueprint | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = raw as Record<string, unknown>;
+  const hookFormula = cleanBlueprintString(rec.hookFormula, 600);
+  const demoCoachingTip = cleanBlueprintString(rec.demoCoachingTip, 260);
+  const deliveryStyle = cleanBlueprintString(rec.deliveryStyle, 240);
+  const avoidCopying = cleanBlueprintString(rec.avoidCopying, 400);
+  const speedRaw = Number(rec.voiceSpeed);
+  const voiceSpeed =
+    rec.voiceSpeed !== null &&
+    rec.voiceSpeed !== undefined &&
+    Number.isFinite(speedRaw) &&
+    speedRaw >= 0.7 &&
+    speedRaw <= 1.3
+      ? Math.round(speedRaw * 100) / 100
+      : undefined;
+  const layoutRaw =
+    typeof rec.recommendedCutoutLayout === "string" ? rec.recommendedCutoutLayout.trim() : "";
+  const recommendedCutoutLayout = (LIBRARY_CUTOUT_LAYOUTS as readonly string[]).includes(layoutRaw)
+    ? (layoutRaw as LibraryCutoutLayout)
+    : undefined;
+  const cutoutStyle = isCutoutStyle(rec.cutoutStyle) ? rec.cutoutStyle : undefined;
+  const cutoutOutlineDefault =
+    typeof rec.cutoutOutlineDefault === "boolean" ? rec.cutoutOutlineDefault : undefined;
+  const cutoutGestureCue = cleanBlueprintString(rec.cutoutGestureCue, 300);
+  const reactionMotionPrompt = cleanBlueprintString(rec.reactionMotionPrompt, 500);
+  const reactionDurRaw = Number(rec.reactionDurationSeconds);
+  const reactionDurationSeconds =
+    rec.reactionDurationSeconds !== null &&
+    rec.reactionDurationSeconds !== undefined &&
+    Number.isFinite(reactionDurRaw) &&
+    reactionDurRaw >= 1.5 &&
+    reactionDurRaw <= 6
+      ? Math.round(reactionDurRaw * 100) / 100
+      : undefined;
+  const cutoutEndsAtSplit =
+    typeof rec.cutoutEndsAtSplit === "boolean" ? rec.cutoutEndsAtSplit : undefined;
+  const overlayHook = cleanBlueprintString(rec.overlayHook, 300);
+  const textOverlayBeats = parseBlueprintTextOverlayBeats(rec.textOverlayBeats);
+  const clarityRaw = Number(rec.clarityFrameSeconds);
+  const clarityFrameSeconds =
+    rec.clarityFrameSeconds !== null &&
+    rec.clarityFrameSeconds !== undefined &&
+    Number.isFinite(clarityRaw) &&
+    clarityRaw > 0 &&
+    clarityRaw < 30
+      ? Math.round(clarityRaw * 1000) / 1000
+      : undefined;
+  const hookCaptionStyle = cleanBlueprintString(rec.hookCaptionStyle, 60);
+  const defaultDemoAudioMode =
+    rec.defaultDemoAudioMode === "voiceover" || rec.defaultDemoAudioMode === "original"
+      ? rec.defaultDemoAudioMode
+      : undefined;
+
+  if (
+    !hookFormula &&
+    !demoCoachingTip &&
+    !deliveryStyle &&
+    !avoidCopying &&
+    voiceSpeed === undefined &&
+    !recommendedCutoutLayout &&
+    !cutoutStyle &&
+    cutoutOutlineDefault === undefined &&
+    !cutoutGestureCue &&
+    !reactionMotionPrompt &&
+    reactionDurationSeconds === undefined &&
+    cutoutEndsAtSplit === undefined &&
+    !overlayHook &&
+    !textOverlayBeats &&
+    clarityFrameSeconds === undefined &&
+    !hookCaptionStyle &&
+    !defaultDemoAudioMode
+  ) {
+    return undefined;
+  }
+  return {
+    ...(hookFormula ? { hookFormula } : {}),
+    ...(demoCoachingTip ? { demoCoachingTip } : {}),
+    ...(voiceSpeed !== undefined ? { voiceSpeed } : {}),
+    ...(deliveryStyle ? { deliveryStyle } : {}),
+    ...(recommendedCutoutLayout ? { recommendedCutoutLayout } : {}),
+    ...(avoidCopying ? { avoidCopying } : {}),
+    ...(cutoutStyle ? { cutoutStyle } : {}),
+    ...(cutoutOutlineDefault !== undefined ? { cutoutOutlineDefault } : {}),
+    ...(cutoutGestureCue ? { cutoutGestureCue } : {}),
+    ...(reactionMotionPrompt ? { reactionMotionPrompt } : {}),
+    ...(reactionDurationSeconds !== undefined ? { reactionDurationSeconds } : {}),
+    ...(cutoutEndsAtSplit !== undefined ? { cutoutEndsAtSplit } : {}),
+    ...(overlayHook ? { overlayHook } : {}),
+    ...(textOverlayBeats ? { textOverlayBeats } : {}),
+    ...(clarityFrameSeconds !== undefined ? { clarityFrameSeconds } : {}),
+    ...(hookCaptionStyle ? { hookCaptionStyle } : {}),
+    ...(defaultDemoAudioMode ? { defaultDemoAudioMode } : {}),
+  };
+}
 
 export type LibraryScriptJson = {
   hook?: string;
@@ -948,86 +1102,160 @@ export function validateLibraryExcelRows(
       });
     }
 
-    // Parse optional cut markers (cut_1_start_s / cut_1_end_s, cut_2_start_s / cut_2_end_s)
+    // Parse optional cut markers (cut_markers_json JSON array overrides cut_1/cut_2 columns)
     const cutMarkers: LibraryCutMarker[] = [];
-    const cutPairs: Array<{
-      label: string;
-      startCol: LibraryExcelColumn;
-      endCol: LibraryExcelColumn;
-    }> = [
-      { label: "cut_1", startCol: "cut_1_start_s", endCol: "cut_1_end_s" },
-      { label: "cut_2", startCol: "cut_2_start_s", endCol: "cut_2_end_s" },
-    ];
+    const cutMarkersJsonRaw = cleanCellString(raw.cut_markers_json);
+    if (cutMarkersJsonRaw) {
+      try {
+        const parsedMarkers: unknown = JSON.parse(cutMarkersJsonRaw);
+        if (!Array.isArray(parsedMarkers)) {
+          errors.push({
+            rowNumber,
+            id: rowIdLabel,
+            column: "cut_markers_json",
+            message: "cut_markers_json must be a JSON array of { label, startSeconds, endSeconds? }.",
+          });
+        } else {
+          for (const item of parsedMarkers) {
+            if (!item || typeof item !== "object" || Array.isArray(item)) {
+              errors.push({
+                rowNumber,
+                id: rowIdLabel,
+                column: "cut_markers_json",
+                message: "Each entry in cut_markers_json must be an object.",
+              });
+              continue;
+            }
+            const rec = item as Record<string, unknown>;
+            const label = cleanCellString(rec.label);
+            const startVal = parseOptionalNumberCell(rec.startSeconds);
+            const endVal = parseOptionalNumberCell(rec.endSeconds);
+            if (!label || startVal === null || startVal === "invalid" || endVal === "invalid") {
+              errors.push({
+                rowNumber,
+                id: rowIdLabel,
+                column: "cut_markers_json",
+                message: "cut_markers_json entries require string label and numeric startSeconds/endSeconds.",
+              });
+              continue;
+            }
+            if (startVal < 0 || (endVal !== null && endVal <= startVal)) {
+              errors.push({
+                rowNumber,
+                id: rowIdLabel,
+                column: "cut_markers_json",
+                message: `Invalid cut_markers_json bounds for '${label}'.`,
+              });
+              continue;
+            }
+            if (
+              typeof parsedDuration === "number" &&
+              (startVal > parsedDuration + 0.5 ||
+                (endVal !== null && endVal > parsedDuration + 0.5))
+            ) {
+              errors.push({
+                rowNumber,
+                id: rowIdLabel,
+                column: "cut_markers_json",
+                message: `cut_markers_json entry '${label}' exceeds clip duration (${parsedDuration}s).`,
+              });
+              continue;
+            }
+            cutMarkers.push({
+              label,
+              startSeconds: Math.round(startVal * 100) / 100,
+              ...(endVal !== null ? { endSeconds: Math.round(endVal * 100) / 100 } : {}),
+            });
+          }
+        }
+      } catch {
+        errors.push({
+          rowNumber,
+          id: rowIdLabel,
+          column: "cut_markers_json",
+          message: "cut_markers_json must contain valid JSON.",
+        });
+      }
+    } else {
+      const cutPairs: Array<{
+        label: string;
+        startCol: LibraryExcelColumn;
+        endCol: LibraryExcelColumn;
+      }> = [
+        { label: "cut_1", startCol: "cut_1_start_s", endCol: "cut_1_end_s" },
+        { label: "cut_2", startCol: "cut_2_start_s", endCol: "cut_2_end_s" },
+      ];
 
-    for (const pair of cutPairs) {
-      const startVal = parseOptionalNumberCell(raw[pair.startCol]);
-      const endVal = parseOptionalNumberCell(raw[pair.endCol]);
+      for (const pair of cutPairs) {
+        const startVal = parseOptionalNumberCell(raw[pair.startCol]);
+        const endVal = parseOptionalNumberCell(raw[pair.endCol]);
 
-      if (startVal === "invalid") {
-        errors.push({
-          rowNumber,
-          id: rowIdLabel,
-          column: pair.startCol,
-          message: `${pair.startCol} must be a number in seconds.`,
-        });
-        continue;
-      }
-      if (endVal === "invalid") {
-        errors.push({
-          rowNumber,
-          id: rowIdLabel,
-          column: pair.endCol,
-          message: `${pair.endCol} must be a number in seconds.`,
-        });
-        continue;
-      }
-      if (startVal === null && endVal !== null) {
-        errors.push({
-          rowNumber,
-          id: rowIdLabel,
-          column: pair.startCol,
-          message: `${pair.startCol} is required whenever ${pair.endCol} is provided.`,
-        });
-        continue;
-      }
-      if (startVal !== null) {
-        if (startVal < 0) {
+        if (startVal === "invalid") {
           errors.push({
             rowNumber,
             id: rowIdLabel,
             column: pair.startCol,
-            message: `${pair.startCol} cannot be negative.`,
+            message: `${pair.startCol} must be a number in seconds.`,
           });
           continue;
         }
-        if (endVal !== null && endVal <= startVal) {
+        if (endVal === "invalid") {
           errors.push({
             rowNumber,
             id: rowIdLabel,
             column: pair.endCol,
-            message: `${pair.endCol} (${endVal}s) must be greater than ${pair.startCol} (${startVal}s).`,
+            message: `${pair.endCol} must be a number in seconds.`,
           });
           continue;
         }
-        if (
-          typeof parsedDuration === "number" &&
-          (startVal > parsedDuration + 0.5 ||
-            (endVal !== null && endVal > parsedDuration + 0.5))
-        ) {
+        if (startVal === null && endVal !== null) {
           errors.push({
             rowNumber,
             id: rowIdLabel,
-            column: endVal !== null ? pair.endCol : pair.startCol,
-            message: `Cut marker exceeds clip duration (${parsedDuration}s).`,
+            column: pair.startCol,
+            message: `${pair.startCol} is required whenever ${pair.endCol} is provided.`,
           });
           continue;
         }
+        if (startVal !== null) {
+          if (startVal < 0) {
+            errors.push({
+              rowNumber,
+              id: rowIdLabel,
+              column: pair.startCol,
+              message: `${pair.startCol} cannot be negative.`,
+            });
+            continue;
+          }
+          if (endVal !== null && endVal <= startVal) {
+            errors.push({
+              rowNumber,
+              id: rowIdLabel,
+              column: pair.endCol,
+              message: `${pair.endCol} (${endVal}s) must be greater than ${pair.startCol} (${startVal}s).`,
+            });
+            continue;
+          }
+          if (
+            typeof parsedDuration === "number" &&
+            (startVal > parsedDuration + 0.5 ||
+              (endVal !== null && endVal > parsedDuration + 0.5))
+          ) {
+            errors.push({
+              rowNumber,
+              id: rowIdLabel,
+              column: endVal !== null ? pair.endCol : pair.startCol,
+              message: `Cut marker exceeds clip duration (${parsedDuration}s).`,
+            });
+            continue;
+          }
 
-        cutMarkers.push({
-          label: pair.label,
-          startSeconds: Math.round(startVal * 100) / 100,
-          ...(endVal !== null ? { endSeconds: Math.round(endVal * 100) / 100 } : {}),
-        });
+          cutMarkers.push({
+            label: pair.label,
+            startSeconds: Math.round(startVal * 100) / 100,
+            ...(endVal !== null ? { endSeconds: Math.round(endVal * 100) / 100 } : {}),
+          });
+        }
       }
     }
 
@@ -1064,24 +1292,43 @@ export function validateLibraryExcelRows(
         });
       }
     }
+    let extraBlueprint: LibraryViralBlueprint | undefined;
+    const blueprintJsonRaw = cleanCellString(raw.blueprint_json);
+    if (blueprintJsonRaw) {
+      try {
+        const parsedJson: unknown = JSON.parse(blueprintJsonRaw);
+        if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+          errors.push({
+            rowNumber,
+            id: rowIdLabel,
+            column: "blueprint_json",
+            message: "blueprint_json must be a JSON object.",
+          });
+        } else {
+          extraBlueprint = parseLibraryViralBlueprint(parsedJson);
+        }
+      } catch {
+        errors.push({
+          rowNumber,
+          id: rowIdLabel,
+          column: "blueprint_json",
+          message: "blueprint_json must contain valid JSON.",
+        });
+      }
+    }
+    const mergedBlueprintRaw: LibraryViralBlueprint = {
+      ...(extraBlueprint ?? {}),
+      ...(hookFormula ? { hookFormula } : {}),
+      ...(demoCoachingTip ? { demoCoachingTip } : {}),
+      ...(typeof parsedVoiceSpeed === "number"
+        ? { voiceSpeed: Math.round(parsedVoiceSpeed * 100) / 100 }
+        : {}),
+      ...(deliveryStyle ? { deliveryStyle } : {}),
+      ...(recommendedCutoutLayout ? { recommendedCutoutLayout } : {}),
+      ...(avoidCopying ? { avoidCopying } : {}),
+    };
     const blueprint: LibraryViralBlueprint | undefined =
-      hookFormula ||
-      demoCoachingTip ||
-      deliveryStyle ||
-      avoidCopying ||
-      typeof parsedVoiceSpeed === "number" ||
-      recommendedCutoutLayout
-        ? {
-            ...(hookFormula ? { hookFormula } : {}),
-            ...(demoCoachingTip ? { demoCoachingTip } : {}),
-            ...(typeof parsedVoiceSpeed === "number"
-              ? { voiceSpeed: Math.round(parsedVoiceSpeed * 100) / 100 }
-              : {}),
-            ...(deliveryStyle ? { deliveryStyle } : {}),
-            ...(recommendedCutoutLayout ? { recommendedCutoutLayout } : {}),
-            ...(avoidCopying ? { avoidCopying } : {}),
-          }
-        : undefined;
+      Object.keys(mergedBlueprintRaw).length > 0 ? mergedBlueprintRaw : undefined;
     const script: LibraryScriptJson | null =
       hookScript || demoScript || outroScript || blueprint
         ? {

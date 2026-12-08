@@ -53,7 +53,34 @@ export async function resolveOwnedHookKeyframeResult(params: { assetId: string; 
 export async function resolveApprovedHookStartingFrame(params: { assetId: string; imageJobId: string; ownerId: string }) {
   const result = await resolveOwnedHookKeyframeResult(params);
   const hook = getHookReferenceReleaseItems().find(item => item.id === result.referenceId);
-  const source = hook ?? (await import("./starting-frame-reference-source.ts")).getAdditionalStartingFrameSources().find(item => item.id === result.referenceId);
+  let source: { id: string; videoSha256: string; workflow?: "hook" | "wall_text" | "talking_head"; durationSeconds?: number } | undefined =
+    hook ?? (await import("./starting-frame-reference-source.ts")).getAdditionalStartingFrameSources().find(item => item.id === result.referenceId);
+  if (!source && /^[a-zA-Z0-9_-]{1,200}$/.test(result.referenceId)) {
+    try {
+      const { getUnifiedExploreReferenceById } = await import("./unified-references-db.ts");
+      const dbRow = await getUnifiedExploreReferenceById(result.referenceId);
+      if (
+        dbRow &&
+        dbRow.status === "published" &&
+        (dbRow.format === "hook" || dbRow.format === "wall_text" || dbRow.format === "talking_head") &&
+        typeof dbRow.video_url === "string" &&
+        /^https:\/\//i.test(dbRow.video_url) &&
+        typeof dbRow.source_sha256 === "string" &&
+        /^[a-f0-9]{64}$/i.test(dbRow.source_sha256)
+      ) {
+        source = {
+          id: dbRow.id,
+          workflow: dbRow.format,
+          videoSha256: dbRow.source_sha256.toLowerCase(),
+          ...(typeof dbRow.duration_seconds === "number" && Number.isFinite(dbRow.duration_seconds) && dbRow.duration_seconds > 0
+            ? { durationSeconds: dbRow.duration_seconds }
+            : {}),
+        };
+      }
+    } catch {
+      // Fall through to standard 409 when unified DB is unavailable or unconfigured.
+    }
+  }
   if (!source || source.videoSha256 !== result.sourceSha256) throw new HookKeyframeGenerationError("The Hook source changed. Prepare a new starting image.", 409);
   const workflow = "workflow" in source && source.workflow === "wall_text" ? "wall_text" as const
     : "workflow" in source && source.workflow === "talking_head" ? "talking_head" as const : "hook" as const;

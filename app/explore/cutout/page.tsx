@@ -5,7 +5,7 @@ import { WorkspaceContentLoading } from "@/components/layout/workspace-content-l
 
 export const metadata: Metadata = {
   title: "Cutout explainer",
-  description: "Put a talking cutout presenter over your app demo or screenshots.",
+  description: "Put a talking cutout presenter over your mobile app screen recording.",
   robots: { index: false, follow: false },
 };
 

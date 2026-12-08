@@ -85,6 +85,17 @@ function ConnectedAccounts({ ownerId, platforms, selectedIds, onSelect }: {
         })}
       </div>}
     {!accounts.isPending && !accounts.isError ? platforms.filter(platform => !visible.some(account => account.platform === platform)).map(platform => <p key={platform} className="text-xs text-muted">Connect an account for {platform === "youtube" ? "YouTube" : platform === "instagram" ? "Instagram" : "TikTok"} before scheduling there.</p>) : null}
-    <Link href="/settings#instagram-publishing" className="w-fit rounded text-xs text-muted underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-focus">Manage connected accounts</Link>
+    <Link
+      href={
+        platforms.length === 1 && platforms[0] === "tiktok"
+          ? "/settings#tiktok-publishing"
+          : platforms.length === 1 && platforms[0] === "youtube"
+            ? "/settings#youtube-publishing"
+            : "/settings#instagram-publishing"
+      }
+      className="w-fit rounded text-xs text-muted underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-focus"
+    >
+      Manage connected accounts
+    </Link>
   </div>;
 }

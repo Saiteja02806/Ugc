@@ -72,9 +72,9 @@ function buildTaggedVisibleItems() {
   });
 }
 
-test("all 13 visible static Talking Head references carry exact frame-verified format tags, scripts, and full-video playback", () => {
+test("all 11 visible static Talking Head references carry exact frame-verified format tags, scripts, and full-video playback", () => {
   const visible = visibleTalkingHeadReferences(catalogue.items);
-  assert.equal(visible.length, 13);
+  assert.equal(visible.length, 11);
 
   const removedIds = [
     "talking-mumtipswithginny",
@@ -82,6 +82,8 @@ test("all 13 visible static Talking Head references carry exact frame-verified f
     "talking-car-story-full",
     "talking-sophia-designsthings",
     "talking-websites-explainer",
+    "talking-katiemeidt8",
+    "talking-studyfetchlauren",
   ];
   for (const id of removedIds) {
     assert.equal(visible.some((item) => item.id === id), false, `${id} must stay hidden from Talking Head discovery`);
@@ -91,12 +93,10 @@ test("all 13 visible static Talking Head references carry exact frame-verified f
     "talking-studywithsawyer",
     "talking-tessam-bible",
     "talking-warm-story",
-    "talking-katiemeidt8",
     "talking-car-explainer",
     "talking-room-explainer-full",
     "talking-emmgr4c3",
     "talking-mug-story",
-    "talking-studyfetchlauren",
   ];
   for (const id of fullPlaybackIds) {
     const item = visible.find((entry) => entry.id === id);
@@ -138,12 +138,12 @@ test("all 13 visible static Talking Head references carry exact frame-verified f
   assert.deepEqual(counts, {
     talking_head: 2,
     silent_demo: 4,
-    voice_demo: 0,
-    demo_cta: 7,
+    voice_demo: 5,
+    demo_cta: 0,
     cutout: 0,
   });
 
-  // Spot-check key user-highlighted videos (full audio + frame verified)
+  // Spot-check key user-highlighted videos (2-part Talk + Voice Demo after hiding 3-part sandwich)
   assert.equal(
     getTalkingHeadReferenceFormatBadge(
       STATIC_TALKING_HEAD_FORMATS["talking-discovery-hook-v2"].workflowRecipe,
@@ -156,25 +156,25 @@ test("all 13 visible static Talking Head references carry exact frame-verified f
       STATIC_TALKING_HEAD_FORMATS["talking-tessam-bible"].workflowRecipe,
       STATIC_TALKING_HEAD_FORMATS["talking-tessam-bible"].silentDemo,
     ),
-    "Talk + Demo + CTA",
+    "Talk + Voice Demo",
   );
   assert.equal(
     getTalkingHeadReferenceFormatBadge(
       STATIC_TALKING_HEAD_FORMATS["talking-studywithsawyer"].workflowRecipe,
     ),
-    "Talk + Demo + CTA",
+    "Talk + Voice Demo",
   );
   assert.equal(
     getTalkingHeadReferenceFormatBadge(
       STATIC_TALKING_HEAD_FORMATS["talking-mug-story"].workflowRecipe,
     ),
-    "Talk + Demo + CTA",
+    "Talk + Voice Demo",
   );
   assert.equal(
     getTalkingHeadReferenceFormatBadge(
-      STATIC_TALKING_HEAD_FORMATS["talking-studyfetchlauren"].workflowRecipe,
+      STATIC_TALKING_HEAD_FORMATS["talking-room-explainer-full"].workflowRecipe,
     ),
-    "Talk + Demo + CTA",
+    "Talk + Voice Demo",
   );
   assert.equal(
     getTalkingHeadReferenceFormatBadge(
@@ -184,7 +184,7 @@ test("all 13 visible static Talking Head references carry exact frame-verified f
   );
 });
 
-test("TalkingHeadReferences renders active format filter pills, accurate card badges, and unlocks Recreate on all 13 tagged videos", () => {
+test("TalkingHeadReferences renders active format filter pills (hiding Talk + Demo + CTA), accurate card badges, and unlocks Recreate on all 11 tagged videos", () => {
   const jsx = (type, props) => ({ type, props });
   const { TalkingHeadReferences } = load("components/explore/talking-head-references.tsx", {
     react: { useState: (value) => [value, () => {}], useEffect: () => {} },
@@ -241,7 +241,7 @@ test("TalkingHeadReferences renders active format filter pills, accurate card ba
   assert.deepEqual(pills, [
     { tag: "talking_head", label: getTalkingHeadReferenceFormatTagLabel("talking_head") },
     { tag: "silent_demo", label: getTalkingHeadReferenceFormatTagLabel("silent_demo") },
-    { tag: "demo_cta", label: getTalkingHeadReferenceFormatTagLabel("demo_cta") },
+    { tag: "voice_demo", label: getTalkingHeadReferenceFormatTagLabel("voice_demo") },
   ]);
 
   const cardBadges = new Map(
@@ -250,30 +250,30 @@ test("TalkingHeadReferences renders active format filter pills, accurate card ba
       .map((n) => [n.props.reference.id, n.props.formatBadge]),
   );
   assert.equal(cardBadges.get("talking-discovery-hook-v2"), "Talk + Silent Demo");
-  assert.equal(cardBadges.get("talking-tessam-bible"), "Talk + Demo + CTA");
-  assert.equal(cardBadges.get("talking-studywithsawyer"), "Talk + Demo + CTA");
-  assert.equal(cardBadges.get("talking-mug-story"), "Talk + Demo + CTA");
-  assert.equal(cardBadges.get("talking-studyfetchlauren"), "Talk + Demo + CTA");
+  assert.equal(cardBadges.get("talking-tessam-bible"), "Talk + Voice Demo");
+  assert.equal(cardBadges.get("talking-studywithsawyer"), "Talk + Voice Demo");
+  assert.equal(cardBadges.get("talking-mug-story"), "Talk + Voice Demo");
+  assert.equal(cardBadges.get("talking-room-explainer-full"), "Talk + Voice Demo");
   assert.equal(cardBadges.get("talking-warm-story"), "Talking Head");
 
   const recreateButtons = allNodes.filter(
     (n) => n.type === "button" && n.props?.["data-reference-recreate"] !== undefined,
   );
-  assert.equal(recreateButtons.length, 13);
+  assert.equal(recreateButtons.length, 11);
   assert.ok(
     recreateButtons.every((btn) => btn.props.children[1]?.props.children === "Recreate"),
-    "All 13 tagged Talking Head videos should offer Recreate instead of Preview only",
+    "All 11 tagged Talking Head videos should offer Recreate instead of Preview only",
   );
 
-  // When a unified DB Talk + Voice Demo card is present, all 4 pills render cleanly.
-  const withVoiceDemo = TalkingHeadReferences({
+  // Even if a historical talking_head_sandwich row is passed, demo_cta filter pill stays hidden.
+  const withHistoricalSandwich = TalkingHeadReferences({
     items: [
       ...items,
       {
         ...items[0],
-        id: "th-voice-demo-sample",
-        title: "Voice demo sample",
-        workflowRecipe: "talking_head_demo",
+        id: "th-historical-sandwich",
+        title: "Historical sandwich sample",
+        workflowRecipe: "talking_head_sandwich",
         silentDemo: undefined,
       },
     ],
@@ -285,10 +285,10 @@ test("TalkingHeadReferences renders active format filter pills, accurate card ba
     onChoose() {},
     onRetry() {},
   });
-  const fourPills = nodes(withVoiceDemo)
+  const activePills = nodes(withHistoricalSandwich)
     .filter((n) => n.props?.["data-talking-head-format-pill"] !== undefined)
     .map((n) => n.props["data-talking-head-format-pill"]);
-  assert.deepEqual(fourPills, ["talking_head", "silent_demo", "voice_demo", "demo_cta"]);
+  assert.deepEqual(activePills, ["talking_head", "silent_demo", "voice_demo"]);
 });
 
 test("publicReferencePreview carries workflowRecipe and silentDemo into guest talking_head previews", () => {
@@ -316,12 +316,17 @@ test("TalkingHeadAutoComposer hides Format picker when a reference is selected, 
   );
   assert.match(
     source,
-    /!isCutoutWorkflow && modelOptions\.length > 1/,
-    "Model dropdown hides when HeyGen is the sole supported model for the selected format",
+    /!isSilentReactionCutout && modelOptions\.length > 1/,
+    "Model dropdown hides when HeyGen is the sole supported model for Talk + Demo while allowing MAGI-2 / HeyGen selection on Talking Cutout",
   );
   assert.match(
     source,
-    /getTalkingHeadReferenceFormatBadge\(reference\.workflowRecipe, reference\.silentDemo\)/,
-    "Selected reference header pill matches the exact card tag including Talk + Silent Demo",
+    /isTalkingCutoutScope\s*\?\s*\["magi_2", "heygen_avatar_6"\]/,
+    "Talking Cutout exposes MAGI-2 (default) and HeyGen in Advanced -> Model",
+  );
+  assert.match(
+    source,
+    /getTalkingHeadReferenceFormatBadge\(reference\.workflowRecipe, reference\.silentDemo, reference\.script\?\.blueprint\?\.cutoutStyle\)/,
+    "Selected reference header pill matches the exact card tag including Talk + Silent Demo and Silent Reaction",
   );
 });

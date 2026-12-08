@@ -34,12 +34,43 @@ export type ExploreFinishingDependencies = {
   finalizeSchedule?: typeof finalizeExploreVideoSchedule;
 };
 
+export function isPermanentScheduleFinalizationError(error: unknown): boolean {
+  if (error instanceof ExploreFinishError && error.status !== 503) return true;
+  if (error && typeof error === "object") {
+    const record = error as { status?: unknown; statusCode?: unknown; retryable?: unknown };
+    if (record.retryable === false) return true;
+    const numericStatus =
+      typeof record.status === "number"
+        ? record.status
+        : typeof record.statusCode === "number"
+          ? record.statusCode
+          : null;
+    if (numericStatus !== null && [400, 401, 403, 404, 409].includes(numericStatus)) {
+      return true;
+    }
+  }
+  const message =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === "object" && "message" in error && typeof (error as { message?: unknown }).message === "string"
+        ? (error as { message: string }).message
+        : typeof error === "string"
+          ? error
+          : "";
+  if (/\bHTTP\s+(400|401|403|404|409)\b/i.test(message)) return true;
+  if (/Missing UGC_INTERNAL_APP_URL|Set UGC_INTERNAL_SCHEDULING_SECRET|UGC_INTERNAL_APP_URL must/i.test(message)) {
+    return true;
+  }
+  return false;
+}
+
 async function recoverPendingSchedule(deps: ExploreFinishingDependencies, receipt: ExploreFinishReceipt) {
   try {
     if (await deps.store.hasPendingSchedule?.(receipt.user_id, receipt.request_key)) {
       await (deps.finalizeSchedule ?? finalizeExploreVideoSchedule)({ userId: receipt.user_id, requestKey: receipt.request_key });
     }
-  } catch {
+  } catch (error) {
+    if (isPermanentScheduleFinalizationError(error)) throw error;
     // Output is already stored and finalized. Retry enters completed recovery,
     // never FFmpeg or transcription again; the periodic outbox is independent.
     throw new RetryableJobError("Your video is saved. Its schedule confirmation will be recovered without rendering again.",
@@ -135,8 +166,7 @@ export async function runFinishExploreVideoJob(job: BackgroundJobRow, context: P
       rawMeta.generateAudio === true ||
       rawMeta.soundOn === true ||
       savedRender.generateAudio === true;
-    const explicitSoundMeta =
-      typeof rawMeta.generateAudio === "boolean" || typeof savedRender.generateAudio === "boolean";
+    const savedRenderSoundOff = savedRender.generateAudio === false;
     const musicEnabled =
       draft.kind === "hook" &&
       !draft.backgroundAssetId &&
@@ -145,13 +175,13 @@ export async function runFinishExploreVideoJob(job: BackgroundJobRow, context: P
       draft.editing?.musicVolume !== 0 &&
       draft.composition?.sourceEditing?.musicVolume !== 0;
     let candidateRefId: string | null =
-      typeof savedRef.referenceId === "string" && !explicitSoundMeta
+      typeof savedRef.referenceId === "string" && !explicitSoundOn && !savedRenderSoundOff
         ? savedRef.referenceId
-        : typeof rawMeta.exploreReferenceId === "string" && !explicitSoundOn && !explicitSoundMeta
+        : typeof rawMeta.exploreReferenceId === "string" && !explicitSoundOn && !savedRenderSoundOff
           ? rawMeta.exploreReferenceId
           : null;
     let resolvedFromJob = false;
-    if (!candidateRefId && musicEnabled && !explicitSoundOn && !draft.editing) {
+    if (!candidateRefId && musicEnabled && !explicitSoundOn && !savedRenderSoundOff) {
       const bgJobId =
         typeof rawMeta.backgroundJobId === "string" && rawMeta.backgroundJobId.trim()
           ? rawMeta.backgroundJobId.trim()
@@ -188,9 +218,10 @@ export async function runFinishExploreVideoJob(job: BackgroundJobRow, context: P
           ? await lookupExploreReferenceSoundtrackFromDb(candidateRefId)
           : null;
       if (dbFallbackReference) {
-        const metaForResolve = resolvedFromJob
-          ? { ...rawMeta, generateAudio: undefined, exploreReferenceId: candidateRefId }
-          : assets[0].metadata;
+        const metaForResolve =
+          resolvedFromJob || (rawMeta.generateAudio === false && typeof savedRef.referenceId !== "string")
+            ? { ...rawMeta, generateAudio: undefined, exploreReferenceId: candidateRefId }
+            : assets[0].metadata;
         referenceSoundtrack = resolveDbAssetReferenceSoundtrack(metaForResolve, dbFallbackReference);
         reference = referenceSoundtrack ? dbFallbackReference : null;
       }

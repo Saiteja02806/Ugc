@@ -117,7 +117,7 @@ function getInput(job: BackgroundJobRow): GenerateImageInput {
     (model === "seedream_5_pro" && (provider === "runway" || provider === "openrouter")) ||
     (model === "seedream_5_5" && provider === "openrouter") ||
     (model === "gemini_3_pro" && provider === "openrouter") ||
-    (model === "nano_banana_2_1" && provider === "openrouter" && startingFramePipelineVersion === 2) ||
+    (model === "nano_banana_2_1" && provider === "openrouter") ||
     (model === "nano_banana_2" && provider === "openrouter" && (!hookKeyframe || hookKeyframe.version === 5));
   if (!isSupportedProvider) {
     throw new ProviderRequestNotSubmittedError("This image job has an unsupported provider route.");
@@ -396,7 +396,7 @@ export async function runGenerateImageJob(
               referenceImageUrl,
               ...(input.referenceImageUrls ? { referenceImageUrls: referenceImages as string[] } : {}),
             })
-          : provider === "openrouter" && (input.model === "gemini_3_pro" || input.model === "nano_banana_2")
+          : provider === "openrouter" && (input.model === "gemini_3_pro" || input.model === "nano_banana_2" || input.model === "nano_banana_2_1")
           ? await (async () => {
               const refs = Array.isArray(referenceImages) ? referenceImages as string[] : referenceImageUrl ? [referenceImageUrl] : [];
               const downloaded = refs.length ? await downloadReferenceImageContext(refs) : [];
@@ -404,7 +404,7 @@ export async function runGenerateImageJob(
                 data: image.buffer.toString("base64"),
                 mimeType: image.contentType,
               }));
-              if (input.model === "nano_banana_2") {
+              if (input.model === "nano_banana_2" || input.model === "nano_banana_2_1") {
                 if (hook && (downloaded.length !== hookKeyframeReferenceImageCount(hook) || !hookKeyframeSceneBytesMatch(hook, downloaded[0]))) {
                   throw new ProviderRequestNotSubmittedError("The starting-frame inputs do not match their verified source roles.");
                 }
@@ -412,8 +412,8 @@ export async function runGenerateImageJob(
                   ? hookKeyframeProviderImageLabels(hook.personImageAssetIds.length, hook.promptVersion === 1 ? 2 : hook.promptVersion, hook.referenceOptions)
                   : referenceLabels;
                 return generateOpenRouterGeminiImage({
-                  model: hook ? OPENROUTER_GEMINI_FLASH_IMAGE_MODEL : OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL,
-                  imageSize: "1K", aspectRatio: input.aspectRatio,
+                  model: input.model === "nano_banana_2" && hook ? OPENROUTER_GEMINI_FLASH_IMAGE_MODEL : OPENROUTER_NANO_BANANA_2_1_IMAGE_MODEL,
+                  imageSize: characterImage ? "2K" : "1K", aspectRatio: input.aspectRatio,
                   prompt: roleLabels ? `${providerPrompt}\n\nIMAGE INPUT ORDER:\n${roleLabels.join("\n")}` : providerPrompt,
                   referenceImages: refImages,
                 });

@@ -2,7 +2,10 @@ import { isPaidBillingPlan } from "@/lib/billing/policy";
 import { getUserSubscription } from "@/lib/billing/subscription-db";
 import * as talkingHeadCatalog from "@/lib/explore/talking-head-reference-catalog";
 import { visibleTalkingHeadReferences } from "@/lib/explore/talking-head-reference";
-import { buildFreeReferencePreviewPayload } from "@/lib/explore/video-reference-feed";
+import {
+  buildFreeReferencePreviewPayload,
+  getTalkingHeadReferenceFormatTag,
+} from "@/lib/explore/video-reference-feed";
 import { FirebaseAuthRequestError, requireFirebaseUser } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
@@ -40,10 +43,14 @@ export async function GET(request: Request) {
     const talkingHeadPayload = buildFreeReferencePreviewPayload(talkingHeadItems, {
       format: "hook",
       unlimited: false,
+      detectedProductFit,
+      ensureFormatCoverage: getTalkingHeadReferenceFormatTag,
     });
     const cutoutPayload = buildFreeReferencePreviewPayload(cutoutItems, {
       format: "hook",
       unlimited: false,
+      detectedProductFit,
+      lockAllMedia: true,
     });
     const lockedByVariant = {
       talking_head: talkingHeadPayload.hasLockedReferences,

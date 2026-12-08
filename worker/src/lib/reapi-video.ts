@@ -1,6 +1,7 @@
 import { silenceGeneratedVideo } from "./silent-video.js";
 import { downloadVideoToBuffer } from "./download-video.js";
 import { ProviderOperationPollingError, ProviderOperationTerminalError, ProviderOutputCollectionError, ProviderRequestNotSubmittedError } from "./generation-provider.js";
+import { isProviderBalanceFailure } from "./provider-balance.js";
 import { getRequiredProviderEnv } from "./provider-env.js";
 import { KLING_4_VIDEO_PROMPT_MAX_LENGTH } from "./video-prompt-policy.js";
 
@@ -13,12 +14,14 @@ export const REAPI_SEEDANCE_MODEL = "doubao-seedance-2.5-face";
 export const REAPI_WAN_MODEL = "wan3.0-video";
 export const REAPI_OMNI_MODEL = "gemini-omni-1-1";
 export const REAPI_FLUX_MODEL = "flux-3-video";
+export const REAPI_MAGI_2_I2V_MODEL = "magi-2-image-to-video";
+export const REAPI_MAGI_2_R2V_MODEL = "magi-2-reference-to-video";
 const OMNI_DURATIONS = new Set([4, 6, 8, 10]);
 
 type ReapiVideoInput = {
-  model: "seedance_2_5" | "wan_3_0" | "google_omni" | "kling_3_0" | "kling_4_0" | "flux_3";
+  model: "seedance_2_5" | "wan_3_0" | "google_omni" | "kling_3_0" | "kling_4_0" | "flux_3" | "magi_2";
   prompt: string;
-  aspectRatio: "9:16" | "16:9";
+  aspectRatio: "9:16" | "16:9" | "3:4";
   durationSeconds: number;
   resolution: "480p" | "720p" | "1080p";
   startingFrameImageUrl?: string;
@@ -45,6 +48,7 @@ type ReapiVideoRequest = {
   duration?: number;
   size?: string;
   resolution?: string;
+  quality?: string;
   mode?: string;
   sound?: boolean;
   aspect_ratio?: ReapiVideoInput["aspectRatio"];
@@ -62,6 +66,62 @@ type ReapiVideoRequest = {
 
 /** New requests only. Legacy provider adapters and fingerprints stay frozen. */
 export function buildReapiVideoRequest(input: ReapiVideoInput): ReapiVideoRequest {
+  if (input.model === "magi_2") {
+    const prompt = input.prompt.trim();
+    if (!prompt || prompt.length > 15_000) {
+      throw new ProviderRequestNotSubmittedError("Add a MAGI-2 prompt of 1–15000 characters.");
+    }
+    if (!Number.isInteger(input.durationSeconds) || input.durationSeconds < 4 || input.durationSeconds > 30) {
+      throw new ProviderRequestNotSubmittedError("MAGI-2 durations must be whole seconds from 4 to 30.");
+    }
+    if (input.resolution !== "1080p") {
+      throw new ProviderRequestNotSubmittedError("MAGI-2 outputs 1080p video.");
+    }
+    if (!["9:16", "16:9", "3:4"].includes(input.aspectRatio)) {
+      throw new ProviderRequestNotSubmittedError("MAGI-2 supports 9:16, 16:9, or 3:4 aspect ratio.");
+    }
+    if (input.referenceVideoUrl || input.referenceVideoMode) {
+      throw new ProviderRequestNotSubmittedError("MAGI-2 Cutout uses portrait images and optional voice audio only.");
+    }
+    const extraImages = input.referenceImageUrls?.length
+      ? input.referenceImageUrls
+      : input.referenceImageUrl
+        ? [input.referenceImageUrl]
+        : [];
+    const rawImages = input.startingFrameImageUrl
+      ? [input.startingFrameImageUrl, ...extraImages.filter((u) => u !== input.startingFrameImageUrl)]
+      : extraImages;
+    const audioUrls = input.referenceAudioUrls ?? [];
+    const audioDurations = input.referenceAudioDurationSeconds ?? [];
+    if (
+      rawImages.length < 1 ||
+      rawImages.length > 10 ||
+      audioUrls.length > 5 ||
+      rawImages.some((url) => !isHttpsUrl(url)) ||
+      audioUrls.some((url) => !isHttpsUrl(url))
+    ) {
+      throw new ProviderRequestNotSubmittedError("MAGI-2 requires 1–10 HTTPS image URLs and up to 5 HTTPS audio URLs.");
+    }
+    if (
+      audioDurations.length !== audioUrls.length ||
+      audioDurations.some((sec) => !Number.isFinite(sec) || sec < 2 || sec > 30)
+    ) {
+      throw new ProviderRequestNotSubmittedError("MAGI-2 audio references must be between 2 and 30 seconds.");
+    }
+    // Single starting frame with no extra references runs `magi-2-image-to-video` (first-frame lock);
+    // multi-image or audio-reference runs `magi-2-reference-to-video`.
+    const useReferenceRoute = rawImages.length > 1 || audioUrls.length > 0;
+    return {
+      model: useReferenceRoute ? REAPI_MAGI_2_R2V_MODEL : REAPI_MAGI_2_I2V_MODEL,
+      prompt,
+      image_urls: rawImages,
+      ...(useReferenceRoute && audioUrls.length ? { audio_urls: audioUrls } : {}),
+      duration: input.durationSeconds,
+      quality: "1080p",
+      aspect_ratio: input.aspectRatio,
+      generate_audio: input.generateAudio ?? true,
+    };
+  }
   if (input.model === "kling_4_0") {
     if (input.prompt.trim().length > KLING_4_VIDEO_PROMPT_MAX_LENGTH) throw new ProviderRequestNotSubmittedError("This prompt is too long for the selected model. Shorten it and try again.");
     // https://reapi.ai/docs/kling-4-0: frames and reference media cannot be mixed
@@ -206,7 +266,7 @@ export async function generateReapiVideoBuffer(input: ReapiVideoInput & ReapiOpe
     id = acceptedId;
     await input.onOperationCreated(id);
   }
-  const deadline = Date.now() + (options.timeoutMs ?? 24 * 60_000);
+  const deadline = Date.now() + (options.timeoutMs ?? 18 * 60_000);
   while (true) {
     // Always re-read the task for recovery, including to refresh expiring CDN
     // links. Never turn a saved provider task into a fresh generation.
@@ -215,11 +275,22 @@ export async function generateReapiVideoBuffer(input: ReapiVideoInput & ReapiOpe
     if (task.status === "failed" || task.status === "cancelled" || task.status === "expired") {
       const error = asRecord(task.error);
       const moderated = Number(error?.code) === 80006;
-      throw new ProviderOperationTerminalError("The saved ReAPI video generation failed.", { failureCode: moderated ? "SAFETY.REAPI" : "REAPI.GENERATION_FAILED" });
+      const detail = sanitizeProviderDetail(task, apiKey);
+      throw new ProviderOperationTerminalError(
+        detail
+          ? `The saved ReAPI video generation failed: ${detail}`
+          : "The saved ReAPI video generation failed.",
+        { failureCode: moderated ? "SAFETY.REAPI" : "REAPI.GENERATION_FAILED" },
+      );
     }
     if (task.status === "completed") {
-      const urls = asRecord(task.output)?.video_urls;
-      const url = Array.isArray(urls) ? urls[0] : undefined;
+      const outputObj = asRecord(task.output);
+      const urls = outputObj?.video_urls;
+      const url = Array.isArray(urls) && typeof urls[0] === "string"
+        ? urls[0]
+        : typeof outputObj?.url === "string"
+          ? outputObj.url
+          : undefined;
       const acceptedUrl = typeof url === "string" && isReapiOutputUrl(url) ? url : undefined;
       const credits = asRecord(task.usage)?.credits;
       // Persist completion/usage even if collection fails. Never persist an
@@ -249,7 +320,40 @@ export async function generateReapiVideoBuffer(input: ReapiVideoInput & ReapiOpe
 }
 
 class ReapiApiError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(`ReAPI request failed (${status}).`); }
+  readonly retryAfterSeconds?: number;
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    detail?: string | null,
+    retryAfterSeconds?: number,
+  ) {
+    super(detail ? `ReAPI request failed (${status}): ${detail}` : `ReAPI request failed (${status}).`);
+    this.name = "ReapiApiError";
+    if (retryAfterSeconds !== undefined) {
+      this.retryAfterSeconds = retryAfterSeconds;
+    }
+  }
+}
+function sanitizeProviderDetail(body: Record<string, unknown> | null, apiKey: string): string | null {
+  const errorObj = asRecord(body?.error);
+  const raw =
+    typeof errorObj?.message === "string"
+      ? errorObj.message
+      : typeof body?.message === "string"
+        ? body.message
+        : null;
+  if (!raw) return null;
+  const redacted = apiKey ? raw.replaceAll(apiKey, "[redacted]") : raw;
+  const cleaned = redacted.replace(/\s+/g, " ").trim().slice(0, 400);
+  return cleaned || null;
+}
+function parseRetryAfterSeconds(response: Response): number | undefined {
+  if (response.status !== 429) return undefined;
+  const raw = response.headers.get("retry-after")?.trim();
+  if (!raw || !/^\d+(?:\.\d+)?$/.test(raw)) return undefined;
+  const seconds = Math.ceil(Number(raw));
+  if (!Number.isFinite(seconds)) return undefined;
+  return Math.max(5, Math.min(300, seconds));
 }
 async function fetchJson(url: string, apiKey: string, fetchImpl: typeof fetch, init: RequestInit = {}) {
   let response: Response;
@@ -261,8 +365,29 @@ async function fetchJson(url: string, apiKey: string, fetchImpl: typeof fetch, i
   }
   const body = asRecord(await response.json().catch(() => null));
   if (!response.ok) {
-    if (Number(asRecord(body?.error)?.code) === 80006) throw new ProviderOperationTerminalError("ReAPI rejected the generation through content moderation.", { failureCode: "SAFETY.REAPI" });
-    throw new ReapiApiError(response.status, response.status === 402 ? "insufficient_credits" : `reapi_http_${response.status}`);
+    const errorObj = asRecord(body?.error);
+    const detail = sanitizeProviderDetail(body, apiKey);
+    if (Number(errorObj?.code) === 80006) {
+      throw new ProviderOperationTerminalError(
+        detail
+          ? `ReAPI rejected the generation through content moderation: ${detail}`
+          : "ReAPI rejected the generation through content moderation.",
+        { failureCode: "SAFETY.REAPI" },
+      );
+    }
+    const rawCode =
+      typeof errorObj?.code === "string"
+        ? errorObj.code
+        : typeof body?.code === "string"
+          ? body.code
+          : null;
+    const isBalance = response.status === 402 || isProviderBalanceFailure(rawCode, detail);
+    throw new ReapiApiError(
+      response.status,
+      isBalance ? "insufficient_credits" : `reapi_http_${response.status}`,
+      detail,
+      parseRetryAfterSeconds(response),
+    );
   }
   if (!body) throw new Error("ReAPI returned an unreadable response.");
   return body;

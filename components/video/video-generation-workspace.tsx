@@ -4,7 +4,7 @@ import { wallTextProfile } from "../../worker/src/lib/wall-initial-text-layout.t
 import { pendingGenerationKey, readPendingGeneration, submitPendingGeneration, mergeStoredGenerationJobIds, type PendingGeneration, type RecoveredGeneration } from "@/lib/ai-studio/pending-generation";
 import { useGenerationDiscovery } from "@/components/generation/use-generation-discovery";
 import { withReadDeadline } from "@/lib/http/read-deadline";
-import { combineReferenceVideoPrompt } from "../../lib/explore/reference-video-prompts.ts";
+import { combineReferenceVideoPrompt } from "../../lib/explore/reference-video-prompt-utils.ts";
 import { formatMotionPromptTimes } from "../../lib/explore/motion-phase-display.ts";
 
 import {
@@ -91,6 +91,7 @@ import {
   isAIStudioVideoModelAvailable,
   isFreeVideoPassVideoModelAllowed,
   isHookOnlyVideoModel,
+  isTalkingHeadOnlyVideoModel,
   getAIStudioVideoModelLabel,
   getAIStudioVideoDurations,
   parseAIStudioVideoModel,
@@ -618,8 +619,13 @@ export function VideoGenerationStudioPanel({
   const retryJob = useRetryBackgroundJob();
   const generationLocked = recreateView?.preview === true || accessState !== "pro";
   const galleryVideoReference = workflow && !startingFrame && !startingFramePreparation ? recreateView?.styleVideo : undefined;
-  const [automaticHookText, setAutomaticHookText] = useState(true);
+  const [automaticHookTextChoice, setAutomaticHookTextChoice] = useState<{ refKey: string | null; enabled: boolean } | null>(null);
   const automaticTextReferenceId = startingFrame ? startingFrame.referenceId : galleryVideoReference?.id ?? referenceContext?.id;
+  const automaticHookTextManualChoice =
+    automaticHookTextChoice && automaticHookTextChoice.refKey === (automaticTextReferenceId ?? null)
+      ? automaticHookTextChoice.enabled
+      : null;
+  const automaticHookTextDesired = automaticHookTextManualChoice ?? true;
   const isVocalHookReference = Boolean(
     automaticTextReferenceId?.startsWith("explore-hook-vocal-") ||
     galleryVideoReference?.workflowRecipe === "hook_vocal" ||
@@ -628,7 +634,7 @@ export function VideoGenerationStudioPanel({
   const automaticHookTextAvailable = Boolean(automaticTextReferenceId) && (workflowFormat === "hook" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_HOOK_TEXT_ENABLED === "true" && !isVocalHookReference ||
     workflowFormat === "wall_text" && process.env.NEXT_PUBLIC_EXPLORE_AUTOMATIC_WALL_TEXT_ENABLED === "true" && Boolean(wallTextProfile(automaticTextReferenceId!)));
   const automaticTextReadiness = useQuery({ queryKey: ["automatic-hook-text-readiness", user?.uid, automaticTextReferenceId],
-    enabled: automaticHookTextAvailable && automaticHookText && Boolean(user) && !recreateView?.preview,
+    enabled: automaticHookTextAvailable && automaticHookTextDesired && Boolean(user) && !recreateView?.preview,
     staleTime: 30000, retry: false,
     queryFn: async ({ signal }) => {
       const value = await withReadDeadline(async boundedSignal => {
@@ -639,14 +645,39 @@ export function VideoGenerationStudioPanel({
         if (!response.ok || !value.ok) throw new Error("Could not check automatic text. Retry or turn it off.");
         return value;
       }, signal);
-      if (!value.automaticTextEnabled) return "Automatic text is unavailable. Turn it off to generate footage only.";
-      if (value.source?.status !== "ready" || value.source?.format !== workflowFormat) return "This reference's text is not prepared. Choose another reference or turn off automatic text.";
-      if (!value.businessContext?.ready) return "Add your business context in Settings, or turn off automatic text.";
-      if (!(value.automaticTextRemaining > 0)) return "You've used today's 20 text remixes. Turn off automatic text or try again tomorrow.";
+      if (!value.automaticTextEnabled) return { message: "Automatic text is unavailable. Turn it off to generate footage only.", autoOff: false as const };
+      if (value.source?.status !== "ready" || value.source?.format !== workflowFormat) {
+        return {
+          message: "This reference's text is not prepared. Choose another reference or turn off automatic text.",
+          autoOff: true as const,
+          fallbackNote: "Automatic text is off for this reference (no source caption text).",
+        };
+      }
+      if (!value.businessContext?.ready) {
+        return {
+          message: "Add your business context in Settings, or turn off automatic text.",
+          autoOff: true as const,
+          fallbackNote: "Automatic text is off until you add your business context in Settings.",
+          settingsHref: "/settings#business-context",
+        };
+      }
+      if (!(value.automaticTextRemaining > 0)) return { message: "You've used today's 20 text remixes. Turn off automatic text or try again tomorrow.", autoOff: false as const };
       return null;
     } });
+  const automaticTextAutoDisabled = Boolean(
+    automaticHookTextAvailable &&
+    automaticHookTextManualChoice === null &&
+    automaticTextReadiness.data?.autoOff === true,
+  );
+  const automaticHookText = automaticHookTextDesired && !automaticTextAutoDisabled;
+  const automaticHookTextFallbackNote = automaticTextAutoDisabled ? automaticTextReadiness.data : null;
   const automaticTextProblem = automaticHookTextAvailable && automaticHookText && !recreateView?.preview
-    ? automaticTextReadiness.isPending ? "Checking automatic text…" : automaticTextReadiness.isError ? "Could not check automatic text. Retry or turn it off." : automaticTextReadiness.data : null;
+    ? automaticTextReadiness.isPending
+      ? "Checking automatic text…"
+      : automaticTextReadiness.isError
+        ? "Could not check automatic text. Retry or turn it off."
+        : automaticTextReadiness.data?.message ?? null
+    : null;
   useEffect(() => { activeGalleryVideoUrl.current = galleryVideoReference?.url; }, [galleryVideoReference?.url]);
   const uploadedReferenceVideo = startingFrame || awaitingStartingFrame || galleryVideoReference ? null : uploadedVideoReference;
   const hasWorkflowVideoReference = Boolean(workflow && !isMotionControl && !isWallTextAutoScene && workflowSourceMode === "edit" && (uploadedReferenceVideo || galleryVideoReference));
@@ -700,7 +731,7 @@ export function VideoGenerationStudioPanel({
     : coveredByFreeVideoPass
       ? "Covered by your 1 free video generation pass."
     : eligibleForFreeVideoPass && !isFreeVideoPassVideoModelAllowed(model) && hasInsufficientCredits
-      ? "Only Kling 3.0 is included on the free video pass. Choose Kling 3.0 or upgrade to use another video model."
+      ? "Only Kling 3.0 and Kling Motion Control are included on the free video pass. Choose a supported model or upgrade to use another video model."
     : eligibleForFreeVideoPass && quantity > 1 && hasInsufficientCredits
       ? "Your free video pass covers 1 video generation. Set quantity to 1 or upgrade."
     : hasInsufficientCredits
@@ -758,6 +789,9 @@ export function VideoGenerationStudioPanel({
     }
     if (nextModel === "kling_3_0" && durationSeconds > 15) setDurationSeconds(5);
     if (nextModel === "kling_motion_control") setImagePurpose("person");
+    if (nextModel === "seedance_2_5" && workflow && galleryVideoReference && !startingFrame && sourceDuration != null && sourceDuration < 4) {
+      setWorkflowSourceMode("reference");
+    }
     if (!isAIStudioVideoResolutionSupported(nextModel, resolution)) setResolution("720p");
     setModel(nextModel);
     return true;
@@ -797,7 +831,7 @@ export function VideoGenerationStudioPanel({
     setReferencePromptDraft(null); setReferenceSelectionError(null); setSelectedCreatorReferenceId(null);
     setWorkflowSourceMode("reference");
   }
-  const promptMaxLength = isMotionControl ? 2_500 : isWallTextAutoScene ? 6_000 : getExploreVideoPromptMaxLength({ model, hasReferenceVideo: Boolean(uploadedReferenceVideo || galleryVideoReference), referenceVideoMode: hasWorkflowVideoReference ? "edit" : undefined, format: workflowFormat === "slideshow" ? undefined : workflowFormat, personPhotos: Boolean(workflow && imagePurpose === "person" && referenceImages.length), imageCount: referenceImages.length, generateAudio: supportsWorkflowSound ? generateAudio : undefined });
+  const promptMaxLength = isMotionControl ? 2_500 : isWallTextAutoScene ? (model === "kling_3_0" ? 2_500 : 6_000) : getExploreVideoPromptMaxLength({ model, hasReferenceVideo: Boolean(uploadedReferenceVideo || galleryVideoReference), referenceVideoMode: hasWorkflowVideoReference ? "edit" : undefined, format: workflowFormat === "slideshow" ? undefined : workflowFormat, personPhotos: Boolean(workflow && imagePurpose === "person" && referenceImages.length), imageCount: referenceImages.length, generateAudio: supportsWorkflowSound ? generateAudio : undefined });
   const referenceFiles = [...referenceImages, ...(uploadedVideoReference ? [uploadedVideoReference] : []), ...audioReferences];
 
   function handleReferenceFilesChange(selections: AIStudioReferenceMedia[]) {
@@ -1591,11 +1625,18 @@ export function VideoGenerationStudioPanel({
       fieldLayout={workflow ? "classic" : undefined}
       disabled={generationLocked && !recreateView?.preview || isGenerating || referenceFilesPending || creatorReferenceUploadPending}
       size="sm"
-      options={AI_STUDIO_VIDEO_MODELS.filter((value) => (isAIStudioVideoModelAvailable(value) || value === model) && !(workflow?.format === "hook" && value === "google_omni") && (!isHookOnlyVideoModel(value) || (workflow?.format === "hook" && !startingFrame))).map((value) => {
+      options={AI_STUDIO_VIDEO_MODELS.filter((value) => (isAIStudioVideoModelAvailable(value) || value === model) && !isTalkingHeadOnlyVideoModel(value) && !(workflow?.format === "hook" && value === "google_omni") && (!isHookOnlyVideoModel(value) || (workflow?.format === "hook" && !startingFrame))).map((value) => {
         const restrictedByFreePass = freePassModelRestricted && !isFreeVideoPassVideoModelAllowed(value);
+        const incompatibleWithHookGalleryVideo = Boolean(
+          isMotionControl &&
+          galleryVideoReference &&
+          !startingFrame &&
+          !isHookOnlyVideoModel(value) &&
+          !getVideoReferencePolicy(value, { allowOmniVideo: Boolean(workflow), hasTimedReferences: true }).allowedKinds.includes("video"),
+        );
         return {
           label: restrictedByFreePass ? `${getAIStudioVideoModelLabel(value)} (Paid plan)` : getAIStudioVideoModelLabel(value),
-          disabled: !isAIStudioVideoModelAvailable(value) || restrictedByFreePass || Boolean((startingFrame || isWallTextAutoScene) && !isHookStartingFrameVideoModel(value)),
+          disabled: !isAIStudioVideoModelAvailable(value) || restrictedByFreePass || incompatibleWithHookGalleryVideo || Boolean((startingFrame || isWallTextAutoScene) && !isHookStartingFrameVideoModel(value)),
           value,
         };
       })}
@@ -1856,7 +1897,9 @@ export function VideoGenerationStudioPanel({
         ariaLabel="Video prompt"
         feedbackError={composerFeedbackError}
         contextBanner={
-          <>{automaticHookTextAvailable ? <div><label className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm"><input type="checkbox" checked={automaticHookText} onChange={event => setAutomaticHookText(event.target.checked)} disabled={isGenerating || Boolean(pendingSubmission)} className="mt-1 accent-primary" /><span>Automatically adapt and add {workflowFormat === "wall_text" ? "on-screen" : "Hook"} text<span className="block text-xs text-muted">Uses your business context and one text remix per batch. You can edit the text on the video.</span></span></label>{automaticTextProblem ? <p role="status" className="mt-2 text-xs text-muted">{automaticTextProblem}{automaticTextReadiness.isError ? <button type="button" onClick={() => void automaticTextReadiness.refetch()} className="ml-2 underline">Retry</button> : null}</p> : null}</div> : null}{recreateView?.contextBanner ?? (referenceContext ? (
+          <>{automaticHookTextAvailable ? <div><label className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm"><input type="checkbox" checked={automaticHookText} onChange={event => {
+            setAutomaticHookTextChoice({ refKey: automaticTextReferenceId ?? null, enabled: event.target.checked });
+          }} disabled={isGenerating || Boolean(pendingSubmission)} className="mt-1 accent-primary" /><span>Automatically adapt and add {workflowFormat === "wall_text" ? "on-screen" : "Hook"} text<span className="block text-xs text-muted">Uses your business context and one text remix per batch. You can edit the text on the video.</span></span></label>{automaticTextProblem ? <p role="status" className="mt-2 text-xs text-muted">{automaticTextProblem}{automaticTextProblem.includes("Settings") ? <> <Link href="/settings#business-context" className="underline underline-offset-4">Open Settings</Link></> : null}{automaticTextReadiness.isError ? <button type="button" onClick={() => void automaticTextReadiness.refetch()} className="ml-2 underline">Retry</button> : null}</p> : automaticHookTextFallbackNote && "fallbackNote" in automaticHookTextFallbackNote ? <p role="status" className="mt-2 text-xs text-muted">{automaticHookTextFallbackNote.fallbackNote}{"settingsHref" in automaticHookTextFallbackNote && automaticHookTextFallbackNote.settingsHref ? <> <Link href={automaticHookTextFallbackNote.settingsHref} className="underline underline-offset-4">Open Settings</Link></> : null}</p> : null}</div> : null}{recreateView?.contextBanner ?? (referenceContext ? (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-white/30 px-3 py-1.5 text-xs text-foreground shadow-sm">
               <div className="flex items-center gap-2 truncate">
                 <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-selected text-primary">

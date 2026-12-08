@@ -1,10 +1,19 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { RetryableJobError } from "../retryable-job-error.ts";
 import {
+  ElevenLabsAudio,
+  ElevenLabsError,
+  prepareTtsPronunciationScript,
+  restoreDisplayAlignmentFromTts,
+} from "./elevenlabs-audio.ts";
+import {
+  persistProviderSubmissionFailure,
   ProviderImageResponseError,
   ProviderInsufficientCreditsError,
+  ProviderOperationTerminalError,
   ProviderSubmissionUncertainError,
 } from "./generation-provider.ts";
 import {
@@ -12,6 +21,7 @@ import {
   buildCutoutGreenScreenPortraitPrompt,
   buildOpenRouterAvatar6Request,
   buildReferenceScenePortraitCacheKey,
+  CUTOUT_AVATAR_6_CALM_PROMPT,
   CUTOUT_AVATAR_6_PROMPT,
   DEFAULT_AVATAR_6_PROMPT,
   detectImageMimeFromMagicBytes,
@@ -28,10 +38,22 @@ import {
 import type { SupabaseJobStore } from "./supabase.ts";
 import {
   buildAvatarPrompt,
+  buildSilentReactionCutoutPrompt,
+  classifyElevenLabsAvatarFailure,
+  generateTalkingHeadAvatarVideo,
+  inferElevenLabsStabilityFromDeliveryStyle,
   isRetryableSyncPortraitError,
   persistSyncPortraitStageFailure,
+  resolveAvatarElevenLabsStability,
   sanitizeAvatarOnCameraSceneCue,
 } from "./talking-head-avatar-job.ts";
+import type { BackgroundJobRow } from "../types.ts";
+import type { WorkerJobContext } from "../jobs/index.ts";
+import {
+  CURATED_UGC_VOICES,
+  DEFAULT_CURATED_UGC_VOICE_ID,
+  mergeTalkingHeadVoiceCatalogue,
+} from "./curated-ugc-voices.ts";
 
 test("buildOpenRouterAvatar6Request produces exact OpenRouter heygen/heygen-avatar-6-turbo payload", () => {
   const req = buildOpenRouterAvatar6Request({
@@ -53,26 +75,73 @@ test("buildOpenRouterAvatar6Request produces exact OpenRouter heygen/heygen-avat
   assert.equal(estimateOpenRouterAvatar6CostUsd(8, "2K"), 0.7);
 });
 
-test("cutout green-screen prompt enforces wider shoulder green margin, green-shirt guard, and deterministic v2 cache key", () => {
+test("cutout green-screen prompt enforces wider waist-up hand-ready framing, green-shirt guard, and deterministic v4 PNG cache key", () => {
   const prompt = buildCutoutGreenScreenPortraitPrompt(2);
   assert.match(prompt, /#00FF00/);
   assert.match(prompt, /10% wider/i);
   assert.match(prompt, /Never crop off either shoulder/i);
+  assert.match(prompt, /hands naturally raised|both hands sit comfortably inside the frame/i);
   assert.match(prompt, /Images 2 through 2/);
   assert.match(
     prompt,
     /If Image 1's clothing is bright, lime, or chroma-key green, shift the garment to a matte neutral charcoal, cream, or navy so clothing never matches the green backdrop\./,
   );
+  assert.match(CUTOUT_AVATAR_6_PROMPT, /active conversational hand gestures/i);
+  assert.match(CUTOUT_AVATAR_6_PROMPT, /expressive eyebrows/i);
 
   const key1 = buildCutoutGreenScreenCacheKey("user_123", [Buffer.from("photoA")]);
   const key2 = buildCutoutGreenScreenCacheKey("user_123", [Buffer.from("photoA")]);
   const key3 = buildCutoutGreenScreenCacheKey("user_123", [Buffer.from("photoB")]);
   assert.equal(key1, key2);
   assert.notEqual(key1, key3);
-  assert.match(key1, /^videos\/hooks\/user_123\/cutout-portraits\/v2\/[a-f0-9]{64}\.jpg$/);
+  assert.match(key1, /^videos\/hooks\/user_123\/cutout-portraits\/v4\/[a-f0-9]{64}\.png$/);
 
   assert.equal(detectImageMimeFromMagicBytes(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "image/png");
   assert.equal(detectImageMimeFromMagicBytes(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])), "image/jpeg");
+});
+
+test("ElevenLabs TTS speaks SaaS as sass while keeping SaaS spelled properly in captions and sends expressive style settings", async () => {
+  const original = "Wait — SaaS marketing just got solved.";
+  const prepared = prepareTtsPronunciationScript(original);
+  assert.equal(prepared.ttsText, "Wait — sass marketing just got solved.");
+  assert.equal(prepared.ttsText.length, original.length);
+
+  const rawAlignment = {
+    characters: [...prepared.ttsText],
+    character_start_times_seconds: [...prepared.ttsText].map((_, i) => i * 0.05),
+    character_end_times_seconds: [...prepared.ttsText].map((_, i) => (i + 1) * 0.05),
+  };
+  const restored = restoreDisplayAlignmentFromTts(rawAlignment, prepared.replacements);
+  assert.equal(restored.characters.join(""), original);
+
+  const capturedBodies: Array<Record<string, unknown>> = [];
+  const fakeMp3 = Buffer.alloc(256, 0x41);
+  const eleven = new ElevenLabsAudio("test-key", async (_url, init) => {
+    capturedBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+    return new Response(
+      JSON.stringify({
+        audio_base64: fakeMp3.toString("base64"),
+        alignment: rawAlignment,
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  });
+
+  const result = await eleven.speechWithTimestamps({
+    script: original,
+    voiceId: "cgSgspJ2msm6clMCkdW9",
+    modelId: "eleven_multilingual_v2",
+    speed: 1,
+    stability: 0.38,
+    style: 0.45,
+  });
+
+  assert.equal(capturedBodies.length, 1);
+  assert.equal(capturedBodies[0]?.text, "Wait — sass marketing just got solved.");
+  const voiceSettings = capturedBodies[0]?.voice_settings as Record<string, unknown>;
+  assert.equal(voiceSettings.style, 0.45);
+  assert.equal(voiceSettings.use_speaker_boost, true);
+  assert.equal(result.words[2]?.word, "SaaS");
 });
 
 test("generateOpenRouterAvatar6VideoBuffer submits once, polls, and downloads via resumable OpenRouter flow", async () => {
@@ -539,4 +608,488 @@ test("OpenRouter content download follows safe HTTPS redirects, strips Authoriza
     }),
     /did not return video/i,
   );
+});
+
+test("OpenRouter HTTP 402 max-cost error, 1200-char Avatar 6 prompt cap, HTTPS portrait fallback, and ElevenLabs transient retry classification", async () => {
+  // 1) Avatar 6 prompt clamps to HeyGen Turbo's 1,200-char limit across both builders.
+  const longPrompt = "A".repeat(2_000);
+  const req = buildOpenRouterAvatar6Request({
+    imageUrl: "https://storage.example.test/portrait.jpg",
+    audioUrl: "https://storage.example.test/audio.mp3",
+    durationSeconds: 15,
+    prompt: longPrompt,
+  });
+  assert.equal(req.prompt.length, 1_200);
+  assert.ok(buildAvatarPrompt("sandwich", "E".repeat(1_500), { segmentRole: "outro" }).length <= 1_200);
+
+  // 2) Live OpenRouter HTTP 402 max-cost error maps to PROVIDER_INSUFFICIENT_CREDITS (terminal, non-retryable).
+  const apiKey = "sk-or-secret-402-test";
+  let caught402: unknown = null;
+  try {
+    await generateOpenRouterAvatar6VideoBuffer(
+      {
+        imageUrl: "https://storage.example.test/portrait.jpg",
+        audioUrl: "https://storage.example.test/audio.mp3",
+        durationSeconds: 15,
+        onOperationCreated: async () => assert.fail("must not save op on 402"),
+        onOperationSucceeded: async () => assert.fail("must not succeed on 402"),
+      },
+      {
+        apiKey,
+        fetchImpl: async (url, init) => {
+          if (String(url).endsWith("/api/v1/key")) {
+            return new Response(JSON.stringify({ data: { is_management_key: false, limit_remaining: null } }), { status: 200 });
+          }
+          assert.equal(init?.method, "POST");
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: "This request's maximum cost exceeds your available credits. Add credits, or request a shorter or lower-resolution video.",
+              },
+            }),
+            { status: 402, headers: { "Content-Type": "application/json" } },
+          );
+        },
+      },
+    );
+    assert.fail("Expected HTTP 402 rejection");
+  } catch (error) {
+    caught402 = error;
+  }
+  assert.equal((caught402 as { status?: number }).status, 402);
+  assert.equal((caught402 as { code?: string }).code, "insufficient_credits");
+  const recorded: Array<{ errorCode: string; retryAllowed: boolean }> = [];
+  await assert.rejects(
+    persistProviderSubmissionFailure({
+      error: caught402,
+      jobId: "job-cutout-402",
+      operationKey: "th-avatar-clip-1",
+      store: {
+        async markGenerationProviderFailed(p: { errorCode: string; retryAllowed: boolean }) {
+          recorded.push({ errorCode: p.errorCode, retryAllowed: p.retryAllowed });
+        },
+        async markGenerationProviderSubmissionUncertain() {
+          assert.fail("402 must not be recorded as submission_uncertain");
+        },
+      } as unknown as SupabaseJobStore,
+    }),
+    ProviderInsufficientCreditsError,
+  );
+  assert.deepEqual(recorded, [{ errorCode: "PROVIDER_INSUFFICIENT_CREDITS", retryAllowed: false }]);
+
+  // 3) Stage 1 Cutout portrait HTTP 402 carries insufficient_credits, and HTTPS portrait URLs download safely without auth header.
+  await assert.rejects(
+    generateCutoutGreenScreenPortraitBuffer(
+      { influencerImages: [{ data: Buffer.from("abc").toString("base64"), mimeType: "image/jpeg" }] },
+      {
+        apiKey,
+        fetchImpl: async () => new Response('{"error":{"message":"Insufficient credits"}}', { status: 402 }),
+      },
+    ),
+    (err: unknown) =>
+      err instanceof Error &&
+      (err as { status?: number }).status === 402 &&
+      (err as { code?: string }).code === "insufficient_credits",
+  );
+
+  const fakePng = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(128, 0x22)]);
+  let cdnAuth: string | null = "unexpected";
+  const httpsPortrait = await generateCutoutGreenScreenPortraitBuffer(
+    { influencerImages: [{ data: Buffer.from("abc").toString("base64"), mimeType: "image/jpeg" }] },
+    {
+      apiKey,
+      fetchImpl: async (url, init) => {
+        if (String(url).endsWith("/chat/completions")) {
+          return new Response(
+            JSON.stringify({
+              id: "img-https-1",
+              choices: [{ finish_reason: "stop", message: { images: [{ image_url: { url: "https://cdn.example.test/portrait.png" } }] } }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          );
+        }
+        cdnAuth = new Headers(init?.headers).get("Authorization");
+        return new Response(fakePng, { status: 200, headers: { "Content-Type": "image/png" } });
+      },
+    },
+  );
+  assert.equal(cdnAuth, null, "Must never forward OpenRouter API key to remote image URL");
+  assert.equal(httpsPortrait.contentType, "image/png");
+  assert.deepEqual(httpsPortrait.buffer, fakePng);
+
+  // 4) ElevenLabs TTS failure classifier: transient 429/503/timeout retry; 402 becomes balance error; 401/403 stay terminal.
+  for (const err of [
+    new ElevenLabsError("busy", 429),
+    new ElevenLabsError("outage", 503, true),
+    new ElevenLabsError("timeout", 408),
+    Object.assign(new Error("aborted"), { name: "TimeoutError" }),
+  ]) {
+    const classified = classifyElevenLabsAvatarFailure(err);
+    assert.ok(classified instanceof RetryableJobError, `Expected retryable for ${err.message}`);
+    assert.equal(classified.code, "ELEVENLABS_TRANSIENT_ERROR");
+  }
+  const el402 = classifyElevenLabsAvatarFailure(new ElevenLabsError("The ElevenLabs allowance has been reached.", 402));
+  assert.ok(el402 instanceof ProviderInsufficientCreditsError);
+  const el401 = new ElevenLabsError("The ElevenLabs API key is invalid.", 401);
+  assert.equal(classifyElevenLabsAvatarFailure(el401), el401);
+});
+
+test("curated UGC voice catalog and eleven_v4 stability mapping preserve private clones, availability honesty, and Siren default", () => {
+  assert.equal(CURATED_UGC_VOICES.length, 24);
+  assert.equal(DEFAULT_CURATED_UGC_VOICE_ID, "eXpIbVcVbLo8ZJQDlDnl");
+  const ids = new Set<string>();
+  for (const voice of CURATED_UGC_VOICES) {
+    assert.ok(/^[\w-]{1,100}$/.test(voice.id), `Invalid voice ID ${voice.id}`);
+    assert.equal(ids.has(voice.id), false, `Duplicate curated voice ID ${voice.id}`);
+    ids.add(voice.id);
+    assert.match(
+      voice.previewUrl ?? "",
+      /^https:\/\/storage\.googleapis\.com\/eleven-public-prod\/.+\.mp3$/,
+      `Voice ${voice.name} must use a permanent ElevenLabs storage preview URL`,
+    );
+    assert.ok(voice.labels.gender === "female" || voice.labels.gender === "male");
+    assert.ok(Boolean(voice.labels.descriptive?.trim()), `Voice ${voice.name} needs a descriptive vibe tag`);
+  }
+  assert.equal(CURATED_UGC_VOICES.filter((v) => v.labels.gender === "female").length, 12);
+  assert.equal(CURATED_UGC_VOICES.filter((v) => v.labels.gender === "male").length, 12);
+
+  // Merge places user's private clones first, then curated UGC creators (Siren first), then remaining account voices.
+  const merged = mergeTalkingHeadVoiceCatalogue(
+    [
+      { id: "bella-1", name: "Bella", description: "", previewUrl: null, labels: { gender: "female" }, category: "premade", private: false, available: true },
+      { id: "my-clone", name: "Founder Clone", description: "", previewUrl: null, labels: { gender: "male" }, category: "cloned", private: true, available: true },
+    ],
+    { canGenerate: true, catalogueSource: "account" },
+  );
+  assert.equal(merged[0]?.id, "my-clone");
+  assert.equal(merged[1]?.id, "eXpIbVcVbLo8ZJQDlDnl");
+  assert.equal(merged[1]?.available, true);
+  assert.equal(merged.at(-1)?.id, "bella-1");
+
+  // Public-preview / unavailable account keeps curated voices honestly preview-only (available: false).
+  const previewOnly = mergeTalkingHeadVoiceCatalogue(
+    [{ id: "roger-1", name: "Roger", description: "", previewUrl: null, labels: { gender: "male" }, category: "premade", private: false, available: false }],
+    { canGenerate: false, catalogueSource: "public-preview" },
+  );
+  assert.equal(previewOnly.every((v) => v.available === false), true);
+
+  // Stability resolver gives eleven_v4 low expressive stability while preserving v2 values.
+  assert.equal(resolveAvatarElevenLabsStability("eleven_v4", "Excited viral hook"), 0);
+  assert.equal(resolveAvatarElevenLabsStability("eleven_v4", ""), 0.15);
+  assert.equal(resolveAvatarElevenLabsStability("eleven_v4", "Calm warm storyteller"), 0.35);
+  assert.equal(resolveAvatarElevenLabsStability("eleven_multilingual_v2", "Excited viral hook"), 0.38);
+  assert.equal(resolveAvatarElevenLabsStability("eleven_multilingual_v2", ""), 0.48);
+  assert.equal(resolveAvatarElevenLabsStability("eleven_multilingual_v2", "Calm warm storyteller"), 0.58);
+});
+
+test("CUTOUT_AVATAR_6_CALM_PROMPT, deadpan stability, cutoutGestureCue, and buildSilentReactionCutoutPrompt behave accurately", () => {
+  // 1) Calm/deadpan Cutout selects CUTOUT_AVATAR_6_CALM_PROMPT; energetic/default selects CUTOUT_AVATAR_6_PROMPT
+  assert.match(CUTOUT_AVATAR_6_CALM_PROMPT, /#00FF00/);
+  assert.match(CUTOUT_AVATAR_6_CALM_PROMPT, /zero forced smiles/i);
+  const calmCutout = buildAvatarPrompt("cutout", "Deadpan dry humor", {
+    cutoutGestureCue: "Slow eyebrow lift with relaxed shoulders",
+    referenceScenePrompt: "Indoor kitchen room cutting to laptop screen",
+  });
+  assert.ok(calmCutout.startsWith(CUTOUT_AVATAR_6_CALM_PROMPT));
+  assert.match(calmCutout, /Gesture & expression cues: Slow eyebrow lift with relaxed shoulders\./);
+  assert.doesNotMatch(calmCutout, /Indoor kitchen|Scene & camera guidance:/i);
+
+  const energeticCutout = buildAvatarPrompt("cutout", "Excited viral opener", {
+    cutoutGestureCue: "Point toward upper screen with wide eyes",
+  });
+  assert.ok(energeticCutout.startsWith(CUTOUT_AVATAR_6_PROMPT));
+  assert.match(energeticCutout, /Gesture & expression cues: Point toward upper screen with wide eyes\./);
+
+  // 2) Deadpan + opening-clause stability detection (th-composio-sankey-email gets 0.35 on v4, NOT 0.0!)
+  const composioStyle =
+    "Deadpan incredulous storytelling with expressive eyebrow lifts and unhurried pacing";
+  assert.equal(inferElevenLabsStabilityFromDeliveryStyle(composioStyle), 0.58);
+  assert.equal(resolveAvatarElevenLabsStability("eleven_v4", composioStyle), 0.35);
+  assert.equal(
+    resolveAvatarElevenLabsStability(
+      "eleven_v4",
+      "Calm relaxed opener shifting into upbeat fast demo walkthrough",
+    ),
+    0.35,
+  );
+  assert.equal(resolveAvatarElevenLabsStability("eleven_v4", "Upbeat fast hook"), 0);
+  // Preserves mixed warm + expressive neutrality
+  assert.equal(inferElevenLabsStabilityFromDeliveryStyle("Warm, expressive storytelling"), 0.48);
+
+  // 3) buildSilentReactionCutoutPrompt enforces #00FF00, strictly silent non-verbal emotion, and 1,200-char clamp
+  const defaultReaction = buildSilentReactionCutoutPrompt();
+  assert.match(defaultReaction, /#00FF00/);
+  assert.match(defaultReaction, /zero speaking|no lip-sync|zero lip-sync/i);
+  assert.match(defaultReaction, /waist-up/i);
+  assert.ok(defaultReaction.length <= 1_200);
+
+  const customReaction = buildSilentReactionCutoutPrompt(
+    "Slow jaw drop and wide-eyed shock looking at the top screen " + "x".repeat(1_200),
+  );
+  assert.match(customReaction, /Slow jaw drop and wide-eyed shock/);
+  assert.equal(customReaction.length, 1_200);
+});
+
+test("generateTalkingHeadAvatarVideo silent_reaction Cutout branch reuses Stage 1 portrait, calls ReAPI with idempotency, verifies paired music SHA-256, and skips ElevenLabs/HeyGen", async () => {
+  const fakePortraitUrl = "https://storage.example.test/cutout-portrait.jpg";
+  const fakeReactionMp4 = Buffer.from("00000018667479706d703432000000006d70343269736f6d", "hex");
+  const fakeMusicMp3 = Buffer.concat([Buffer.from("ID3"), Buffer.alloc(128, 0x55)]);
+  const musicSha = createHash("sha256").update(fakeMusicMp3).digest("hex");
+
+  const reservedOps: Array<{ operationKey: string; provider: string; metadata?: unknown }> = [];
+  const submittedOps: string[] = [];
+  const succeededOps: string[] = [];
+  const reapiCalls: Array<Record<string, unknown>> = [];
+  const composeCalls: Array<Record<string, unknown>> = [];
+
+  const job = {
+    id: "job-silent-cutout-1",
+    user_id: "user-1",
+  } as unknown as BackgroundJobRow;
+  const context = {
+    checkpoint: async () => {},
+    store: {
+      reserveGenerationProviderOperation: async (p: {
+        operationKey: string;
+        provider: string;
+        metadata?: unknown;
+      }) => {
+        reservedOps.push(p);
+        return {
+          shouldSubmit: true,
+          operation: { status: "reserved", provider_operation_id: null, output_url: null },
+        };
+      },
+      markGenerationProviderSubmitted: async (p: { providerOperationId: string }) => {
+        submittedOps.push(p.providerOperationId);
+      },
+      markGenerationProviderSucceeded: async (p: { providerOperationId: string }) => {
+        succeededOps.push(p.providerOperationId);
+      },
+      markGenerationOutputPersisted: async () => {},
+      markGenerationProviderFailed: async () => {},
+    } as unknown as SupabaseJobStore,
+  } as unknown as WorkerJobContext;
+
+  const result = await generateTalkingHeadAvatarVideo(
+    {
+      job,
+      context,
+      userId: "user-1",
+      projectId: "proj-1",
+      videoId: "vid-silent-1",
+      aspectRatio: "9:16",
+      referenceImageUrls: ["https://storage.example.test/influencer.jpg"],
+      videoProvider: "reapi",
+      ensureResolvedPhotos: async () => ["https://storage.example.test/influencer.jpg"],
+      avatar: {
+        version: 1,
+        mode: "cutout",
+        cutoutStyle: "silent_reaction",
+        reactionMotionPrompt: "Shocked jaw drop glancing up at the demo",
+        reactionDurationSeconds: 2.5,
+        cutoutEndsAtSplit: true,
+        reactionModel: "kling_3_0",
+        textOverlayBeats: [
+          { startSec: 0, endSec: 2.5, text: "POV: you just discovered this", position: "top" },
+          { startSec: 2.5, endSec: 9.0, text: "Full workflow in 1 click", position: "top" },
+        ],
+        usePairedAudio: true,
+        referenceId: "th-silent-demo-1",
+        voiceId: "",
+        voiceModelId: "eleven_v4",
+        voiceSpeed: 1,
+        hookScript: "",
+        cutoutLayout: "bottom_right_fixed",
+        cutoutOutline: true,
+        burnCaptions: true,
+        backgroundMedia: [
+          { assetId: "11111111-1111-4111-8111-111111111111", url: "https://storage.example.test/s1.png", kind: "image" },
+          { assetId: "22222222-2222-4222-8222-222222222222", url: "https://storage.example.test/d1.mp4", kind: "video" },
+        ],
+      },
+    },
+    {
+      downloadImageBytesFn: async () => ({ buffer: Buffer.from("fake-influencer-jpg"), mimeType: "image/jpeg" }),
+      getStoredObjectFn: async (key) =>
+        key.includes("/cutout-portraits/") ? { key, url: fakePortraitUrl } : null,
+      uploadBufferToStorageFn: async ({ key }) => ({ key, url: `https://storage.example.test/${key}` }),
+      generateReapiVideo: async (input) => {
+        reapiCalls.push(input as unknown as Record<string, unknown>);
+        await input.onOperationCreated("reapi-task-silent-1");
+        await input.onOperationSucceeded("reapi-task-silent-1", "https://cdn.reapi.ai/out.mp4", {
+          costUsd: 0.12,
+          generationId: "reapi-task-silent-1",
+        });
+        return fakeReactionMp4;
+      },
+      downloadBackgroundSegmentsFn: async () => [
+        { buffer: Buffer.from("slide-1"), kind: "image", extension: "png" },
+        { buffer: Buffer.from("demo-video-1"), kind: "video", extension: "mp4" },
+      ],
+      probeMediaDurationFn: async () => 7.5,
+      lookupSoundtrackFromDb: async (refId) => ({
+        id: String(refId),
+        format: "talking_head",
+        audioUrl: "https://storage.example.test/audio.mp3",
+        audioStorageKey: "explore/library/v1/th-silent-demo-1/audio.mp3",
+        audioSha256: musicSha,
+      }),
+      downloadStoredObject: async () => fakeMusicMp3,
+      composeCutout: async (args) => {
+        composeCalls.push(args as unknown as Record<string, unknown>);
+        return fakeReactionMp4;
+      },
+    },
+  );
+
+  assert.equal(result.provider, "reapi");
+  assert.equal(result.operationKey, "th-avatar-clip-1");
+  assert.match(result.finalPrompt, /Shocked jaw drop glancing up at the demo/);
+  assert.equal(reservedOps.length, 1);
+  assert.equal(reservedOps[0]?.operationKey, "th-avatar-clip-1");
+  assert.equal(reservedOps[0]?.provider, "reapi");
+  assert.deepEqual(submittedOps, ["reapi-task-silent-1"]);
+  assert.deepEqual(succeededOps, ["reapi-task-silent-1"]);
+
+  assert.equal(reapiCalls.length, 1);
+  assert.equal(reapiCalls[0]?.model, "kling_3_0");
+  assert.equal(reapiCalls[0]?.durationSeconds, 3);
+  assert.equal(reapiCalls[0]?.resolution, "720p");
+  assert.equal(reapiCalls[0]?.aspectRatio, "9:16");
+  assert.equal(reapiCalls[0]?.generateAudio, false);
+  assert.equal(reapiCalls[0]?.startingFrameImageUrl, fakePortraitUrl);
+
+  assert.equal(composeCalls.length, 1);
+  assert.equal(composeCalls[0]?.masterAudioBuffer, null);
+  assert.deepEqual(composeCalls[0]?.musicAudioBuffer, fakeMusicMp3);
+  assert.equal(composeCalls[0]?.cutoutEndsAtSplit, true);
+  assert.equal(composeCalls[0]?.cutoutWidthRatio, 0.48);
+  assert.equal(composeCalls[0]?.splitSec, 2.5);
+  assert.equal(composeCalls[0]?.totalDurationSec, 10);
+  assert.deepEqual(composeCalls[0]?.words, []);
+  const bgSegs = composeCalls[0]?.backgroundSegments as Array<{ targetSlotDurationSec?: number }>;
+  assert.equal(bgSegs[0]?.targetSlotDurationSec, 2.5);
+  assert.equal(bgSegs[1]?.targetSlotDurationSec, 7.5);
+});
+
+test("resolveCutoutGreenScreenPortrait retries once on non-green portrait, refuses to poison cache on double failure, and uploads lossless PNG on valid retry", async () => {
+  const sharp = (await import("sharp")).default;
+  const nonGreenJpg = await sharp({
+    create: { width: 120, height: 160, channels: 3, background: { r: 22, g: 24, b: 30 } },
+  })
+    .jpeg()
+    .toBuffer();
+  const validGreenJpg = await sharp({
+    create: { width: 120, height: 160, channels: 3, background: { r: 0, g: 255, b: 0 } },
+  })
+    .jpeg()
+    .toBuffer();
+  const fakeReactionMp4 = Buffer.from("00000018667479706d703432000000006d70343269736f6d", "hex");
+
+  const makeContext = () =>
+    ({
+      checkpoint: async () => {},
+      store: {
+        reserveGenerationProviderOperation: async () => ({
+          shouldSubmit: true,
+          operation: { status: "reserved", provider_operation_id: null, output_url: null },
+        }),
+        markGenerationProviderSubmitted: async () => {},
+        markGenerationProviderSucceeded: async () => {},
+        markGenerationOutputPersisted: async () => {},
+        markGenerationProviderFailed: async () => {},
+      } as unknown as SupabaseJobStore,
+    }) as unknown as WorkerJobContext;
+
+  const baseParams = {
+    job: { id: "job-gs-retry-1", user_id: "user-1" } as unknown as BackgroundJobRow,
+    userId: "user-1",
+    projectId: "proj-1",
+    videoId: "vid-gs-1",
+    aspectRatio: "9:16" as const,
+    referenceImageUrls: ["https://storage.example.test/influencer.jpg"],
+    videoProvider: "reapi" as const,
+    ensureResolvedPhotos: async () => ["https://storage.example.test/influencer.jpg"],
+    avatar: {
+      version: 1 as const,
+      mode: "cutout" as const,
+      cutoutStyle: "silent_reaction" as const,
+      reactionDurationSeconds: 2.5,
+      cutoutEndsAtSplit: true,
+      reactionModel: "wan_3_0" as const,
+      voiceId: "",
+      voiceModelId: "eleven_v4" as const,
+      voiceSpeed: 1,
+      hookScript: "",
+      cutoutLayout: "bottom_right_fixed" as const,
+      cutoutOutline: true,
+      burnCaptions: false,
+      backgroundMedia: [
+        { assetId: "11111111-1111-4111-8111-111111111111", url: "https://storage.example.test/s1.png", kind: "image" as const },
+      ],
+    },
+  };
+
+  // Case 1: Both attempts non-green -> throws ProviderOperationTerminalError and NEVER uploads to GCS cache
+  let uploadCallsCase1 = 0;
+  let portraitAttemptsCase1 = 0;
+  await assert.rejects(
+    () =>
+      generateTalkingHeadAvatarVideo(
+        { ...baseParams, context: makeContext() },
+        {
+          downloadImageBytesFn: async () => ({ buffer: Buffer.from("photo-bytes"), mimeType: "image/jpeg" }),
+          getStoredObjectFn: async () => null,
+          generateCutoutPortrait: async () => {
+            portraitAttemptsCase1 += 1;
+            return { buffer: nonGreenJpg, contentType: "image/jpeg", model: "nano-banana-2.1" };
+          },
+          uploadBufferToStorageFn: async () => {
+            uploadCallsCase1 += 1;
+            return { key: "should-not-upload", url: "https://storage.example.test/bad" };
+          },
+        },
+      ),
+    (error: unknown) => error instanceof ProviderOperationTerminalError && /clean green-screen/i.test(error.message),
+  );
+  assert.equal(portraitAttemptsCase1, 2);
+  assert.equal(uploadCallsCase1, 0);
+
+  // Case 2: Attempt 1 non-green, attempt 2 valid green -> uploads lossless PNG to v4 cache key!
+  const uploadedCacheEntries: Array<{ key: string; contentType: string; isPng: boolean }> = [];
+  let portraitAttemptsCase2 = 0;
+  await generateTalkingHeadAvatarVideo(
+    { ...baseParams, context: makeContext() },
+    {
+      downloadImageBytesFn: async () => ({ buffer: Buffer.from("photo-bytes"), mimeType: "image/jpeg" }),
+      getStoredObjectFn: async () => null,
+      generateCutoutPortrait: async () => {
+        portraitAttemptsCase2 += 1;
+        return {
+          buffer: portraitAttemptsCase2 === 1 ? nonGreenJpg : validGreenJpg,
+          contentType: "image/jpeg",
+          model: "nano-banana-2.1",
+        };
+      },
+      uploadBufferToStorageFn: async ({ key, contentType, buffer }) => {
+        if (key.includes("/cutout-portraits/")) {
+          uploadedCacheEntries.push({
+            key,
+            contentType,
+            isPng: buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47,
+          });
+        }
+        return { key, url: `https://storage.example.test/${key}` };
+      },
+      generateReapiVideo: async () => fakeReactionMp4,
+      downloadBackgroundSegmentsFn: async () => [{ buffer: Buffer.from("slide-1"), kind: "image", extension: "png" }],
+      composeCutout: async () => fakeReactionMp4,
+    },
+  );
+  assert.equal(portraitAttemptsCase2, 2);
+  assert.equal(uploadedCacheEntries.length, 1);
+  assert.match(uploadedCacheEntries[0]!.key, /\/cutout-portraits\/v4\/[a-f0-9]{64}\.png$/);
+  assert.equal(uploadedCacheEntries[0]!.contentType, "image/png");
+  assert.equal(uploadedCacheEntries[0]!.isPng, true);
 });

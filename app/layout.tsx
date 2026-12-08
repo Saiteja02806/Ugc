@@ -124,25 +124,25 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://vidmake.io"),
   applicationName: "Vidmake",
   title: {
-    default: "Vidmake",
+    default: "Vidmake — AI UGC Video Studio for Mobile Apps",
     template: "%s | Vidmake",
   },
   description:
-    "Create UGC video concepts, visuals, and short videos with AI, then review and organize each asset in Vidmake.",
+    "Create AI UGC videos, cutout explainers, creator hooks with iPhone & Android app-screen cutaways, and TikTok/Instagram slideshows for mobile apps — plus SaaS and web apps.",
   alternates: { canonical: "/" },
   openGraph: {
     type: "website",
     siteName: "Vidmake",
-    title: "Vidmake",
+    title: "Vidmake — AI UGC Video Studio for Mobile Apps",
     description:
-      "Create UGC video concepts, visuals, and short videos with AI, then review and organize each asset in Vidmake.",
+      "Create AI UGC videos, cutout explainers, creator hooks with iPhone & Android app-screen cutaways, and TikTok/Instagram slideshows for mobile apps — plus SaaS and web apps.",
     url: "https://vidmake.io/",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Vidmake",
+    title: "Vidmake — AI UGC Video Studio for Mobile Apps",
     description:
-      "Create UGC video concepts, visuals, and short videos with AI, then review and organize each asset in Vidmake.",
+      "Create AI UGC videos, cutout explainers, creator hooks with iPhone & Android app-screen cutaways, and TikTok/Instagram slideshows for mobile apps — plus SaaS and web apps.",
   },
   verification: {
     google: "X8wAlsUNDn-IxZoXdj-k5R1WhTKxO8Eb1GEJKzzFyvM",

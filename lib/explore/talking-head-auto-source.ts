@@ -16,7 +16,13 @@ import {
   resolveStartingFrameSource,
   type HookSourceFrame,
 } from "./hook-source-frame.ts";
-import { TALKING_HEAD_CLEAR_FRAME_OVERRIDES } from "./talking-head-auto-scene.ts";
+import {
+  resolveTalkingHeadSourceAudioMotionSpec,
+  TALKING_HEAD_CLEAR_FRAME_OVERRIDES,
+  type TalkingHeadAvatarMode,
+  type TalkingHeadSourceMotionSegment,
+} from "./talking-head-auto-scene.ts";
+import { getTalkingHeadReferences } from "./talking-head-reference-catalog.ts";
 import { getUnifiedExploreReferenceById } from "./unified-references-db.ts";
 
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -221,4 +227,160 @@ export async function ensureTalkingHeadAutoSourceFrameUrl(
     cacheControl: "public, max-age=31536000, immutable",
   });
   return uploaded.url;
+}
+
+export type ResolvedTalkingHeadSourceMotionVideo = {
+  referenceId: string;
+  sourceVideoUrl: string;
+  sourceSha256: string;
+  durationSeconds: number;
+  segments: TalkingHeadSourceMotionSegment[];
+  billedSeconds: number;
+};
+
+function parseDbCutMarkers(raw: unknown): Array<{ label: string; startSeconds: number; endSeconds?: number }> {
+  if (!Array.isArray(raw)) return [];
+  const parsed: Array<{ label: string; startSeconds: number; endSeconds?: number }> = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as { label?: unknown; startSeconds?: unknown; endSeconds?: unknown };
+    if (typeof rec.label !== "string" || typeof rec.startSeconds !== "number" || !Number.isFinite(rec.startSeconds)) {
+      continue;
+    }
+    parsed.push({
+      label: rec.label,
+      startSeconds: rec.startSeconds,
+      ...(typeof rec.endSeconds === "number" && Number.isFinite(rec.endSeconds)
+        ? { endSeconds: rec.endSeconds }
+        : {}),
+    });
+  }
+  return parsed;
+}
+
+export async function resolveTalkingHeadSourceVideoForMotionControl(
+  referenceId: string,
+  mode: TalkingHeadAvatarMode,
+  storage: {
+    headObject?: typeof headStorageObject;
+    uploadBuffer?: typeof uploadBufferToStorage;
+    buildPublicUrl?: typeof buildPublicStorageUrl;
+  } = {},
+): Promise<ResolvedTalkingHeadSourceMotionVideo> {
+  if (!UNIFIED_LIBRARY_REF_ID.test(referenceId) || mode === "cutout") {
+    throw new HookSourceFrameError(
+      "Choose a Talking Head video from the reference library to use Original sound.",
+      400,
+    );
+  }
+  const dbRef = await getUnifiedExploreReferenceById(referenceId).catch(() => null);
+  if (
+    dbRef &&
+    dbRef.status === "published" &&
+    dbRef.format === "talking_head" &&
+    dbRef.video_url &&
+    isTrustedStorageUrl(dbRef.video_url)
+  ) {
+    const durationSeconds =
+      typeof dbRef.duration_seconds === "number" && Number.isFinite(dbRef.duration_seconds)
+        ? dbRef.duration_seconds
+        : 0;
+    const spec = resolveTalkingHeadSourceAudioMotionSpec({
+      id: referenceId,
+      mode,
+      durationSeconds,
+      cutMarkers: parseDbCutMarkers(dbRef.cut_markers_json),
+      hasVideoUrl: true,
+    });
+    if (!spec) {
+      throw new HookSourceFrameError(
+        "This Talking Head reference does not support Original sound mode.",
+        400,
+      );
+    }
+    const sourceSha256 =
+      typeof dbRef.source_sha256 === "string" && /^[a-f0-9]{64}$/u.test(dbRef.source_sha256)
+        ? dbRef.source_sha256
+        : createHash("sha256").update(dbRef.video_url).digest("hex");
+    return {
+      referenceId,
+      sourceVideoUrl: dbRef.video_url,
+      sourceSha256,
+      durationSeconds,
+      segments: spec.segments,
+      billedSeconds: spec.billedSeconds,
+    };
+  }
+
+  const staticRef = getTalkingHeadReferences().find((item) => item.id === referenceId);
+  if (!staticRef || !staticRef.videoUrl) {
+    throw new HookSourceFrameError(
+      "Choose a Talking Head video from the reference library to use Original sound.",
+      400,
+    );
+  }
+  const spec = resolveTalkingHeadSourceAudioMotionSpec({
+    id: referenceId,
+    mode,
+    durationSeconds: staticRef.durationSeconds,
+    cutMarkers: staticRef.cutMarkers,
+    hasVideoUrl: true,
+  });
+  if (!spec) {
+    throw new HookSourceFrameError(
+      "This Talking Head reference does not support Original sound mode.",
+      400,
+    );
+  }
+
+  let sourceVideoUrl = staticRef.videoUrl;
+  let sourceSha256 =
+    typeof staticRef.sourceSha256 === "string" && /^[a-f0-9]{64}$/u.test(staticRef.sourceSha256)
+      ? staticRef.sourceSha256
+      : "";
+
+  if (!isTrustedStorageUrl(sourceVideoUrl)) {
+    if (!sourceVideoUrl.startsWith("/explore/") || sourceVideoUrl.includes("..")) {
+      throw new HookSourceFrameError(
+        "Could not verify the Talking Head reference video source.",
+        409,
+      );
+    }
+    const mp4Buffer = await readFile(join(process.cwd(), "public", sourceVideoUrl.slice(1)));
+    if (!mp4Buffer.byteLength || mp4Buffer.byteLength > 200 * 1024 * 1024) {
+      throw new HookSourceFrameError(
+        "The Talking Head reference video could not be loaded.",
+        409,
+      );
+    }
+    const actualSha = createHash("sha256").update(mp4Buffer).digest("hex");
+    sourceSha256 = sourceSha256 || actualSha;
+    const key = `explore/talking-head-motion-source/${referenceId}/${actualSha}.mp4`;
+    const head = storage.headObject ?? headStorageObject;
+    const upload = storage.uploadBuffer ?? uploadBufferToStorage;
+    const publicUrl = storage.buildPublicUrl ?? buildPublicStorageUrl;
+    const existing = await head({ key }).catch(() => null);
+    if (existing && typeof existing.ContentLength === "number" && existing.ContentLength > 0) {
+      sourceVideoUrl = publicUrl(key);
+    } else {
+      const uploaded = await upload({
+        key,
+        buffer: mp4Buffer,
+        contentType: "video/mp4",
+        cacheControl: "public, max-age=31536000, immutable",
+      });
+      sourceVideoUrl = uploaded.url;
+    }
+  } else if (!sourceSha256) {
+    sourceSha256 = createHash("sha256").update(sourceVideoUrl).digest("hex");
+  }
+
+  return {
+    referenceId,
+    sourceVideoUrl,
+    sourceSha256,
+    durationSeconds: staticRef.durationSeconds,
+    segments: spec.segments,
+    billedSeconds: spec.billedSeconds,
+  };
 }

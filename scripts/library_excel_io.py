@@ -67,6 +67,8 @@ COLUMNS: list[tuple[str, int]] = [
     ("delivery_style", 36),
     ("cutout_layout", 23),
     ("avoid_copying", 36),
+    ("blueprint_json", 44),
+    ("cut_markers_json", 36),
 ]
 
 DROPDOWNS: dict[str, list[str]] = {
@@ -439,7 +441,8 @@ def _apply_row_patches(
             col_idx = header_map.get(key)
             if not col_idx:
                 continue
-            cell = ws_ref.cell(row=row_idx, column=col_idx, value=value)
+            cell = ws_ref.cell(row=row_idx, column=col_idx)
+            cell.value = value
             style_row_cell(cell, key, value)
             row_changed = True
         if row_changed:
@@ -489,6 +492,8 @@ def cmd_update_scripts(workbook_path: Path, payload: Any) -> dict[str, Any]:
             "delivery_style",
             "cutout_layout",
             "avoid_copying",
+            "blueprint_json",
+            "cut_markers_json",
         },
         "update-scripts",
     )

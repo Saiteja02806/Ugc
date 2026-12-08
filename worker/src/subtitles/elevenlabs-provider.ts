@@ -140,9 +140,16 @@ export function createScribeTranscriptionProvider(apiKey: string, fetcher: typeo
             body, redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
           if (!response.ok) {
             await response.body?.cancel().catch(() => undefined);
-            throw new SubtitleError(response.status === 401 || response.status === 403 ? "PROVIDER_AUTH_FAILED" :
-              response.status === 429 ? "PROVIDER_RATE_LIMIT" : "PROVIDER_REQUEST_FAILED",
-              `Scribe transcription failed (HTTP ${response.status}). No automatic paid retry was made.`);
+            throw new SubtitleError(
+              response.status === 401 || response.status === 403
+                ? "PROVIDER_AUTH_FAILED"
+                : response.status === 402
+                  ? "PROVIDER_INSUFFICIENT_CREDITS"
+                  : response.status === 429
+                    ? "PROVIDER_RATE_LIMIT"
+                    : "PROVIDER_REQUEST_FAILED",
+              `Scribe transcription failed (HTTP ${response.status}). No automatic paid retry was made.`,
+            );
           }
           return normalizeScribeTranscript(await boundedJson(response), durationMs);
         } catch (error) {

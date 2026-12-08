@@ -7,7 +7,7 @@ import { hookKeyframeProviderImageLabels } from "../../worker/src/lib/hook-keyfr
 import { createHash } from "node:crypto";
 import { requireAIStudioProUser } from "../ai-studio/server-access";
 import { FirebaseAuthRequestError } from "../firebase/server-auth";
-import { BillingAccessError, getGenerationCreditCost, reserveBillingCredits } from "../billing/subscription-db";
+import { BillingAccessError, getGenerationCreditCost, releaseBillingCredits, reserveBillingCredits } from "../billing/subscription-db";
 import { getBackgroundJobByIdempotencyKey, getBackgroundJobForUser, getMissingBackgroundJobStorageEnvVars, type BackgroundJobRecord } from "../jobs/background-jobs";
 import { createAndDispatchBackgroundJob } from "../jobs/background-job-service";
 import { getMissingJobQueueEnvVars } from "../queues/job-queue";
@@ -157,20 +157,42 @@ async function submitPreparation(user: VerifiedFirebaseUser, input: Awaited<Retu
     const creditCost = hookImageCreditCost(model);
     const eligibleKeyframeFormat = frame.workflow === "talking_head" ? null : frame.workflow === "wall_text" ? ("wall_text" as const) : ("hook" as const);
     await reserveBillingCredits({ amount: creditCost, ...(eligibleKeyframeFormat ? { freeVideoPassContext: { format: eligibleKeyframeFormat, generationKey: key, kind: "starting_frame" as const } } : {}), idempotencyKey: key, jobType: "generate_image", userId: ownerId });
-    // Use the existing image reservation/job primitives. An uncertain dispatch is
-    // retained for recovery, never refunded or retried as a new paid generation.
-    const job = await createAndDispatchBackgroundJob({ jobType: "generate_image", userId: ownerId, projectId: "hook-starting-frame", idempotencyKey: key, maxAttempts: 3,
-      input: { generationId: crypto.randomUUID(), model, ...(local ? { localStartingFrameMode: local.mode } : {}), ...(["seedream_5_pro", "seedream_5_5", "gemini_3_pro", "nano_banana_2_1", "nano_banana_2"].includes(model) ? { provider: "openrouter" } : {}), aspectRatio, prompt, referenceImageUrl: snapshot.url,
-        referenceImageUrls, hookKeyframe: receipt, ...(model === "gemini_3_pro" || model === "nano_banana_2_1" ? {
-          startingFrameTextCleanup: true, startingFramePipelineVersion: 2, startingFrameIdentityPhotos: "full", startingFrameIdentityHairColor: true,
-          ...(input.customImagePrompt !== undefined ? { startingFrameOutfitPrompt: input.customImagePrompt } : {}),
-        } : { startingFrameHarmonizer: true }),
-        exploreFormat: frame.workflow === "wall_text" ? "wall_text" : "hook", creditCost, batchSize: 1, batchIndex: 1 },
-    }, { dispatchLocal: local?.dispatch, beforeDispatch: async stored => {
-      const existing = hookKeyframeReceiptFromJob(stored, ownerId);
-      if (!samePreparation(existing.receipt, input) || existing.receipt.inputKey !== receipt.inputKey) throw new HookKeyframeGenerationError("This request ID belongs to different work. Recover its original result.", 409);
-    } });
-    return job;
+    // Use the existing image reservation/job primitives. Release credits only if
+    // job creation failed before any background_jobs row was persisted; an
+    // uncertain dispatch with a persisted row stays intact for safe recovery.
+    let jobRowPersisted = false;
+    try {
+      const job = await createAndDispatchBackgroundJob({ jobType: "generate_image", userId: ownerId, projectId: "hook-starting-frame", idempotencyKey: key, maxAttempts: 3,
+        input: { generationId: crypto.randomUUID(), model, ...(local ? { localStartingFrameMode: local.mode } : {}), ...(["seedream_5_pro", "seedream_5_5", "gemini_3_pro", "nano_banana_2_1", "nano_banana_2"].includes(model) ? { provider: "openrouter" } : {}), aspectRatio, prompt, referenceImageUrl: snapshot.url,
+          referenceImageUrls, hookKeyframe: receipt, ...(model === "gemini_3_pro" || model === "nano_banana_2_1" ? {
+            startingFrameTextCleanup: true, startingFramePipelineVersion: 2, startingFrameIdentityPhotos: "full", startingFrameIdentityHairColor: true,
+            ...(input.customImagePrompt !== undefined ? { startingFrameOutfitPrompt: input.customImagePrompt } : {}),
+          } : { startingFrameHarmonizer: true }),
+          exploreFormat: frame.workflow === "wall_text" ? "wall_text" : "hook", creditCost, batchSize: 1, batchIndex: 1 },
+      }, { dispatchLocal: local?.dispatch, beforeDispatch: async stored => {
+        jobRowPersisted = true;
+        const existing = hookKeyframeReceiptFromJob(stored, ownerId);
+        if (!samePreparation(existing.receipt, input) || existing.receipt.inputKey !== receipt.inputKey) throw new HookKeyframeGenerationError("This request ID belongs to different work. Recover its original result.", 409);
+      } });
+      return job;
+    } catch (error) {
+      if (!jobRowPersisted) {
+        const existingJob = await getBackgroundJobByIdempotencyKey(key, {
+          userId: ownerId,
+          jobType: "generate_image",
+        }).catch(() => undefined);
+        if (existingJob === null) {
+          await releaseBillingCredits({ idempotencyKey: key, userId: ownerId }).catch(
+            (releaseError) =>
+              console.error(
+                "Could not release hook starting-image generation credits:",
+                releaseError,
+              ),
+          );
+        }
+      }
+      throw error;
+    }
 }
 export async function handleHookKeyframeStatus(request: Request) {
   if (process.env.ENABLE_HOOK_STARTING_FRAME_PREPARATION !== "true") return errorResponse("Starting-image generation is not enabled.", 404);

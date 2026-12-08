@@ -12,10 +12,9 @@ import {
   isExploreLibraryFormat,
   isExploreProductFit,
   isExploreWorkflowRecipe,
-  LIBRARY_CUTOUT_LAYOUTS,
+  parseLibraryViralBlueprint,
   type ExploreLibraryFormat,
   type LibraryCutMarker,
-  type LibraryCutoutLayout,
   type LibraryScriptJson,
   type LibraryViralBlueprint,
 } from "./library-excel-contract.ts";
@@ -72,57 +71,8 @@ function getSupabaseAdminClient() {
   });
 }
 
-function parseBlueprintJson(raw: unknown): LibraryViralBlueprint | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const rec = raw as Record<string, unknown>;
-  const hookFormula =
-    typeof rec.hookFormula === "string" && rec.hookFormula.trim()
-      ? rec.hookFormula.trim().slice(0, 600)
-      : undefined;
-  const demoCoachingTip =
-    typeof rec.demoCoachingTip === "string" && rec.demoCoachingTip.trim()
-      ? rec.demoCoachingTip.trim().slice(0, 260)
-      : undefined;
-  const deliveryStyle =
-    typeof rec.deliveryStyle === "string" && rec.deliveryStyle.trim()
-      ? rec.deliveryStyle.trim().slice(0, 240)
-      : undefined;
-  const avoidCopying =
-    typeof rec.avoidCopying === "string" && rec.avoidCopying.trim()
-      ? rec.avoidCopying.trim().slice(0, 400)
-      : undefined;
-  const speedRaw = Number(rec.voiceSpeed);
-  const voiceSpeed =
-    rec.voiceSpeed !== null &&
-    rec.voiceSpeed !== undefined &&
-    Number.isFinite(speedRaw) &&
-    speedRaw >= 0.7 &&
-    speedRaw <= 1.3
-      ? Math.round(speedRaw * 100) / 100
-      : undefined;
-  const layoutRaw =
-    typeof rec.recommendedCutoutLayout === "string" ? rec.recommendedCutoutLayout.trim() : "";
-  const recommendedCutoutLayout = (LIBRARY_CUTOUT_LAYOUTS as readonly string[]).includes(layoutRaw)
-    ? (layoutRaw as LibraryCutoutLayout)
-    : undefined;
-  if (
-    !hookFormula &&
-    !demoCoachingTip &&
-    !deliveryStyle &&
-    !avoidCopying &&
-    voiceSpeed === undefined &&
-    !recommendedCutoutLayout
-  ) {
-    return undefined;
-  }
-  return {
-    ...(hookFormula ? { hookFormula } : {}),
-    ...(demoCoachingTip ? { demoCoachingTip } : {}),
-    ...(voiceSpeed !== undefined ? { voiceSpeed } : {}),
-    ...(deliveryStyle ? { deliveryStyle } : {}),
-    ...(recommendedCutoutLayout ? { recommendedCutoutLayout } : {}),
-    ...(avoidCopying ? { avoidCopying } : {}),
-  };
+export function parseBlueprintJson(raw: unknown): LibraryViralBlueprint | undefined {
+  return parseLibraryViralBlueprint(raw);
 }
 
 function parseScriptJson(raw: unknown): LibraryScriptJson | undefined {
@@ -536,6 +486,15 @@ function toTalkingHeadReference(
     generationPrompt:
       row.scene_prompt ??
       "Natural handheld smartphone talking-head delivery matching the reference framing, pacing, and energy.",
+    ...(row.audio_url && row.audio_duration_seconds
+      ? {
+          pairedAudio: {
+            title: row.audio_title ?? `${row.title} · Original audio`,
+            url: row.audio_url,
+            durationSeconds: row.audio_duration_seconds,
+          },
+        }
+      : {}),
     productFit: row.product_fit,
     workflowRecipe: row.workflow_recipe,
     ...(script ? { script } : {}),
@@ -621,6 +580,15 @@ export function mergeUnifiedTalkingHeadReferences(
             }
           : {}),
         ...(override.scene_prompt ? { generationPrompt: override.scene_prompt } : {}),
+        ...(override.audio_url && override.audio_duration_seconds
+          ? {
+              pairedAudio: {
+                title: override.audio_title ?? `${override.title || item.title} · Original audio`,
+                url: override.audio_url,
+                durationSeconds: override.audio_duration_seconds,
+              },
+            }
+          : {}),
         ...(script ? { script } : {}),
         ...(cutMarkers ? { cutMarkers } : {}),
       });

@@ -194,7 +194,7 @@ test("detectBusinessProductFit accurately distinguishes mobile_app, web_saas, an
   );
 });
 
-test("applyProductFitFeedOrder excludes opposite platform in For your app and applies 70/30 cadence", () => {
+test("applyProductFitFeedOrder prioritizes mobile_app first by default and excludes opposite platform in For your app", () => {
   const items = [
     { id: "m1", productFit: "mobile_app" },
     { id: "m2", productFit: "mobile_app" },
@@ -227,27 +227,28 @@ test("applyProductFitFeedOrder excludes opposite platform in For your app and ap
   );
   assert.ok(!forWeb.some((x) => x.productFit === "mobile_app"));
 
-  const allFeed = applyProductFitFeedOrder(items, {
+  const allFeedMobile = applyProductFitFeedOrder(items, {
     detectedProductFit: "mobile_app",
     focus: "all",
   });
-  assert.equal(allFeed.length, 7);
-  // Targeted 70/30 mobile/web interleaved first (m1, m2, w1, m3, w2), blended 70/30 with universal (u1, u2)
+  assert.equal(allFeedMobile.length, 7);
+  // "All" always shows mobile_app first, then web_saas, blended cleanly with universal items
   assert.deepEqual(
-    allFeed.map((x) => x.id),
-    ["m1", "m2", "u1", "w1", "m3", "u2", "w2"],
+    allFeedMobile.map((x) => x.id),
+    ["m1", "m2", "u1", "m3", "w1", "u2", "w2"],
   );
 
-  const allFeedWeb = applyProductFitFeedOrder(items, {
-    detectedProductFit: "web_saas",
-    focus: "all",
-  });
-  assert.equal(allFeedWeb.length, 7);
-  // Web SaaS users in default "All" mode see all references with web_saas prioritized first
-  assert.deepEqual(
-    allFeedWeb.map((x) => x.id),
-    ["w1", "w2", "u1", "m1", "m2", "u2", "m3"],
-  );
+  // Anonymous / undetected visitors (null) and Web SaaS accounts on "All" also see phone videos first, then web videos
+  for (const detectedProductFit of [null, "web_saas"]) {
+    const allFeed = applyProductFitFeedOrder(items, {
+      detectedProductFit,
+      focus: "all",
+    });
+    assert.deepEqual(
+      allFeed.map((x) => x.id),
+      ["m1", "m2", "u1", "m3", "w1", "u2", "w2"],
+    );
+  }
 
   // All-universal galleries preserve exact original order untouched
   const universalOnly = [{ id: "a" }, { id: "b" }, { id: "c" }];
@@ -590,7 +591,7 @@ test("audit regressions: DB IDs, Wall Text fallback, non-Avatar-6 remix, empty-f
     composer,
     /source &&\s*referenceDisplayHook\.length > 0 &&\s*normalizeScriptCompare\(script\) !== normalizeScriptCompare\(referenceDisplayHook\)/,
   );
-  assert.match(composer, /const sectionMode: TalkingHeadAvatarMode = isAvatar6 \? activeAvatarMode : "full"/);
+  assert.match(composer, /const sectionMode: TalkingHeadAvatarMode = (?:isAvatar6|usesStructuredDemoComposer) \? activeAvatarMode : "full"/);
 
   // 5. Empty-state Clear filters switches feedFocus to "all" so users are never stuck at 0 cards
   const formatWs = read("components/explore/format-workspace.tsx");

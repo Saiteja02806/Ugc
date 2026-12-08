@@ -532,13 +532,15 @@ export function AiStudioSettingSelect<TValue extends string>({
           />
         }
       >
-        {(currentOption.icon ?? icon) ? (
-          <span className="inline-flex shrink-0 items-center">
-            {currentOption.icon ?? icon}
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {(currentOption.icon ?? icon) ? (
+            <span className="inline-flex shrink-0 items-center text-muted">
+              {currentOption.icon ?? icon}
+            </span>
+          ) : null}
+          <span className="truncate">
+            {currentOption.triggerLabel ?? currentOption.label}
           </span>
-        ) : null}
-        <span className="truncate">
-          {currentOption.triggerLabel ?? currentOption.label}
         </span>
         <ChevronDown
           aria-hidden="true"

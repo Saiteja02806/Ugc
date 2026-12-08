@@ -16,6 +16,7 @@ export type WorkflowSessionBackgroundMediaItem = {
   durationSeconds?: number;
   trimStartSec?: number;
   trimEndSec?: number;
+  playbackSpeed?: 1 | 1.25 | 1.5 | 2;
   scriptLine?: string;
 };
 export type WorkflowSessionOptions = { subtitles: boolean; style: ExploreFinishStyle; backgroundMusic: boolean; backgroundAssetId?: string | null; backgroundPlayback?: "once" | "repeat"; backgroundVolume?: number; backgroundScope?: "whole" | "demo"; placement?: "bottom" | "middle" | "top"; corrections?: SubtitleCorrection[] };
@@ -32,10 +33,24 @@ export type WorkflowSession = {
   talkingHeadDeliveryStyle?: string;
   talkingHeadAvatarMode?: "full" | "talk_demo" | "sandwich" | "cutout";
   talkingHeadVoiceId?: string;
+  talkingHeadVoiceSpeed?: number;
   talkingHeadCutoutLayout?: "bottom_right_fixed" | "bottom_left_fixed" | "center_to_bottom_left" | "corner_hop" | "bottom_center_fixed";
   talkingHeadCutoutOutline?: boolean;
-  talkingHeadTargetDuration?: 15 | 20 | 30;
+  talkingHeadCutoutStyle?: "talking" | "silent_reaction";
+  talkingHeadReactionMotionPrompt?: string;
+  talkingHeadReactionDurationSeconds?: number;
+  talkingHeadCutoutEndsAtSplit?: boolean;
+  talkingHeadUsePairedAudio?: boolean;
+  talkingHeadTextOverlayBeats?: Array<{
+    startSec: number;
+    endSec: number;
+    text: string;
+    position?: "top" | "middle" | "bottom";
+  }>;
+  talkingHeadTargetDuration?: 10 | 15 | 20 | 30;
   talkingHeadDemoDuration?: 5 | 10 | 15 | 20 | 30;
+  talkingHeadDemoAudioMode?: "voiceover" | "original";
+  talkingHeadSourceAudioMode?: "custom_script" | "original_sound";
   talkingHeadDemoNotes?: string;
   talkingHeadSceneSetting?: "influencer_photo" | "bedroom" | "car" | "desk" | "cafe" | "outdoor";
   talkingHeadFromScratch?: boolean;
@@ -68,7 +83,7 @@ export type WorkflowSessionAssets = { source: MediaAsset | null; demo: MediaAsse
 export type WorkflowSessionProblems = Partial<Record<WorkflowSessionMediaRole, string>>;
 export const WORKFLOW_SESSION_STORAGE_VERSION = 1;
 const MAX_SESSION_BYTES = 512 * 1024;
-const keys = ["version", "ownerId", "kind", "section", "sourceMode", "sourceAssetId", "generatedAssetId", "generatedSelectionCleared", "demoAssetId", "demoAudioAssetId", "demoAudioPlayback", "demoFraming", "pendingSource", "pendingDemo", "pendingDemoAudio", "instructions", "generationSettings", "localReferences", "options", "scheduleDraft", "talkingReferenceId", "talkingHeadAutoReferenceId", "talkingHeadAutoSound", "talkingHeadDeliveryStyle", "talkingHeadAvatarMode", "talkingHeadVoiceId", "talkingHeadCutoutLayout", "talkingHeadCutoutOutline", "talkingHeadTargetDuration", "talkingHeadDemoDuration", "talkingHeadDemoNotes", "talkingHeadSceneSetting", "talkingHeadFromScratch", "talkingHeadBurnCaptions", "talkingHeadCaptionStyle", "talkingHeadDemoScript", "talkingHeadOutroScript", "talkingHeadBackgroundMedia", "talkingHeadScriptVariants", "talkingHeadActiveVariantIndex", "talkingHeadGenerateAllVariants", "referenceInstructions", "talkingHeadScriptMode", "talkingHeadScriptReviewed", "talkingHeadScriptSource", "talkingHeadRemixDirections", "timelineBlocks", "imageOverlays"];
+const keys = ["version", "ownerId", "kind", "section", "sourceMode", "sourceAssetId", "generatedAssetId", "generatedSelectionCleared", "demoAssetId", "demoAudioAssetId", "demoAudioPlayback", "demoFraming", "pendingSource", "pendingDemo", "pendingDemoAudio", "instructions", "generationSettings", "localReferences", "options", "scheduleDraft", "talkingReferenceId", "talkingHeadAutoReferenceId", "talkingHeadAutoSound", "talkingHeadDeliveryStyle", "talkingHeadAvatarMode", "talkingHeadVoiceId", "talkingHeadVoiceSpeed", "talkingHeadCutoutLayout", "talkingHeadCutoutOutline", "talkingHeadCutoutStyle", "talkingHeadReactionMotionPrompt", "talkingHeadReactionDurationSeconds", "talkingHeadCutoutEndsAtSplit", "talkingHeadUsePairedAudio", "talkingHeadTextOverlayBeats", "talkingHeadTargetDuration", "talkingHeadDemoDuration", "talkingHeadDemoAudioMode", "talkingHeadSourceAudioMode", "talkingHeadDemoNotes", "talkingHeadSceneSetting", "talkingHeadFromScratch", "talkingHeadBurnCaptions", "talkingHeadCaptionStyle", "talkingHeadDemoScript", "talkingHeadOutroScript", "talkingHeadBackgroundMedia", "talkingHeadScriptVariants", "talkingHeadActiveVariantIndex", "talkingHeadGenerateAllVariants", "referenceInstructions", "talkingHeadScriptMode", "talkingHeadScriptReviewed", "talkingHeadScriptSource", "talkingHeadRemixDirections", "timelineBlocks", "imageOverlays"];
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const fields = (value: Record<string, unknown>, allowed: string[]) => Object.keys(value).every(key => allowed.includes(key));
 const invalid = () => new Error("This saved workflow could not be verified. Retry recovery or reset the saved workflow; its generation and scheduling requests are kept separately.");
@@ -107,10 +122,38 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
   if (value.talkingHeadDeliveryStyle !== undefined && (typeof value.talkingHeadDeliveryStyle !== "string" || value.talkingHeadDeliveryStyle.length > 240 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadDeliveryStyle))) throw invalid();
   if (value.talkingHeadAvatarMode !== undefined && !["full", "talk_demo", "sandwich", "cutout"].includes(String(value.talkingHeadAvatarMode))) throw invalid();
   if (value.talkingHeadVoiceId !== undefined && (typeof value.talkingHeadVoiceId !== "string" || (value.talkingHeadVoiceId !== "" && !/^[\w-]{1,100}$/.test(value.talkingHeadVoiceId)))) throw invalid();
+  if (value.talkingHeadVoiceSpeed !== undefined && (typeof value.talkingHeadVoiceSpeed !== "number" || !Number.isFinite(value.talkingHeadVoiceSpeed) || value.talkingHeadVoiceSpeed < 0.8 || value.talkingHeadVoiceSpeed > 1.2)) throw invalid();
   if (value.talkingHeadCutoutLayout !== undefined && !["bottom_right_fixed", "bottom_left_fixed", "center_to_bottom_left", "corner_hop", "bottom_center_fixed"].includes(String(value.talkingHeadCutoutLayout))) throw invalid();
   if (value.talkingHeadCutoutOutline !== undefined && typeof value.talkingHeadCutoutOutline !== "boolean") throw invalid();
-  if (value.talkingHeadTargetDuration !== undefined && value.talkingHeadTargetDuration !== 15 && value.talkingHeadTargetDuration !== 20 && value.talkingHeadTargetDuration !== 30) throw invalid();
+  if (value.talkingHeadCutoutStyle !== undefined && value.talkingHeadCutoutStyle !== "talking" && value.talkingHeadCutoutStyle !== "silent_reaction") throw invalid();
+  if (value.talkingHeadReactionMotionPrompt !== undefined && (typeof value.talkingHeadReactionMotionPrompt !== "string" || value.talkingHeadReactionMotionPrompt.length > 500 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadReactionMotionPrompt))) throw invalid();
+  if (value.talkingHeadReactionDurationSeconds !== undefined && (typeof value.talkingHeadReactionDurationSeconds !== "number" || !Number.isFinite(value.talkingHeadReactionDurationSeconds) || value.talkingHeadReactionDurationSeconds < 1.5 || value.talkingHeadReactionDurationSeconds > 6)) throw invalid();
+  if (value.talkingHeadCutoutEndsAtSplit !== undefined && typeof value.talkingHeadCutoutEndsAtSplit !== "boolean") throw invalid();
+  if (value.talkingHeadUsePairedAudio !== undefined && typeof value.talkingHeadUsePairedAudio !== "boolean") throw invalid();
+  let talkingHeadTextOverlayBeats: WorkflowSession["talkingHeadTextOverlayBeats"];
+  if (value.talkingHeadTextOverlayBeats !== undefined) {
+    if (!Array.isArray(value.talkingHeadTextOverlayBeats) || value.talkingHeadTextOverlayBeats.length > 10) throw invalid();
+    const controlChars = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u;
+    const parsedBeats: NonNullable<WorkflowSession["talkingHeadTextOverlayBeats"]> = [];
+    for (const item of value.talkingHeadTextOverlayBeats) {
+      if (!object(item) || !fields(item, ["startSec", "endSec", "text", "position"])) throw invalid();
+      if (typeof item.startSec !== "number" || !Number.isFinite(item.startSec) || item.startSec < 0) throw invalid();
+      if (typeof item.endSec !== "number" || !Number.isFinite(item.endSec) || item.endSec <= item.startSec || item.endSec > 30) throw invalid();
+      if (typeof item.text !== "string" || item.text.length > 120 || controlChars.test(item.text)) throw invalid();
+      if (item.position !== undefined && item.position !== "top" && item.position !== "middle" && item.position !== "bottom") throw invalid();
+      parsedBeats.push({
+        startSec: item.startSec,
+        endSec: item.endSec,
+        text: item.text,
+        ...(item.position !== undefined ? { position: item.position } : {}),
+      });
+    }
+    if (parsedBeats.length > 0) talkingHeadTextOverlayBeats = parsedBeats;
+  }
+  if (value.talkingHeadTargetDuration !== undefined && value.talkingHeadTargetDuration !== 10 && value.talkingHeadTargetDuration !== 15 && value.talkingHeadTargetDuration !== 20 && value.talkingHeadTargetDuration !== 30) throw invalid();
   if (value.talkingHeadDemoDuration !== undefined && ![5, 10, 15, 20, 30].includes(Number(value.talkingHeadDemoDuration))) throw invalid();
+  if (value.talkingHeadDemoAudioMode !== undefined && value.talkingHeadDemoAudioMode !== "voiceover" && value.talkingHeadDemoAudioMode !== "original") throw invalid();
+  if (value.talkingHeadSourceAudioMode !== undefined && value.talkingHeadSourceAudioMode !== "custom_script" && value.talkingHeadSourceAudioMode !== "original_sound") throw invalid();
   if (value.talkingHeadDemoNotes !== undefined && (typeof value.talkingHeadDemoNotes !== "string" || value.talkingHeadDemoNotes.length > 600 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value.talkingHeadDemoNotes))) throw invalid();
   if (value.talkingHeadSceneSetting !== undefined && !["influencer_photo", "bedroom", "car", "desk", "cafe", "outdoor"].includes(String(value.talkingHeadSceneSetting))) throw invalid();
   if (value.talkingHeadFromScratch !== undefined && typeof value.talkingHeadFromScratch !== "boolean") throw invalid();
@@ -124,7 +167,7 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
     const controlChars = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u;
     const parsedBg: WorkflowSessionBackgroundMediaItem[] = [];
     for (const item of value.talkingHeadBackgroundMedia) {
-      if (!object(item) || !fields(item, ["id", "assetId", "url", "kind", "name", "durationSeconds", "trimStartSec", "trimEndSec", "scriptLine"])) throw invalid();
+      if (!object(item) || !fields(item, ["id", "assetId", "url", "kind", "name", "durationSeconds", "trimStartSec", "trimEndSec", "playbackSpeed", "scriptLine"])) throw invalid();
       if (!isExploreUuid(item.assetId)) throw invalid();
       if (
         typeof item.url !== "string" ||
@@ -139,6 +182,7 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
       if (item.trimStartSec !== undefined && (item.kind !== "video" || typeof item.trimStartSec !== "number" || !Number.isFinite(item.trimStartSec) || item.trimStartSec < 0 || item.trimStartSec > 60)) throw invalid();
       if (item.trimEndSec !== undefined && (item.kind !== "video" || typeof item.trimEndSec !== "number" || !Number.isFinite(item.trimEndSec) || item.trimEndSec <= 0 || item.trimEndSec > 60.1)) throw invalid();
       if (typeof item.trimStartSec === "number" && typeof item.trimEndSec === "number" && item.trimEndSec <= item.trimStartSec) throw invalid();
+      if (item.playbackSpeed !== undefined && (item.kind !== "video" || (item.playbackSpeed !== 1 && item.playbackSpeed !== 1.25 && item.playbackSpeed !== 1.5 && item.playbackSpeed !== 2))) throw invalid();
       if (item.scriptLine !== undefined && (typeof item.scriptLine !== "string" || item.scriptLine.length > 300 || controlChars.test(item.scriptLine))) throw invalid();
       parsedBg.push({
         ...(item.id !== undefined ? { id: item.id } : {}),
@@ -149,6 +193,7 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
         ...(item.durationSeconds !== undefined ? { durationSeconds: item.durationSeconds } : {}),
         ...(item.trimStartSec !== undefined ? { trimStartSec: item.trimStartSec } : {}),
         ...(item.trimEndSec !== undefined ? { trimEndSec: item.trimEndSec } : {}),
+        ...(item.playbackSpeed !== undefined && item.playbackSpeed !== 1 ? { playbackSpeed: item.playbackSpeed } : {}),
         ...(item.scriptLine !== undefined ? { scriptLine: item.scriptLine } : {}),
       });
     }
@@ -233,10 +278,19 @@ export function parseWorkflowSession(value: unknown, ownerId: string): WorkflowS
     ...(value.talkingHeadDeliveryStyle !== undefined ? { talkingHeadDeliveryStyle: value.talkingHeadDeliveryStyle as string } : {}),
     ...(value.talkingHeadAvatarMode !== undefined ? { talkingHeadAvatarMode: value.talkingHeadAvatarMode as WorkflowSession["talkingHeadAvatarMode"] } : {}),
     ...(value.talkingHeadVoiceId !== undefined ? { talkingHeadVoiceId: value.talkingHeadVoiceId as string } : {}),
+    ...(value.talkingHeadVoiceSpeed !== undefined ? { talkingHeadVoiceSpeed: value.talkingHeadVoiceSpeed as number } : {}),
     ...(value.talkingHeadCutoutLayout !== undefined ? { talkingHeadCutoutLayout: value.talkingHeadCutoutLayout as WorkflowSession["talkingHeadCutoutLayout"] } : {}),
     ...(value.talkingHeadCutoutOutline !== undefined ? { talkingHeadCutoutOutline: value.talkingHeadCutoutOutline as boolean } : {}),
+    ...(value.talkingHeadCutoutStyle !== undefined ? { talkingHeadCutoutStyle: value.talkingHeadCutoutStyle as WorkflowSession["talkingHeadCutoutStyle"] } : {}),
+    ...(value.talkingHeadReactionMotionPrompt !== undefined ? { talkingHeadReactionMotionPrompt: value.talkingHeadReactionMotionPrompt as string } : {}),
+    ...(value.talkingHeadReactionDurationSeconds !== undefined ? { talkingHeadReactionDurationSeconds: value.talkingHeadReactionDurationSeconds as number } : {}),
+    ...(value.talkingHeadCutoutEndsAtSplit !== undefined ? { talkingHeadCutoutEndsAtSplit: value.talkingHeadCutoutEndsAtSplit as boolean } : {}),
+    ...(value.talkingHeadUsePairedAudio !== undefined ? { talkingHeadUsePairedAudio: value.talkingHeadUsePairedAudio as boolean } : {}),
+    ...(talkingHeadTextOverlayBeats ? { talkingHeadTextOverlayBeats } : {}),
     ...(value.talkingHeadTargetDuration !== undefined ? { talkingHeadTargetDuration: value.talkingHeadTargetDuration as WorkflowSession["talkingHeadTargetDuration"] } : {}),
     ...(value.talkingHeadDemoDuration !== undefined ? { talkingHeadDemoDuration: value.talkingHeadDemoDuration as WorkflowSession["talkingHeadDemoDuration"] } : {}),
+    ...(value.talkingHeadDemoAudioMode !== undefined ? { talkingHeadDemoAudioMode: value.talkingHeadDemoAudioMode as WorkflowSession["talkingHeadDemoAudioMode"] } : {}),
+    ...(value.talkingHeadSourceAudioMode !== undefined ? { talkingHeadSourceAudioMode: value.talkingHeadSourceAudioMode as WorkflowSession["talkingHeadSourceAudioMode"] } : {}),
     ...(value.talkingHeadDemoNotes !== undefined ? { talkingHeadDemoNotes: value.talkingHeadDemoNotes as string } : {}),
     ...(value.talkingHeadSceneSetting !== undefined ? { talkingHeadSceneSetting: value.talkingHeadSceneSetting as WorkflowSession["talkingHeadSceneSetting"] } : {}),
     ...(value.talkingHeadFromScratch !== undefined ? { talkingHeadFromScratch: value.talkingHeadFromScratch as boolean } : {}),

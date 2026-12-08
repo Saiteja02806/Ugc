@@ -70,6 +70,12 @@ const primaryNavigationItems: SidebarItem[] = [
     icon: "creative-assets",
   },
   {
+    key: "library",
+    label: "Demo Clips",
+    href: "/library?tab=posts",
+    icon: "play",
+  },
+  {
     key: "analytics",
     label: "Analytics",
     href: "/analytics",
@@ -78,12 +84,6 @@ const primaryNavigationItems: SidebarItem[] = [
 ];
 
 const libraryNavigationItems: SidebarItem[] = [
-  {
-    key: "library",
-    label: "Demo",
-    href: "/library?tab=posts",
-    icon: "play",
-  },
   {
     key: "scheduling",
     label: "Scheduled",
@@ -567,10 +567,19 @@ function SidebarPlanCreditsWidget() {
         </Link>
       </div>
       <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-muted">
-        <span className="inline-flex items-center gap-1"><CreditIcon className="size-3.5" />One-time AI credits</span>
-        <span className="font-mono font-bold text-foreground">
-          {creditsRemaining} / {creditsLimit}
-        </span>
+        {creditsLimit > 0 ? (
+          <>
+            <span className="inline-flex items-center gap-1"><CreditIcon className="size-3.5" />One-time AI credits</span>
+            <span className="font-mono font-bold text-foreground">
+              {creditsRemaining} / {creditsLimit}
+            </span>
+          </>
+        ) : (
+          <span className="inline-flex items-center gap-1">
+            <CreditIcon className="size-3.5" />
+            <span>{creditsRemaining} AI credits · Paid plans</span>
+          </span>
+        )}
       </div>
     </div>
   );

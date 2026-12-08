@@ -50,12 +50,20 @@
 .overviewHeader { display: flex; justify-content: flex-end; padding: 16px 20px 0; }
 @media (max-width: 480px) { .gallery { padding: 14px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
 
-/* Inside the ExploreStudioShell ~44% right rail: avoid double padding/scroll and keep crisp 2-column cards. */
+/* Inside the ExploreStudioShell right panel: responsive 2 -> 3 -> 4 column viral grid. */
 .gallery[data-layout="rail"] { padding: 0; gap: 14px; height: auto; overflow-y: visible; }
 .gallery[data-layout="rail"] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @container studio-library (min-width: 0px) {
   .gallery { padding: 0; gap: 14px; height: auto; overflow-y: visible; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+@container studio-library (min-width: 560px) {
+  .gallery[data-layout="rail"] .grid,
+  .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container studio-library (min-width: 820px) {
+  .gallery[data-layout="rail"] .grid,
+  .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
   .gallery[data-layout="rail"] { padding: 0; }

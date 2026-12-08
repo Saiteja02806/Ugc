@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -57,4 +58,22 @@ test("does not show an existing-user notice to guests or when account age cannot
     shouldShowProductUpdateNotice(LATEST_PRODUCT_UPDATE, "not-a-date"),
     false,
   );
+});
+
+test("floating update card maintains obsidian monochrome styling without loud blue borders or sparkle badges", () => {
+  assert.ok(
+    LATEST_PRODUCT_UPDATE.cardSummary &&
+      LATEST_PRODUCT_UPDATE.cardSummary.length <= 105,
+    "cardSummary stays concise (<=2 lines)",
+  );
+  const cornerSource = readFileSync(
+    new URL("../../components/updates/product-updates-corner.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(cornerSource, /\bSparkles\b/);
+  assert.doesNotMatch(cornerSource, /border-primary/);
+  assert.doesNotMatch(cornerSource, /h-1 bg-primary/);
+  assert.match(cornerSource, /bg-foreground-strong/);
+  assert.match(cornerSource, /dark:border-white\/\[0\.11\]/);
+  assert.match(cornerSource, /shouldShowProductUpdateNotice/);
 });

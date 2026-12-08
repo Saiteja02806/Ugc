@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import {
+  hasActiveFirebaseSession,
   listenToAuthState,
   logout,
   refreshCurrentFirebaseUser,
@@ -41,7 +42,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       (observerError) => {
         console.error("Firebase auth observer failed:", observerError);
-        setUser(null);
+        if (!hasActiveFirebaseSession()) {
+          setUser(null);
+        }
         setError(observerError);
         setLoading(false);
       },

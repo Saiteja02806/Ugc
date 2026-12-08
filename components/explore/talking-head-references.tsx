@@ -13,6 +13,7 @@ import {
   getCachedDetectedProductFit,
   hasTargetedProductFitItems,
   isReferenceFeedLocked,
+  prioritizeNewReferences,
   sortReferenceViews,
   subscribeDetectedProductFit,
   videoReferencePreview,
@@ -73,7 +74,8 @@ export function TalkingHeadReferences({ items, loading, failed, disabled, select
     : activeItems.filter((item) => getTalkingHeadReferenceFormatTag(item) === activeFormatFilter);
   const categoryFilteredItems = filterReferences(formatFilteredItems, "hook", categories);
   const viewSortedItems = sortReferenceViews(filterReferenceViews(categoryFilteredItems, viewFilter), viewSort) as TalkingHeadReference[];
-  const orderedItems = applyProductFitFeedOrder(viewSortedItems, { detectedProductFit, focus: feedFocus });
+  const fitOrderedItems = applyProductFitFeedOrder(viewSortedItems, { detectedProductFit, focus: feedFocus });
+  const orderedItems = viewSort === "highest" && viewFilter === "all" ? prioritizeNewReferences(fitOrderedItems) : fitOrderedItems;
   const visibleItems = videoReferencePreview(orderedItems, isUnlimited, "hook", { preserveOrder: true });
   const clearFilters = () => { setCategories([]); setFormatFilter("all"); setViewSort("highest"); setViewFilter("all"); setFeedFocus("all"); };
   const clearFiltersToAll = () => { setCategories([]); setFormatFilter("all"); setViewSort("highest"); setViewFilter("all"); setFeedFocus("all"); };

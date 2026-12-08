@@ -302,6 +302,12 @@
   }
 }
 
+@container studio-library (min-width: 820px) {
+  .referenceGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @container studio-library (max-width: 299px) {
   .referenceGrid {
     grid-template-columns: minmax(0, 1fr);

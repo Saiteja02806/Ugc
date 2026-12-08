@@ -520,7 +520,7 @@ export function FormatGenerationReferences({ startingFrame, startingFramePreview
                   {influencerLibrary.images.length ? <div className={picker.libraryGrid}>{influencerLibrary.images.map((image, index) => <Button key={`${image.jobId}:${image.mediaAssetId}`} type="button" variant="ghost" className={picker.libraryPhoto}
                     aria-label={`Use saved influencer ${index + 1}`} aria-pressed={selectedImages.some(photo => photo.asset.id === image.mediaAssetId)}
                     disabled={disabled || Boolean(pending) || Boolean(onImagesChange) && imageLimitReached && !selectedImages.some(photo => photo.asset.id === image.mediaAssetId)} onClick={() => void chooseInfluencer(image)}>
-                    <ReferenceCreatorImage url={activeImageTab === "influencers" ? image.url : undefined} />
+                    <ReferenceCreatorImage url={activeImageTab === "influencers" ? image.url : undefined} eager={index < 8} />
                     {selectedImages.some(photo => photo.asset.id === image.mediaAssetId) ? <Check className="absolute right-1 top-1 size-5 rounded border-2 border-white bg-black/70 p-0.5 text-white" aria-hidden="true" /> : null}
                   </Button>)}</div> : null}
                   {influencerLibrary.loading && !influencerLibrary.images.length ? <p role="status">Loading your influencers…</p> : null}
@@ -538,7 +538,7 @@ export function FormatGenerationReferences({ startingFrame, startingFramePreview
                     : recentFrames.length ? <div className={picker.libraryGrid}>{recentFrames.map((frame, index) => <Button key={`${frame.jobId}:${frame.assetId}`} type="button" variant="ghost" className={picker.libraryPhoto}
                       aria-label={`Use saved starting frame ${index + 1}`} aria-pressed={displayedFrame?.assetId === frame.assetId}
                       disabled={disabled || Boolean(pending) || frameUploads.pending} onClick={() => void chooseStartingFrame(frame)}>
-                      <ReferenceCreatorImage url={frame.url} />
+                      <ReferenceCreatorImage url={frame.url} eager={index < 8} />
                       {displayedFrame?.assetId === frame.assetId ? <Check className="absolute right-1 top-1 size-5 rounded border-2 border-white bg-black/70 p-0.5 text-white" aria-hidden="true" /> : null}
                     </Button>)}</div> : !frameUploads.hasUploads ? <p className="text-sm text-muted">No starting frames yet. Upload an image to get started.</p> : null}
                 </Tabs.Panel> : null}
@@ -548,9 +548,9 @@ export function FormatGenerationReferences({ startingFrame, startingFramePreview
                     : !ownerId ? <p className="text-xs leading-5 text-muted">Sign in to see your saved images.</p>
                     : imagesQuery.isPending ? <p role="status" className="text-xs text-muted">Loading your images…</p>
                     : imagesQuery.isError ? <p role="alert" className="text-xs text-destructive">Could not load your images. Use Refresh to try again.</p>
-                    : imagesQuery.data?.length ? <div className={picker.libraryGrid}>{imagesQuery.data.slice(0, imagePages * REFERENCE_IMAGE_PAGE_SIZE).map(saved => <Button key={saved.id} type="button" variant="ghost" aria-label={`Use your image ${saved.fileName ?? saved.title}`} title={saved.fileName ?? saved.title} aria-pressed={selectedImages.some(image => image.asset.id === saved.id)} disabled={disabled || Boolean(pending) || imageLimitReached && !selectedImages.some(image => image.asset.id === saved.id)} className={picker.libraryPhoto} onClick={() => void chooseSavedImage(saved)}>
+                    : imagesQuery.data?.length ? <div className={picker.libraryGrid}>{imagesQuery.data.slice(0, imagePages * REFERENCE_IMAGE_PAGE_SIZE).map((saved, index) => <Button key={saved.id} type="button" variant="ghost" aria-label={`Use your image ${saved.fileName ?? saved.title}`} title={saved.fileName ?? saved.title} aria-pressed={selectedImages.some(image => image.asset.id === saved.id)} disabled={disabled || Boolean(pending) || imageLimitReached && !selectedImages.some(image => image.asset.id === saved.id)} className={picker.libraryPhoto} onClick={() => void chooseSavedImage(saved)}>
 
-                      <ReferenceCreatorImage url={activeImageTab === "user" ? saved.thumbnailUrl ?? saved.url : undefined} /><span aria-hidden="true" className={cn("pointer-events-none absolute right-1 top-1 flex size-5 items-center justify-center rounded-md border-2 shadow-sm", selectedImages.some(image => image.asset.id === saved.id) ? "border-white bg-black/70 text-white" : "border-white bg-black/60")}>{selectedImages.some(image => image.asset.id === saved.id) ? <Check className="size-3.5" /> : null}</span>
+                      <ReferenceCreatorImage url={activeImageTab === "user" ? saved.thumbnailUrl ?? saved.url : undefined} eager={index < 8} /><span aria-hidden="true" className={cn("pointer-events-none absolute right-1 top-1 flex size-5 items-center justify-center rounded-md border-2 shadow-sm", selectedImages.some(image => image.asset.id === saved.id) ? "border-white bg-black/70 text-white" : "border-white bg-black/60")}>{selectedImages.some(image => image.asset.id === saved.id) ? <Check className="size-3.5" /> : null}</span>
                     </Button>)}</div> : <p className="text-xs leading-5 text-muted">No uploaded photos yet. Use Upload photos to add one.</p>}
                   {imagesQuery.data && imagesQuery.data.length > imagePages * REFERENCE_IMAGE_PAGE_SIZE ? <Button type="button" variant="outline" size="sm" onClick={() => setImagePages(value => value + 1)}>Load more images</Button> : null}
                 </Tabs.Panel>
@@ -560,7 +560,7 @@ export function FormatGenerationReferences({ startingFrame, startingFramePreview
 
                 const response = await fetch(reference.src); if (!response.ok) throw new Error("Could not load this creator image.");
                 const blob = await response.blob(); return new File([blob], reference.fileName, { type: blob.type || "image/png" });
-              }, () => { if (!onImagesChange) setOpenKind(null); }, "catalog"); }}><ReferenceCreatorImage url={activeImageTab === "catalog" ? reference.src : undefined} /><span aria-hidden="true" className={cn("pointer-events-none absolute right-1 top-1 flex size-5 items-center justify-center rounded-md border-2 shadow-sm", catalogSelections.includes(reference.fileName) ? "border-white bg-black/70 text-white" : "border-white bg-black/60")}>{catalogSelections.includes(reference.fileName) ? <Check className="size-3.5" /> : null}</span></Button>)}</div>
+              }, () => { if (!onImagesChange) setOpenKind(null); }, "catalog"); }}><ReferenceCreatorImage url={activeImageTab === "catalog" ? reference.src : undefined} eager={index < 8} /><span aria-hidden="true" className={cn("pointer-events-none absolute right-1 top-1 flex size-5 items-center justify-center rounded-md border-2 shadow-sm", catalogSelections.includes(reference.fileName) ? "border-white bg-black/70 text-white" : "border-white bg-black/60")}>{catalogSelections.includes(reference.fileName) ? <Check className="size-3.5" /> : null}</span></Button>)}</div>
                 </Tabs.Panel>
               </Tabs.Root>
                 </div>
@@ -592,7 +592,7 @@ export function FormatGenerationReferences({ startingFrame, startingFramePreview
   </section>;
 }
 
-function ReferenceCreatorImage({ url }: { url?: string }) {
+function ReferenceCreatorImage({ url, eager = false }: { url?: string; eager?: boolean }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={imagePickerThumbnailUrl(url)} alt="" width={56} height={74} loading="lazy" decoding="async" className="aspect-[3/4] w-full object-cover" />;
+  return <img src={imagePickerThumbnailUrl(url)} alt="" width={128} height={170} loading={eager ? "eager" : "lazy"} decoding="async" className="aspect-[3/4] w-full object-cover" />;
 }

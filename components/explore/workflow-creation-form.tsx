@@ -1,7 +1,6 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- Selected-photo chips use the public thumbnail helper; signed/private URLs bypass /_next/image. */
-import Image from "next/image";
 import { Check, Plus, UserRound, Video, X } from "lucide-react";
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 
@@ -173,18 +172,29 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
   const label = selected ? `Creator ${CREATOR_REFERENCES.indexOf(selected) + 1}` : creator.asset ? "Custom creator" : "Creator";
   const isRow = layout === "row";
   const isStrip = layout === "strip";
-  const quickCreators = CREATOR_REFERENCES.slice(0, 5);
-  const quickCreatorSrcs = new Set(quickCreators.map((ref) => ref.src));
-  const customSelectedImages = images.filter((image) => !quickCreatorSrcs.has(image.url));
+  const openStripSection = (section: "person" | "catalog") => {
+    setHasAutoSwitchedToCatalog(true);
+    setLibrarySection(section);
+    setLibraryRevision((value) => value + 1);
+    setOpen(true);
+  };
   return <div className={isRow || isStrip ? "w-full min-w-0" : imagePreview.picker}>
     {!isRow && !isStrip && images.length ? <><div className={imagePreview.images} data-count={images.length}>{images.map(image => <WorkflowReferencePreview key={image.url} url={image.url} name={image.name} disabled={creator.loading} onRemove={imageReferences ? () => imageReferences.removeImage(image.url) : creator.remove} />)}</div>{images.length > 1 ? <span className={imagePreview.count}>{images.length} images</span> : null}</> : null}
     {imageReferences ? <input ref={uploadInput} type="file" multiple accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Add reference images" disabled={creator.loading || full} onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void imageReferences.chooseFiles(files); }} /> : null}
     <Dialog open={open} onOpenChange={setOpen}>
     {isStrip ? (
-      <div data-presenter-strip className="flex items-center gap-2 overflow-x-auto pb-0.5">
-        {customSelectedImages.map((image) => (
-          <div key={image.url} className="relative h-[86px] w-[68px] shrink-0 overflow-hidden rounded-xl border-2 border-foreground-strong bg-card">
-            <img src={imagePickerThumbnailUrl(image.url)} alt={image.name} className="h-full w-full object-cover" />
+      <div data-presenter-strip className="flex items-center gap-2.5 overflow-x-auto pb-0.5">
+        {images.map((image) => (
+          <div key={image.url} className="relative h-[86px] w-[68px] shrink-0 overflow-hidden rounded-xl border-2 border-foreground-strong bg-card shadow-xs">
+            <img
+              src={imagePickerThumbnailUrl(image.url, 256)}
+              alt={image.name}
+              width={68}
+              height={86}
+              decoding="async"
+              fetchPriority="high"
+              className="h-full w-full object-cover"
+            />
             <button
               type="button"
               aria-label={`Remove ${image.name}`}
@@ -196,57 +206,50 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
             </button>
           </div>
         ))}
-        {quickCreators.map((reference, index) => {
-          const isPicked = images.some((image) => image.url === reference.src);
-          return (
-            <button
-              key={reference.id}
-              type="button"
-              disabled={creator.loading || (full && !isPicked)}
-              aria-pressed={isPicked}
-              aria-label={`Choose influencer ${index + 1}`}
-              onClick={() => {
-                const existing = images.find((image) => image.url === reference.src);
-                if (existing) {
-                  if (imageReferences) imageReferences.removeImage(existing.url);
-                  else creator.remove();
-                  return;
-                }
-                if (imageReferences && images.length > 0) {
-                  imageReferences.remove();
-                }
-                creator.chooseLibraryImage({ name: reference.fileName, url: reference.src });
-              }}
-              className={cn(
-                "relative h-[86px] w-[68px] shrink-0 overflow-hidden rounded-xl bg-card transition-all focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50",
-                isPicked
-                  ? "border-2 border-foreground-strong shadow-xs"
-                  : "border border-border/75 opacity-85 hover:border-foreground/35 hover:opacity-100",
-              )}
-            >
-              <img
-                src={reference.src}
-                alt=""
-                width={68}
-                height={86}
-                loading="lazy"
-                decoding="async"
-                className="h-full w-full object-cover"
-              />
-              {isPicked ? (
-                <span aria-hidden="true" className="absolute right-1 top-1 inline-flex size-4 items-center justify-center rounded-full bg-foreground-strong text-background shadow-xs">
-                  <Check className="size-2.5" strokeWidth={3} />
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-        <DialogTrigger render={<button type="button" disabled={creator.loading} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} aria-label={`Choose or upload influencer, currently ${creator.asset ? label : "none selected"}`} className="flex h-[86px] w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border/85 bg-card-muted/35 px-1.5 text-center text-muted transition-colors hover:border-foreground/40 hover:bg-card-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50" />}>
+        <button
+          type="button"
+          data-vidmake-creators-folder
+          disabled={creator.loading}
+          aria-busy={creator.loading}
+          aria-label="Open Vidmake creators folder"
+          onClick={() => openStripSection("catalog")}
+          className={cn(
+            "group relative flex h-[86px] w-[88px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-xl border bg-card px-2 text-center transition-all focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50",
+            selected
+              ? "border-foreground-strong/70 bg-card-muted/60 text-foreground-strong"
+              : "border-border/80 text-muted hover:border-foreground/35 hover:bg-card-muted/60 hover:text-foreground-strong",
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 top-0 h-1 w-6 rounded-b-sm bg-foreground/15 transition-colors group-hover:bg-foreground/30"
+          />
+          <span className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-background/80 shadow-xs">
+            <img
+              src="/brand/vidmake-mark.png"
+              alt=""
+              width={20}
+              height={20}
+              decoding="async"
+              className="size-5 object-contain"
+            />
+          </span>
+          <span className="text-[11px] font-medium leading-[1.15]">Vidmake creators</span>
+        </button>
+        <button
+          type="button"
+          disabled={creator.loading}
+          aria-busy={creator.loading}
+          data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"}
+          aria-label={`Choose or upload influencer, currently ${creator.asset ? label : "none selected"}`}
+          onClick={() => openStripSection("person")}
+          className="flex h-[86px] w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border/85 bg-card-muted/35 px-1.5 text-center text-muted transition-colors hover:border-foreground/40 hover:bg-card-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
+        >
           <span className="inline-flex size-7 items-center justify-center rounded-full border border-border/80 bg-card text-foreground">
             <Plus className="size-3.5" aria-hidden="true" />
           </span>
           <span className="text-[11px] font-medium leading-3">Upload</span>
-        </DialogTrigger>
+        </button>
       </div>
     ) : isRow ? (
       <DialogTrigger render={<button type="button" disabled={creator.loading} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} title={creator.asset?.name ?? "Choose or upload an influencer"} aria-label={`Choose image, currently ${creator.asset ? label : "none selected"}`} className={cn("flex w-full items-center gap-2.5 px-2.5 text-left transition-colors hover:bg-card-muted/70 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50", embedded ? "h-[42px] rounded-t-[10px] bg-transparent" : "h-11 rounded-xl border border-border bg-card")} />}>
@@ -312,7 +315,7 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
       <div className={photoPicker.libraryGrid}>
         {CREATOR_REFERENCES.map((reference, index) => <Button key={reference.id} type="button" variant="ghost" aria-label={`Use creator ${index + 1}`} aria-pressed={images.some(image => image.url === reference.src)}
           disabled={creator.loading || full && !images.some(image => image.url === reference.src)} className="relative h-auto overflow-hidden rounded-2xl p-0" onClick={() => { const existing = images.find(image => image.url === reference.src); if (existing && imageReferences) { imageReferences.removeImage(existing.url); return; } creator.chooseLibraryImage({ name: reference.fileName, url: reference.src }); if (!imageReferences) setOpen(false); }}>
-          <Image src={reference.src} alt="" width={56} height={74} sizes="56px" className="aspect-[3/4] w-full object-cover" />
+          <img src={imagePickerThumbnailUrl(reference.src, 256)} alt="" width={128} height={170} loading={index < 8 ? "eager" : "lazy"} decoding="async" className="aspect-[3/4] w-full object-cover" />
           <span aria-hidden="true" className={cn("pointer-events-none absolute right-1 top-1 flex size-5 items-center justify-center rounded-md border-2 shadow-sm", images.some(image => image.url === reference.src) ? "border-white bg-black/70 text-white" : "border-white bg-black/60")}>{images.some(image => image.url === reference.src) ? <Check className="size-3.5" /> : null}</span>
         </Button>)}
       </div>
@@ -354,7 +357,7 @@ function CreatorPicker({ creator, imageReferences, ownerId, tile = false }: { cr
       <div className="grid max-h-60 grid-cols-4 gap-2 overflow-y-auto py-1 sm:grid-cols-5">
         {CREATOR_REFERENCES.map((reference, index) => <Button key={reference.id} type="button" variant="ghost" aria-label={`Use creator ${index + 1}`} aria-pressed={images.some(image => image.url === reference.src)}
           disabled={creator.loading || full && !images.some(image => image.url === reference.src)} className="relative h-auto overflow-hidden rounded-2xl p-0" onClick={() => { const existing = images.find(image => image.url === reference.src); if (existing && imageReferences) { imageReferences.removeImage(existing.url); return; } creator.chooseLibraryImage({ name: reference.fileName, url: reference.src }); if (!imageReferences) setOpen(false); }}>
-          <Image src={reference.src} alt="" width={56} height={74} sizes="56px" className="aspect-[3/4] w-full object-cover" />
+          <img src={imagePickerThumbnailUrl(reference.src, 256)} alt="" width={128} height={170} loading={index < 8 ? "eager" : "lazy"} decoding="async" className="aspect-[3/4] w-full object-cover" />
           <span aria-hidden="true" className={cn("pointer-events-none absolute right-1 top-1 flex size-5 items-center justify-center rounded-md border-2 shadow-sm", images.some(image => image.url === reference.src) ? "border-white bg-black/70 text-white" : "border-white bg-black/60")}>{images.some(image => image.url === reference.src) ? <Check className="size-3.5" /> : null}</span>
         </Button>)}
       </div>

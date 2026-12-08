@@ -97,18 +97,25 @@ export function useBillingSubscription(options?: {
 
 async function fetchBillingSubscription(ownerId: string, signal?: AbortSignal): Promise<BillingSubscription> {
   return withReadDeadline(async bounded => {
-    const token = await getCurrentUserIdToken(ownerId);
-    bounded.throwIfAborted();
+    const requestSubscription = async (forceRefresh: boolean) => {
+      const token = await getCurrentUserIdToken(ownerId, forceRefresh);
+      bounded.throwIfAborted();
 
-    if (!token) {
-      throw new Error("Sign in to view billing details.");
+      if (!token) {
+        throw new Error("Sign in to view billing details.");
+      }
+
+      return fetch("/api/billing/subscription", {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+        signal: bounded,
+      });
+    };
+
+    let response = await requestSubscription(false);
+    if (response.status === 401) {
+      response = await requestSubscription(true);
     }
-
-    const response = await fetch("/api/billing/subscription", {
-      cache: "no-store",
-      headers: { Authorization: `Bearer ${token}` },
-      signal: bounded,
-    });
     const data = (await response.json().catch(() => null)) as
       | { error?: string; subscription?: BillingSubscription }
       | null;

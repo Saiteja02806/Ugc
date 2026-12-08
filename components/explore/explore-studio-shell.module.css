@@ -22,7 +22,7 @@
   top: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 1fr) auto minmax(max-content, 1fr);
   align-items: center;
   gap: 12px;
   min-height: 56px;
@@ -51,6 +51,23 @@
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+  flex-shrink: 0;
+}
+
+.topBarActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.topBarActions > a,
+.topBarActions > button {
+  margin-left: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 12px;
 }
 
 .backLink {
@@ -244,16 +261,95 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 20px 24px 36px;
+  padding: 16px 16px 28px;
 }
 
-/* Living 9:16 Stage (Left) + Tactile Ingredients (Right) */
+/* Elevated Obsidian Container Card around the Composer / Step workspace */
+.composerCard {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  margin-inline: auto;
+  max-width: 1200px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  background: var(--card);
+  padding: 18px 18px 20px;
+  box-shadow:
+    0 18px 40px color-mix(in srgb, #000000 32%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+/* Option A: Compact Docked Live Preview Strip inside top of Left Composer Card */
+.dockedStageBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--card-muted) 88%, var(--card));
+}
+
+.dockedStageMain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.dockedStageControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.expandPreviewBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  background: color-mix(in srgb, var(--foreground) 4%, var(--card));
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.expandPreviewBtn:hover {
+  background: color-mix(in srgb, var(--foreground) 9%, var(--card));
+  border-color: color-mix(in srgb, var(--foreground) 24%, var(--border));
+  color: var(--foreground-strong);
+}
+
+.expandPreviewBtn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.drawerHeaderBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 6px;
+}
+
+/* Living Stage / Ingredients stack */
 .studioGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 16px;
   width: 100%;
-  max-width: 1120px;
   margin-inline: auto;
   align-items: start;
 }
@@ -401,8 +497,9 @@
   flex-direction: column;
   gap: 10px;
   flex: none;
-  padding: 6px 16px 10px;
-  background: var(--background);
+  padding: 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--card-muted) 40%, var(--card));
 }
 
 .libraryTitleRow {
@@ -495,6 +592,12 @@
   }
 }
 
+@container studio-library (min-width: 820px) {
+  .libraryGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .libraryAssetCard {
   display: flex;
   flex-direction: column;
@@ -543,8 +646,77 @@
   text-overflow: ellipsis;
 }
 
-/* Desktop Living Stage two-zone composition + viewport lock (14" & 15.6"+ laptops) */
+/* Desktop Option A 2-Column Obsidian Studio (Left Composer Card + Right Viral Library Card) */
 @media (min-width: 1024px) {
+  .shell[data-desktop-docked="true"] .topBarRight .drawerTrigger {
+    display: none;
+  }
+
+  .shell[data-desktop-docked="true"] .body {
+    display: grid;
+    grid-template-columns: 444px minmax(0, 1fr);
+    gap: 16px;
+    padding: 14px 20px 16px;
+    align-items: stretch;
+    overflow: hidden;
+  }
+
+  .shell[data-desktop-docked="true"] .workflowPane {
+    border-radius: 18px;
+    border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+    background: var(--card);
+    overflow: hidden;
+    box-shadow:
+      0 18px 40px color-mix(in srgb, #000000 32%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent);
+  }
+
+  .shell[data-desktop-docked="true"] .workflowScroll {
+    padding: 12px 14px 16px;
+  }
+
+  .shell[data-desktop-docked="true"] .studioGrid {
+    gap: 12px;
+  }
+
+  .shell[data-desktop-docked="true"] .ingredientsColumn,
+  .shell[data-desktop-docked="true"] .phaseBody {
+    gap: 12px;
+  }
+
+  .shell[data-desktop-docked="true"] .composerCard {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+    box-shadow: none;
+    max-width: none;
+  }
+
+  .shell[data-desktop-docked="true"] .drawerBackdrop,
+  .shell[data-desktop-docked="true"] .drawerHeaderBar {
+    display: none;
+  }
+
+  .shell[data-desktop-docked="true"] .libraryPane {
+    position: static;
+    inset: auto;
+    z-index: 1;
+    width: auto;
+    max-width: none;
+    height: 100%;
+    border-radius: 18px;
+    border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+    background: var(--card);
+    box-shadow:
+      0 18px 40px color-mix(in srgb, #000000 32%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--foreground) 5%, transparent);
+    transform: none;
+    visibility: visible;
+    pointer-events: auto;
+    overflow: hidden;
+  }
+
   .studioGrid[data-has-stage="true"] {
     grid-template-columns: 268px minmax(0, 1fr);
     gap: 24px;
@@ -558,6 +730,12 @@
 }
 
 @media (min-width: 1360px) {
+  .shell[data-desktop-docked="true"] .body {
+    grid-template-columns: 468px minmax(0, 1fr);
+    gap: 18px;
+    padding: 16px 22px 18px;
+  }
+
   .studioGrid[data-has-stage="true"] {
     grid-template-columns: 296px minmax(0, 1fr);
     gap: 32px;
@@ -566,7 +744,7 @@
 }
 
 @media (min-width: 1440px) {
-  .libraryPane {
+  .shell[data-desktop-docked="false"] .libraryPane {
     width: min(740px, 90vw);
   }
 }
@@ -579,8 +757,8 @@
     overflow: hidden;
   }
 
-  .workflowScroll {
-    padding: 22px 28px 32px;
+  .shell[data-desktop-docked="false"] .workflowScroll {
+    padding: 20px 24px 32px;
   }
 }
 

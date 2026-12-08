@@ -36,22 +36,29 @@ export async function fetchBusinessProfileGate(
   signal?: AbortSignal,
 ): Promise<BusinessProfileGateResult> {
   return withReadDeadline(async bounded => {
-  const token = await getCurrentUserIdToken(ownerId);
-  bounded.throwIfAborted();
-
-  if (!token) {
-    throw new Error("Could not verify your sign-in session.");
-  }
-
-  const response = await fetch("/api/business-profile", {
-    cache: "no-store",
-    headers: { Authorization: `Bearer ${token}` },
-    signal: bounded,
-  }).catch(error => {
+  const requestProfile = async (forceRefresh: boolean) => {
+    const token = await getCurrentUserIdToken(ownerId, forceRefresh);
     bounded.throwIfAborted();
-    if (error instanceof TypeError) throw new BusinessProfileGateError("Check your connection, then try again.", 503);
-    throw error;
-  });
+
+    if (!token) {
+      throw new Error("Could not verify your sign-in session.");
+    }
+
+    return fetch("/api/business-profile", {
+      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: bounded,
+    }).catch(error => {
+      bounded.throwIfAborted();
+      if (error instanceof TypeError) throw new BusinessProfileGateError("Check your connection, then try again.", 503);
+      throw error;
+    });
+  };
+
+  let response = await requestProfile(false);
+  if (response.status === 401) {
+    response = await requestProfile(true);
+  }
   const data = (await response.json().catch(() => null)) as {
     message?: string;
     ok?: boolean;

@@ -36,7 +36,7 @@ export function AuthGuard({
   requireBusinessProfile = true,
 }: AuthGuardProps) {
   const router = useRouter();
-  const { user, loading } = useAuth();
+  const { user, loading, error: authError, refreshUser } = useAuth();
   const isDevPreviewBypass = useSyncExternalStore(
     subscribeToPreviewBypass,
     getPreviewBypassSnapshot,
@@ -62,6 +62,9 @@ export function AuthGuard({
     }
 
     if (!isDevPreviewBypass && !loading && !user) {
+      if (authError) {
+        return;
+      }
       router.replace("/sign-in");
       return;
     }
@@ -69,7 +72,7 @@ export function AuthGuard({
     if (!isDevPreviewBypass && !loading && user && !user.emailVerified) {
       router.replace("/verify-email");
     }
-  }, [isDevPreviewBypass, loading, requireAuthentication, router, user]);
+  }, [authError, isDevPreviewBypass, loading, requireAuthentication, router, user]);
 
   useEffect(() => {
     if (
@@ -110,6 +113,16 @@ export function AuthGuard({
       return <GuardLoadingState label="Opening your workspace..." />;
     }
 
+    if (!user && authError) {
+      return (
+        <AuthSessionErrorState
+          error={authError}
+          onRetry={() => void refreshUser().catch(() => undefined)}
+          onSignIn={() => router.replace("/sign-in")}
+        />
+      );
+    }
+
     if (!user || !user.emailVerified) {
       return (
         <GuardLoadingState
@@ -136,6 +149,54 @@ export function AuthGuard({
   }
 
   return children;
+}
+
+function AuthSessionErrorState({
+  error,
+  onRetry,
+  onSignIn,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  onSignIn: () => void;
+}) {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-10 text-foreground sm:px-6">
+      <Alert
+        variant="destructive"
+        className="w-full max-w-lg bg-card shadow-card"
+      >
+        <AlertCircle aria-hidden="true" />
+        <AlertTitle>We could not verify your sign-in session</AlertTitle>
+        <AlertDescription>
+          {error instanceof Error && error.message.trim()
+            ? error.message
+            : "Check your connection, then retry to stay signed in."}
+        </AlertDescription>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={onRetry}
+            className="w-fit"
+          >
+            <RefreshCw data-icon="inline-start" aria-hidden="true" />
+            Try again
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            onClick={onSignIn}
+            className="w-fit"
+          >
+            Sign in again
+          </Button>
+        </div>
+      </Alert>
+    </main>
+  );
 }
 
 function ProfileGateErrorState({

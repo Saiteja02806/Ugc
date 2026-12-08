@@ -403,10 +403,13 @@ export function mergeUnifiedRecreateReferences(
     (max, item) => Math.max(max, item.uploadBatchSequence ?? 0),
     0,
   );
-  const latestDbBatch = publishedDb.reduce(
-    (max, row) => Math.max(max, row.upload_batch_sequence),
-    0,
-  );
+  const latestDbBatchByFormat = new Map<string, number>();
+  for (const row of publishedDb) {
+    const current = latestDbBatchByFormat.get(row.format) ?? 0;
+    if (row.upload_batch_sequence > current) {
+      latestDbBatchByFormat.set(row.format, row.upload_batch_sequence);
+    }
+  }
 
   const consumedDbIds = new Set<string>();
   const mergedStatic: RecreateReference[] = [];
@@ -453,8 +456,11 @@ export function mergeUnifiedRecreateReferences(
         ...(cutMarkers ? { cutMarkers } : {}),
       });
     } else {
+      const { isNew: _staleStaticNew, ...staticWithoutNew } = item;
+      void _staleStaticNew;
+      const keepStaticNew = (latestDbBatchByFormat.get(item.format) ?? 0) === 0;
       mergedStatic.push({
-        ...item,
+        ...(keepStaticNew ? item : staticWithoutNew),
         productFit: item.productFit ?? "universal",
         workflowRecipe: defaultRecipeForStaticRecreate(item),
       });
@@ -464,7 +470,8 @@ export function mergeUnifiedRecreateReferences(
   const additions: RecreateReference[] = [];
   for (const row of publishedDb) {
     if (consumedDbIds.has(row.id)) continue;
-    const converted = toRecreateReference(row, maxStaticBatch, latestDbBatch);
+    const formatLatestBatch = latestDbBatchByFormat.get(row.format) ?? 0;
+    const converted = toRecreateReference(row, maxStaticBatch, formatLatestBatch);
     if (converted) additions.push(converted);
   }
 
@@ -561,10 +568,15 @@ export function mergeUnifiedTalkingHeadReferences(
     (max, item) => Math.max(max, item.uploadBatchSequence ?? 0),
     0,
   );
-  const latestDbBatch = publishedDb.reduce(
-    (max, row) => Math.max(max, row.upload_batch_sequence),
-    0,
-  );
+  let latestCutoutDbBatch = 0;
+  let latestTalkingHeadDbBatch = 0;
+  for (const row of publishedDb) {
+    if (row.workflow_recipe === "cutout_avatar") {
+      latestCutoutDbBatch = Math.max(latestCutoutDbBatch, row.upload_batch_sequence);
+    } else {
+      latestTalkingHeadDbBatch = Math.max(latestTalkingHeadDbBatch, row.upload_batch_sequence);
+    }
+  }
 
   const consumedDbIds = new Set<string>();
   const mergedStatic: TalkingHeadReference[] = [];
@@ -610,8 +622,12 @@ export function mergeUnifiedTalkingHeadReferences(
         ...(cutMarkers ? { cutMarkers } : {}),
       });
     } else {
+      const { isNew: _staleStaticNew, ...staticWithoutNew } = item;
+      void _staleStaticNew;
+      const isCutoutItem = (item.workflowRecipe ?? "talking_head_full") === "cutout_avatar";
+      const keepStaticNew = (isCutoutItem ? latestCutoutDbBatch : latestTalkingHeadDbBatch) === 0;
       mergedStatic.push({
-        ...item,
+        ...(keepStaticNew ? item : staticWithoutNew),
         productFit: item.productFit ?? "universal",
         workflowRecipe: item.workflowRecipe ?? "talking_head_full",
       });
@@ -620,7 +636,15 @@ export function mergeUnifiedTalkingHeadReferences(
 
   const additions = publishedDb
     .filter((row) => !consumedDbIds.has(row.id))
-    .map((row) => toTalkingHeadReference(row, maxStaticBatch, latestDbBatch));
+    .map((row) =>
+      toTalkingHeadReference(
+        row,
+        maxStaticBatch,
+        row.workflow_recipe === "cutout_avatar"
+          ? latestCutoutDbBatch
+          : latestTalkingHeadDbBatch,
+      ),
+    );
 
   return [...additions, ...mergedStatic].sort(
     (a, b) => (b.uploadBatchSequence ?? 0) - (a.uploadBatchSequence ?? 0),

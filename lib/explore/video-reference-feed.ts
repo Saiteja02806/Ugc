@@ -29,6 +29,25 @@ export function sortReferenceViews<T extends RecreateReference>(items: readonly 
   });
 }
 
+/** Keep newest batch (`isNew: true`) references visible at the top of default library views without disturbing explicit view-count sorting. */
+export function prioritizeNewReferences<T extends Pick<RecreateReference, "isNew">>(items: readonly T[]): T[] {
+  let hasNew = false;
+  for (const item of items) {
+    if (item.isNew) {
+      hasNew = true;
+      break;
+    }
+  }
+  if (!hasNew) return [...items];
+  const fresh: T[] = [];
+  const existing: T[] = [];
+  for (const item of items) {
+    if (item.isNew) fresh.push(item);
+    else existing.push(item);
+  }
+  return [...fresh, ...existing];
+}
+
 /**
  * Cap unpaid/logged-out previews to `FREE_VIDEO_REFERENCE_LIMIT`.
  * - When `preserveOrder` is true, assumes the caller already applied format/category filters,
@@ -53,10 +72,10 @@ export function videoReferencePreview<T extends RecreateReference>(
   const ordered = format === "hook"
     ? sortReferenceViews(active)
     : (orderReferenceGallery(active, format) as T[]);
-  const prioritized = applyProductFitFeedOrder(ordered, {
+  const prioritized = prioritizeNewReferences(applyProductFitFeedOrder(ordered, {
     detectedProductFit: options?.detectedProductFit ?? null,
     focus: options?.focus ?? "all",
-  });
+  }));
   return prioritized.slice(0, FREE_VIDEO_REFERENCE_LIMIT);
 }
 
@@ -147,10 +166,10 @@ export function buildFreeReferencePreviewPayload<T extends RecreateReference>(
   const ordered = format === "hook"
     ? sortReferenceViews(active)
     : (orderReferenceGallery(active, format) as T[]);
-  const prioritized = applyProductFitFeedOrder(ordered, {
+  const prioritized = prioritizeNewReferences(applyProductFitFeedOrder(ordered, {
     detectedProductFit: options.detectedProductFit ?? null,
     focus: options.focus ?? "all",
-  });
+  }));
   const preview = selectFreePreviewWithFormatCoverage(
     prioritized,
     FREE_VIDEO_REFERENCE_LIMIT,

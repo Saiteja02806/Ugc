@@ -798,6 +798,7 @@ async function main() {
   const previewsRootDir = path.join(libraryRootDir, "previews");
   const newRows = [];
   let skippedDuplicates = 0;
+  const runBatchSequence = maxBatchSequence + 1;
 
   for (let i = 0; i < candidateFiles.length; i += 1) {
     const sourceFilePath = candidateFiles[i];
@@ -902,7 +903,6 @@ async function main() {
       });
     }
 
-    maxBatchSequence += 1;
     existingShas.add(sha256);
     if (normalizedUrl) existingUrls.add(normalizedUrl);
 
@@ -920,7 +920,7 @@ async function main() {
       duration_seconds: probed.durationSeconds,
       aspect_ratio: probed.aspectRatio,
       verified: false,
-      upload_batch_sequence: maxBatchSequence,
+      upload_batch_sequence: runBatchSequence,
       ...transcriptFields,
       notes: notesParts.join(" | "),
       local_video_path: toRepoRelativeOrAbsolute(storedVideoPath),

@@ -73,11 +73,11 @@ export function TalkingHeadPhotoLibrary({ ownerId, section, onSectionChange, can
     if (value === "user" || value === "starting") { setSource(value); onSectionChange("person"); setPages(1); setError(null); }
   }
   const tabClass = "min-w-0 flex-1 rounded-xl border border-border px-2 py-2 text-xs font-medium text-muted hover:bg-card-muted focus-visible:outline-2 focus-visible:outline-focus data-[active]:border-foreground/30 data-[active]:text-foreground-strong";
-  function photo(id: string, url: string, name: string, action: () => Promise<boolean | void | HookStartingFrameSelection>, frame = false) {
+  function photo(id: string, url: string, name: string, action: () => Promise<boolean | void | HookStartingFrameSelection>, frame = false, eager = false) {
     const selected = !frame && selectedIds.includes(id);
     return <Button key={id} type="button" variant="ghost" aria-label={name} aria-pressed={selected} className={picker.libraryPhoto}
       disabled={disabled || pending || !frame && limitReached && !selected} onClick={() => void choose(id, action, frame)}>
-      <img src={imagePickerThumbnailUrl(url)} alt="" width={128} height={170} loading="lazy" decoding="async" className="aspect-[3/4] w-full object-cover" />
+      <img src={imagePickerThumbnailUrl(url)} alt="" width={128} height={170} loading={eager ? "eager" : "lazy"} decoding="async" className="aspect-[3/4] w-full object-cover" />
       <span aria-hidden="true" className={`pointer-events-none absolute right-1 top-1 flex size-5 items-center justify-center rounded-md border-2 shadow-sm ${selected ? "border-white bg-black/70 text-white" : "border-white bg-black/60"}`}>{selected ? <Check className="size-3.5" /> : null}</span>
     </Button>;
   }
@@ -94,19 +94,19 @@ export function TalkingHeadPhotoLibrary({ ownerId, section, onSectionChange, can
       </Tabs.List> : null}
       <Tabs.Panel value="user" keepMounted className={picker.libraryPanel} aria-label="Uploaded photos">
         <p className={picker.libraryHint}>Photos uploaded in Explore. Your other uploads remain in Creative Assets.</p>
-        {!ownerId ? <p>Sign in to see your saved images.</p> : uploads.isPending ? <p role="status">Loading your images…</p> : uploads.isError ? <p role="alert">Could not load your images. Use Refresh to try again.</p> : uploads.data?.length ? <div className={picker.libraryGrid}>{uploads.data.slice(0, pages * REFERENCE_IMAGE_PAGE_SIZE).map(asset => photo(asset.id, asset.thumbnailUrl ?? asset.url, `Use your image ${asset.fileName ?? asset.title}`, () => onSelectUpload(asset)))}</div> : <p>No uploaded photos yet. Use Upload photos to add one.</p>}
+        {!ownerId ? <p>Sign in to see your saved images.</p> : uploads.isPending ? <p role="status">Loading your images…</p> : uploads.isError ? <p role="alert">Could not load your images. Use Refresh to try again.</p> : uploads.data?.length ? <div className={picker.libraryGrid}>{uploads.data.slice(0, pages * REFERENCE_IMAGE_PAGE_SIZE).map((asset, index) => photo(asset.id, asset.thumbnailUrl ?? asset.url, `Use your image ${asset.fileName ?? asset.title}`, () => onSelectUpload(asset), false, index < 8))}</div> : <p>No uploaded photos yet. Use Upload photos to add one.</p>}
         {uploads.data && uploads.data.length > pages * REFERENCE_IMAGE_PAGE_SIZE ? <Button onClick={() => setPages(value => value + 1)}>Load more images</Button> : null}
       </Tabs.Panel>
       <Tabs.Panel value="influencers" className={picker.libraryPanel} aria-label="My Influencers">
         <p className={picker.libraryHint}>Created in Build AI influencer. Choose photos of the same person.</p>
-        {!ownerId ? <p>Sign in to see your influencers.</p> : influencers.isPending ? <p role="status">Loading your influencers…</p> : influencers.isError ? <p role="alert">Could not load your influencers. Use Refresh to try again.</p> : <div className={picker.libraryGrid}>{mergeCharacterHistoryPages(influencers.data?.pages ?? []).map((image, index) => photo(image.mediaAssetId, image.url, `Use saved influencer ${index + 1}`, () => onSelectInfluencer(image.mediaAssetId)))}</div>}
+        {!ownerId ? <p>Sign in to see your influencers.</p> : influencers.isPending ? <p role="status">Loading your influencers…</p> : influencers.isError ? <p role="alert">Could not load your influencers. Use Refresh to try again.</p> : <div className={picker.libraryGrid}>{mergeCharacterHistoryPages(influencers.data?.pages ?? []).map((image, index) => photo(image.mediaAssetId, image.url, `Use saved influencer ${index + 1}`, () => onSelectInfluencer(image.mediaAssetId), false, index < 8))}</div>}
         {influencers.hasNextPage ? <Button disabled={influencers.isFetchingNextPage} onClick={() => void influencers.fetchNextPage()}>Load more influencers</Button> : null}
         {influencers.isSuccess && !mergeCharacterHistoryPages(influencers.data?.pages ?? []).length ? <p>No saved influencers yet.</p> : null}
       </Tabs.Panel>
       <Tabs.Panel value="starting" className={picker.libraryPanel} aria-label="Starting frames">
         <p className={picker.libraryHint}>Upload an image or select a saved starting frame.</p>
         {frameUploads.library}
-        {!ownerId ? <p>Sign in to see your starting frames.</p> : frames.isPending ? <p role="status">Loading starting frames…</p> : frames.isError ? <p role="alert">Could not load your starting frames. Use Refresh to try again.</p> : frames.data?.length ? <div className={picker.libraryGrid}>{frames.data.map((frame, index) => photo(frame.assetId, frame.url, `Use starting frame ${index + 1}`, () => fetchRecentStartingFrame(frame, ownerId!), true))}</div> : !frameUploads.hasUploads ? <p>No starting frames yet.</p> : null}
+        {!ownerId ? <p>Sign in to see your starting frames.</p> : frames.isPending ? <p role="status">Loading starting frames…</p> : frames.isError ? <p role="alert">Could not load your starting frames. Use Refresh to try again.</p> : frames.data?.length ? <div className={picker.libraryGrid}>{frames.data.map((frame, index) => photo(frame.assetId, frame.url, `Use starting frame ${index + 1}`, () => fetchRecentStartingFrame(frame, ownerId!), true, index < 8))}</div> : !frameUploads.hasUploads ? <p>No starting frames yet.</p> : null}
       </Tabs.Panel>
       <Tabs.Panel value="catalog" className={picker.libraryPanel} aria-label="Vidmake images">
         <p className={picker.libraryHint}>Choose photos of the same person.</p>

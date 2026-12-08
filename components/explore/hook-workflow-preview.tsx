@@ -2750,7 +2750,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           ownerId={ownerId}
           localPreview={!generationEnabled}
           activeTab={railTab}
-          drawerMode={railTab === "viral" ? "viral" : "library"}
+          drawerMode="all"
+          viralLabel="Viral library"
           hideAudioTab
           onTabChange={(next) => {
             setRailTab(next);
@@ -2884,36 +2885,42 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         : clips.source?.title ?? sourcePreview?.name ?? null;
       const showTalkingHeadSceneToggle = !isCutoutWorkflow && activeAvatarMode !== "full" && !stageReadyVideoUrl;
 
-      const livingStage = (
-        <ExploreStagePreview
-          mode={isCutoutWorkflow ? "cutout" : "talking_head"}
-          readyVideoUrl={stageReadyVideoUrl}
-          readyVideoLabel={stageReadyVideoLabel}
-          presenterImageUrl={stagePresenterUrl}
-          presenterLabel={stagePresenterLabel}
-          demoMediaUrl={stageDemoUrl}
-          demoMediaKind={stageDemoKind}
-          demoMediaLabel={stageDemoLabel}
-          referencePosterUrl={autoReference?.posterUrl ?? null}
-          referenceTitle={autoReference?.title ?? null}
-          captionText={
-            !isCutoutWorkflow && talkingHeadStageScene === "demo"
-              ? demoScript
-              : instructions
-          }
-          showCaption={isCutoutWorkflow ? (cutoutStyle === "silent_reaction" || burnCaptions) : burnCaptions}
-          cutoutLayout={cutoutLayout}
-          cutoutSilent={isCutoutWorkflow && cutoutStyle === "silent_reaction"}
-          talkingHeadScene={showTalkingHeadSceneToggle ? talkingHeadStageScene : "hook"}
-          demoAudioLabel={demoAudioMode === "original" ? "Demo sound" : "AI voice"}
-          onClickEmptyViral={() => {
-            setRailTab("viral");
-            setCreateView("references");
-            setShowGenerationResults(false);
-            setDrawerOpen(true);
-          }}
-        />
+      const stagePreviewProps = {
+        mode: (isCutoutWorkflow ? "cutout" : "talking_head") as "cutout" | "talking_head",
+        readyVideoUrl: stageReadyVideoUrl,
+        readyVideoLabel: stageReadyVideoLabel,
+        presenterImageUrl: stagePresenterUrl,
+        presenterLabel: stagePresenterLabel,
+        demoMediaUrl: stageDemoUrl,
+        demoMediaKind: stageDemoKind,
+        demoMediaLabel: stageDemoLabel,
+        referencePosterUrl: autoReference?.posterUrl ?? null,
+        referenceTitle: autoReference?.title ?? null,
+        captionText:
+          !isCutoutWorkflow && talkingHeadStageScene === "demo"
+            ? demoScript
+            : instructions,
+        showCaption: isCutoutWorkflow ? (cutoutStyle === "silent_reaction" || burnCaptions) : burnCaptions,
+        cutoutLayout,
+        cutoutSilent: isCutoutWorkflow && cutoutStyle === "silent_reaction",
+        talkingHeadScene: (showTalkingHeadSceneToggle ? talkingHeadStageScene : "hook") as "hook" | "demo",
+        demoAudioLabel: demoAudioMode === "original" ? "Demo sound" : "AI voice",
+        onClickEmptyViral: () => {
+          setRailTab("viral");
+          setCreateView("references");
+          setShowGenerationResults(false);
+          setDrawerOpen(true);
+        },
+      };
+      const hasStagePreviewContent = Boolean(
+        isCutoutWorkflow ||
+          stageReadyVideoUrl ||
+          stagePresenterUrl ||
+          stageDemoUrl ||
+          autoReference?.posterUrl,
       );
+      const livingStage = <ExploreStagePreview {...stagePreviewProps} />;
+      const compactLivingStage = <ExploreStagePreview {...stagePreviewProps} variant="compact" />;
 
       const livingStageControls = isCutoutWorkflow && !stageReadyVideoUrl ? (
         <div
@@ -3014,8 +3021,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             steps={studioSteps}
             activeStepId={activeStepId}
             onJumpToStep={handleJumpToStep}
-            stage={section === "create" ? livingStage : undefined}
-            stageControls={section === "create" ? livingStageControls : undefined}
+            stage={section === "create" && hasStagePreviewContent ? livingStage : undefined}
+            compactStage={section === "create" && hasStagePreviewContent ? compactLivingStage : undefined}
+            stageControls={section === "create" && hasStagePreviewContent ? livingStageControls : undefined}
             railOpen={drawerOpen}
             onRailOpenChange={setDrawerOpen}
             activeDrawerSection={railTab === "viral" ? "viral" : "library"}

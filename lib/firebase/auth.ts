@@ -38,7 +38,14 @@ export function clearAuthSessionCookie() {
   if (typeof document === "undefined") {
     return;
   }
-  document.cookie = `${AUTH_SESSION_COOKIE_NAME}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax`;
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${AUTH_SESSION_COOKIE_NAME}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax${secure}`;
+}
+
+let explicitSignOutPending = false;
+
+export function hasActiveFirebaseSession(): boolean {
+  return Boolean(auth.currentUser || getEditRenderE2ETestUser());
 }
 
 export type AuthUser = {
@@ -347,18 +354,30 @@ export function listenToAuthState(
 
   // Token notifications also publish same-account profile/verification changes
   // after reload. Keep the SDK as the sole writer of the context's user state.
+  let lastSeenUid: string | null = auth.currentUser?.uid ?? null;
   return onIdTokenChanged(
     auth,
     (user) => {
       if (user) {
+        lastSeenUid = user.uid;
+        explicitSignOutPending = false;
         setAuthSessionCookie();
       } else {
+        if (lastSeenUid && !explicitSignOutPending) {
+          console.warn(
+            "[vidmake-auth] Signed-in session ended without explicit signOut; check browser storage/cookies or token revocation.",
+          );
+        }
+        lastSeenUid = null;
+        explicitSignOutPending = false;
         clearAuthSessionCookie();
       }
       onUser(user ? mapFirebaseUser(user) : null);
     },
     (error) => {
-      clearAuthSessionCookie();
+      if (!auth.currentUser) {
+        clearAuthSessionCookie();
+      }
       onError?.(error);
     },
   );
@@ -428,8 +447,14 @@ function getEditRenderE2ETestUser(): AuthUser | null {
 }
 
 export async function logout() {
+  explicitSignOutPending = true;
   clearAuthSessionCookie();
-  await signOut(auth);
+  try {
+    await signOut(auth);
+  } catch (error) {
+    explicitSignOutPending = false;
+    throw error;
+  }
 }
 
 async function linkEmailCredentialToUser(

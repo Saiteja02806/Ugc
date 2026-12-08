@@ -54,6 +54,7 @@ import {
   getCachedDetectedProductFit,
   hasTargetedProductFitItems,
   isReferenceFeedLocked,
+  prioritizeNewReferences,
   sortReferenceViews,
   subscribeDetectedProductFit,
   videoReferencePreview,
@@ -64,6 +65,7 @@ import {
 import { ReferenceFeedUpgrade } from "./reference-feed-upgrade";
 import { isPaidBillingPlan } from "@/lib/billing/policy";
 import { cn } from "@/lib/utils";
+import { imagePickerThumbnailUrl } from "@/lib/media/image-picker";
 import type { HookStartingFrameSelection } from "@/lib/explore/hook-keyframe-client";
 import type { StartingFrameSelection } from "@/lib/explore/uploaded-starting-frame";
 import { createLocalHookStartingFramePreviewRuntime, LOCAL_HOOK_PREVIEW_OWNER_ID } from "@/lib/explore/local-hook-starting-frame-preview";
@@ -399,9 +401,11 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
       return format === "hook" ? sortReferenceViews(filterReferenceViews(freePool, viewFilter), viewSort) : freePool;
     }
     const viewOrdered = format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
-    return creatorAccounts.selectedId
-      ? viewOrdered
-      : applyProductFitFeedOrder(viewOrdered, { detectedProductFit, focus: feedFocus });
+    if (creatorAccounts.selectedId) return viewOrdered;
+    const fitOrdered = applyProductFitFeedOrder(viewOrdered, { detectedProductFit, focus: feedFocus });
+    return format === "hook" && viewSort === "highest" && viewFilter === "all"
+      ? prioritizeNewReferences(fitOrdered)
+      : fitOrdered;
   }, [referenceData, creatorAccounts.selectedId, creatorAccounts.account, format, categories, canBrowseAllReferences, viewFilter, viewSort, detectedProductFit, feedFocus]);
   const hasLockedReferences = !canBrowseAllReferences && !creatorAccounts.selectedId && (isReferenceFeedLocked(user?.uid, format) || filterReferences(references, format, []).length > FREE_VIDEO_REFERENCE_LIMIT);
   const filterKey = `${format}:${creatorAccounts.selectedId ?? "all"}:${categories.join(":")}:${viewSort}:${viewFilter}:${feedFocus}:${detectedProductFit ?? "none"}:${canBrowseAllReferences}`;
@@ -915,10 +919,10 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
       ownerId={user?.uid ?? null}
       localPreview={localPreview}
       activeTab={libraryTab}
-      drawerMode={libraryTab === "viral" ? "viral" : "library"}
+      drawerMode="all"
       onTabChange={handleLibraryTabChange}
       viralContent={viralSection}
-      viralLabel="Viral"
+      viralLabel="Viral library"
       resultsContent={resultsSection}
       resultsLabel={resultLabel}
       resultsCount={selectedVideo ? 1 : undefined}
@@ -952,23 +956,29 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
       ? (savedOutput?.title ?? selectedVideo?.title ?? null)
       : null;
 
-  const livingStage = (
-    <ExploreStagePreview
-      mode={format}
-      readyVideoUrl={stageReadyVideoUrl}
-      readyVideoLabel={stageReadyVideoLabel}
-      presenterImageUrl={format !== "slideshow" ? (startingFrame?.url ?? null) : null}
-      presenterLabel={startingFrame ? "Starting frame" : null}
-      referencePosterUrl={reference?.posterUrl ?? null}
-      referenceVideoUrl={reference?.videoUrl ?? null}
-      referenceTitle={reference?.title ?? null}
-      captionText={format === "wall_text" && !reference ? "Your on-screen hook text appears live here" : null}
-      slideImageUrl={format === "slideshow" ? (stageSlides[clampedStageSlideIndex] ?? null) : null}
-      slideIndex={clampedStageSlideIndex}
-      slideTotal={stageSlides.length}
-      onClickEmptyViral={browseReferences}
-    />
+  const stagePreviewProps = {
+    mode: format,
+    readyVideoUrl: stageReadyVideoUrl,
+    readyVideoLabel: stageReadyVideoLabel,
+    presenterImageUrl: format !== "slideshow" ? (startingFrame?.url ?? null) : null,
+    presenterLabel: startingFrame ? "Starting frame" : null,
+    referencePosterUrl: reference?.posterUrl ?? null,
+    referenceVideoUrl: reference?.videoUrl ?? null,
+    referenceTitle: reference?.title ?? null,
+    captionText: format === "wall_text" && !reference ? "Your on-screen hook text appears live here" : null,
+    slideImageUrl: format === "slideshow" ? (stageSlides[clampedStageSlideIndex] ?? null) : null,
+    slideIndex: clampedStageSlideIndex,
+    slideTotal: stageSlides.length,
+    onClickEmptyViral: browseReferences,
+  };
+  const hasStagePreviewContent = Boolean(
+    stageReadyVideoUrl ||
+      (format !== "slideshow" && startingFrame?.url) ||
+      reference?.posterUrl ||
+      stageSlides.length > 0,
   );
+  const livingStage = <ExploreStagePreview {...stagePreviewProps} />;
+  const compactLivingStage = <ExploreStagePreview {...stagePreviewProps} variant="compact" />;
 
   const livingStageControls = format === "wall_text" && !stageReadyVideoUrl ? (
     <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -1001,7 +1011,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
               : "border border-border/75 opacity-75 hover:opacity-100",
           )}
         >
-          <img src={url} alt="" className="h-full w-full object-cover" />
+          <img src={imagePickerThumbnailUrl(url, 256) ?? url} alt="" width={40} height={48} decoding="async" className="h-full w-full object-cover" />
           <span className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 text-[10px] font-semibold text-white">
             {idx + 1}
           </span>
@@ -1050,8 +1060,9 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
         steps={studioSteps}
         activeStepId={activeStepId}
         onJumpToStep={handleJumpToStep}
-        stage={step === "create" ? livingStage : undefined}
-        stageControls={step === "create" ? livingStageControls : undefined}
+        stage={step === "create" && hasStagePreviewContent ? livingStage : undefined}
+        compactStage={step === "create" && hasStagePreviewContent ? compactLivingStage : undefined}
+        stageControls={step === "create" && hasStagePreviewContent ? livingStageControls : undefined}
         railOpen={drawerOpen}
         onRailOpenChange={setDrawerOpen}
         activeDrawerSection={libraryTab === "viral" ? "viral" : "library"}

@@ -22,14 +22,14 @@ const QUICK_START_ICONS = { studio: Sparkles, video: Video, image: ImageIcon, au
 /** Temporarily hide the 4 Quick start shortcut cards on /explore while keeping all destination tools intact. */
 export const SHOW_EXPLORE_QUICK_STARTS = false;
 export function ExploreWorkspace({ localPreview = false }: { localPreview?: boolean }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const subscription = useBillingSubscription();
   const isActivePaidUser = Boolean(
     user &&
     subscription.data?.isActive &&
     isPaidBillingPlan(subscription.data.planKey),
   );
-  const showUpgradeAction = !user || (Boolean(subscription.data) && !isActivePaidUser);
+  const showUpgradeAction = (!authLoading && !user) || (Boolean(subscription.data) && !isActivePaidUser);
 
   return (
     <section className={cn(scrollbars.surface, scrollbars.page, "min-h-dvh bg-background px-4 py-7 text-foreground sm:px-6 lg:px-8 lg:py-8")}>
@@ -50,7 +50,7 @@ export function ExploreWorkspace({ localPreview = false }: { localPreview?: bool
                 Upgrade
               </Link>
             ) : null}
-            {user ? null : (
+            {authLoading || user ? null : (
               <Link
                 href="/sign-in"
                 className="inline-flex h-9 items-center rounded-[10px] bg-foreground-strong px-3.5 text-sm font-semibold text-background transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"

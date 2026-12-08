@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Check, Flame, FolderOpen, X } from "lucide-react";
+import { ArrowLeft, Check, Flame, FolderOpen, Maximize2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { WorkflowNavigationButton } from "@/components/layout/workflow-navigation";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import scrollbars from "@/components/ui/quiet-scrollbar.module.css";
 import { cn } from "@/lib/utils";
 import styles from "./explore-studio-shell.module.css";
@@ -91,6 +92,7 @@ export function ExploreStudioShell({
   activeStepId,
   onJumpToStep,
   stage,
+  compactStage,
   stageControls,
   library,
   libraryLabel = "Library & Inspiration",
@@ -117,9 +119,11 @@ export function ExploreStudioShell({
   steps?: readonly ExploreStudioStepMeta[];
   activeStepId?: string;
   onJumpToStep?: (stepId: string) => void;
-  /** Left Living 9:16 Stage preview (sticky on desktop, compact above on mobile). */
+  /** Full 9:16 Stage preview (shown inside Expand modal in 2-column mode, or standalone when not docked). */
   stage?: ReactNode;
-  /** Tactile 1-row controls directly beneath the 9:16 stage (position pills, scene toggle, slide filmstrip). */
+  /** Compact docked preview strip placed at the top of the left Obsidian Composer card in Option A 2-column mode. */
+  compactStage?: ReactNode;
+  /** Tactile 1-row controls directly beneath/inside the stage (position pills, scene toggle, slide filmstrip). */
   stageControls?: ReactNode;
   library?: ReactNode;
   libraryLabel?: string;
@@ -140,6 +144,7 @@ export function ExploreStudioShell({
   void _unusedMobilePane;
   void _unusedOnMobilePaneChange;
   const [uncontrolledRailOpen, setUncontrolledRailOpen] = useState(defaultRailOpen);
+  const [expandedStageOpen, setExpandedStageOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const railOpen = controlledRailOpen ?? uncontrolledRailOpen;
@@ -171,6 +176,11 @@ export function ExploreStudioShell({
   );
 
   const hasLibrary = Boolean(library);
+  const desktopDocked =
+    hasLibrary &&
+    !fullFocus &&
+    (!activeStepId || activeStepId === "step-create" || activeStepId === "create");
+  const hasCompactStage = Boolean(compactStage) && !fullFocus;
   const hasStage = Boolean(stage) && !fullFocus;
 
   const phaseSwitcher =
@@ -207,6 +217,7 @@ export function ExploreStudioShell({
     <div
       data-studio-shell={activeFormat}
       data-rail-open={railOpen ? "true" : "false"}
+      data-desktop-docked={desktopDocked ? "true" : "false"}
       data-full-focus={fullFocus ? "true" : "false"}
       data-has-stage={hasStage ? "true" : "false"}
       data-workspace-root={dataWorkspaceRoot}
@@ -292,7 +303,7 @@ export function ExploreStudioShell({
               </button>
             </>
           ) : null}
-          {topBarActions}
+          {topBarActions ? <div className={styles.topBarActions}>{topBarActions}</div> : null}
         </div>
       </header>
 
@@ -301,15 +312,36 @@ export function ExploreStudioShell({
       <div className={styles.body}>
         <main className={styles.workflowPane} data-studio-workflow-pane>
           <div ref={scrollRef} className={cn(scrollbars.surface, styles.workflowScroll)}>
-            <div className={styles.studioGrid} data-has-stage={hasStage ? "true" : "false"}>
-              {hasStage ? (
-                <section aria-label="Live video preview" data-studio-stage className={styles.stageColumn}>
-                  {stage}
-                  {stageControls ? <div className={styles.stageControls}>{stageControls}</div> : null}
-                </section>
-              ) : null}
-              <div className={styles.ingredientsColumn} data-studio-ingredients>
-                {children}
+            <div className={styles.composerCard} data-studio-composer-card>
+              <div className={styles.studioGrid} data-has-stage={hasStage && !hasCompactStage ? "true" : "false"}>
+                {hasCompactStage ? (
+                  <section aria-label="Live video preview" data-studio-docked-preview className={styles.dockedStageBar}>
+                    <div className={styles.dockedStageMain}>
+                      {compactStage}
+                      {stageControls ? <div className={styles.dockedStageControls}>{stageControls}</div> : null}
+                    </div>
+                    {hasStage ? (
+                      <button
+                        type="button"
+                        data-studio-expand-preview
+                        onClick={() => setExpandedStageOpen(true)}
+                        className={styles.expandPreviewBtn}
+                        aria-label="Expand live preview"
+                      >
+                        <Maximize2 className="size-3.5" aria-hidden="true" />
+                        <span>Expand</span>
+                      </button>
+                    ) : null}
+                  </section>
+                ) : hasStage ? (
+                  <section aria-label="Live video preview" data-studio-stage className={styles.stageColumn}>
+                    {stage}
+                    {stageControls ? <div className={styles.stageControls}>{stageControls}</div> : null}
+                  </section>
+                ) : null}
+                <div className={styles.ingredientsColumn} data-studio-ingredients>
+                  {children}
+                </div>
               </div>
             </div>
           </div>
@@ -323,13 +355,13 @@ export function ExploreStudioShell({
               onClick={() => setRailOpen(false)}
             />
             <aside
-              role="dialog"
-              aria-modal="false"
+              role={desktopDocked ? "region" : "dialog"}
+              aria-modal={desktopDocked ? undefined : "false"}
               aria-label={libraryLabel}
               data-studio-library-pane
               className={styles.libraryPane}
             >
-              <div className="flex items-center justify-between px-4 pt-3 pb-1.5">
+              <div className={styles.drawerHeaderBar}>
                 <span className="text-sm font-semibold text-foreground-strong">{libraryLabel}</span>
                 <button
                   type="button"
@@ -345,6 +377,23 @@ export function ExploreStudioShell({
           </>
         ) : null}
       </div>
+
+      {hasStage && hasCompactStage ? (
+        <Dialog open={expandedStageOpen} onOpenChange={setExpandedStageOpen}>
+          <DialogContent className="w-[min(94vw,380px)] border-border/80 bg-card p-5">
+            <DialogTitle className="text-sm font-semibold text-foreground-strong">
+              Live preview · {pageTitle}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Expanded 9:16 live preview for {pageTitle}.
+            </DialogDescription>
+            <div className="mt-2 flex flex-col items-center gap-3">
+              {stage}
+              {stageControls ? <div className={styles.stageControls}>{stageControls}</div> : null}
+            </div>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

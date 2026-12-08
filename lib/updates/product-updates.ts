@@ -11,6 +11,7 @@ export type ProductUpdate = {
   title: string;
   headline?: string;
   summary: string;
+  cardSummary?: string;
   details: string;
   highlights: readonly string[];
   ctaLabel?: string;
@@ -37,6 +38,8 @@ export const PRODUCT_UPDATES: readonly ProductUpdate[] = [
     headline: "A fresh workspace & new Viral library.",
     summary:
       "We redesigned the entire Vidmake UI across every workflow and added a new Viral library packed with fresh hooks, talking heads, and cutout examples.",
+    cardSummary:
+      "A redesigned studio across every workflow, plus a new Viral library ready to recreate.",
     details:
       "Every Explore workflow now runs in a cleaner, faster 3-step studio with a live 9:16 preview stage, wider side-by-side editing and scheduling screens, and a dedicated Viral library loaded with fresh viral assets ready to recreate.",
     highlights: [

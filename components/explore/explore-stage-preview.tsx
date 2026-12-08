@@ -45,6 +45,8 @@ type ExploreStagePreviewProps = {
   /** Interactive empty-state triggers so clicking the stage feels alive. */
   onClickEmptyDemo?: () => void;
   onClickEmptyViral?: () => void;
+  /** Compact horizontal strip inside Option A's Left Composer Card vs full 9:16 modal stage. */
+  variant?: "full" | "compact";
   className?: string;
 };
 
@@ -89,11 +91,145 @@ export function ExploreStagePreview({
   slideLabel,
   onClickEmptyDemo,
   onClickEmptyViral,
+  variant = "full",
   className,
 }: ExploreStagePreviewProps) {
   const safeCaption = showCaption ? shortCaption(captionText) : "";
   const isSlideshow = mode === "slideshow";
   const frameAspect = isSlideshow ? "aspect-[3/4]" : "aspect-[9/16]";
+
+  if (variant === "compact") {
+    const thumbMediaUrl = readyVideoPosterUrl
+      ?? (isSlideshow ? slideImageUrl : null)
+      ?? (mode === "cutout" ? (demoMediaKind === "image" ? demoMediaUrl : null) ?? referencePosterUrl : null)
+      ?? (mode === "talking_head"
+        ? (talkingHeadScene === "demo"
+          ? ((demoMediaKind === "image" ? demoMediaUrl : null) ?? referencePosterUrl ?? presenterImageUrl)
+          : (presenterImageUrl ?? referencePosterUrl))
+        : (referencePosterUrl ?? presenterImageUrl));
+    const thumbVideoUrl = !thumbMediaUrl
+      ? (readyVideoUrl ?? (demoMediaKind === "video" ? demoMediaUrl : null) ?? referenceVideoUrl ?? null)
+      : null;
+
+    const cutoutPosLabel =
+      cutoutLayout === "bottom_left_fixed"
+        ? "Presenter bottom-left"
+        : cutoutLayout === "bottom_center_fixed"
+          ? "Presenter bottom-center"
+          : cutoutLayout === "center_to_bottom_left"
+            ? "Center → Left"
+            : cutoutLayout === "corner_hop"
+              ? "Corner hop"
+              : "Presenter bottom-right";
+
+    const compactPipPos =
+      cutoutLayout === "bottom_left_fixed"
+        ? "bottom-1 left-1"
+        : cutoutLayout === "bottom_center_fixed"
+          ? "bottom-1 left-1/2 -translate-x-1/2"
+          : "bottom-1 right-1";
+
+    const title =
+      readyVideoLabel
+      ?? referenceTitle
+      ?? (isSlideshow && slideTotal > 0 ? `Slide ${slideIndex + 1} of ${slideTotal}` : null)
+      ?? (demoMediaLabel ? demoMediaLabel : null)
+      ?? (mode === "cutout"
+        ? "Cutout preview"
+        : mode === "talking_head"
+          ? "Talking Head preview"
+          : mode === "wall_text"
+            ? "Text on screen preview"
+            : isSlideshow
+              ? "Slideshow preview"
+              : "Hook video preview");
+
+    const subtitle = readyVideoUrl
+      ? "Ready to edit or schedule"
+      : mode === "cutout"
+        ? `Live 9:16 cutout · ${cutoutPosLabel}`
+        : mode === "talking_head"
+          ? (talkingHeadScene === "demo"
+            ? `Part 2 · App demo (${demoAudioLabel ?? "AI voice"})`
+            : presenterLabel
+              ? `Part 1 · ${formatPresenterLabel(presenterLabel)}`
+              : "Live 9:16 talking-head preview")
+          : isSlideshow
+            ? (slideTotal > 0 ? `${slideTotal} slides · 3:4 preview` : "Pick a viral style to preview slides")
+            : presenterLabel
+              ? `9:16 preview · ${formatPresenterLabel(presenterLabel)}`
+              : "Live 9:16 preview";
+
+    return (
+      <div
+        data-explore-stage={mode}
+        data-stage-variant="compact"
+        data-cutout-pos={mode === "cutout" ? cutoutLayout : undefined}
+        className={cn("flex min-w-0 items-center gap-3", className)}
+      >
+        <div
+          className={cn(
+            "relative shrink-0 overflow-hidden rounded-[8px] border border-border/90 bg-background",
+            isSlideshow ? "h-[56px] w-[42px]" : "h-[64px] w-[38px]",
+          )}
+        >
+          {thumbMediaUrl ? (
+            <img
+              src={imagePickerThumbnailUrl(thumbMediaUrl, 256) ?? thumbMediaUrl}
+              alt={title}
+              width={52}
+              height={78}
+              decoding="async"
+              className="h-full w-full object-cover"
+            />
+          ) : thumbVideoUrl ? (
+            <video
+              key={thumbVideoUrl}
+              src={thumbVideoUrl}
+              muted
+              playsInline
+              preload="metadata"
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center text-muted">
+              {isSlideshow ? <Images className="size-4" aria-hidden="true" /> : <Film className="size-4" aria-hidden="true" />}
+            </div>
+          )}
+
+          {mode === "cutout" && presenterImageUrl && !readyVideoUrl ? (
+            <img
+              src={imagePickerThumbnailUrl(presenterImageUrl, 256) ?? presenterImageUrl}
+              alt={formatPresenterLabel(presenterLabel)}
+              width={22}
+              height={28}
+              decoding="async"
+              className={cn(
+                "absolute h-[28px] w-[22px] rounded-[5px] border border-white/75 object-cover shadow-md",
+                compactPipPos,
+              )}
+            />
+          ) : null}
+
+          {mode === "hook" && presenterImageUrl && referencePosterUrl && !readyVideoUrl ? (
+            <img
+              src={imagePickerThumbnailUrl(presenterImageUrl, 256) ?? presenterImageUrl}
+              alt={formatPresenterLabel(presenterLabel)}
+              width={18}
+              height={18}
+              decoding="async"
+              className="absolute bottom-1 left-1 size-[18px] rounded-full border border-white/80 object-cover shadow-sm"
+            />
+          ) : null}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-semibold leading-4 text-foreground-strong">{title}</p>
+          <p className="mt-0.5 truncate text-[11px] leading-4 text-muted">{subtitle}</p>
+        </div>
+      </div>
+    );
+  }
 
   // 1. Ready playable video takes center stage seamlessly across Compose -> Edit -> Schedule!
   if (readyVideoUrl && !isSlideshow) {

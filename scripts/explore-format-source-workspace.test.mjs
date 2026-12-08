@@ -39,7 +39,7 @@ function jumpStep(tree, stage) {
   button.props.onClick();
 }
 function clickRailTab(tree, label) {
-  const mapped = label === "References" ? "Viral" : label === "Your Slides" ? "Your slides" : label;
+  const mapped = label === "References" || label === "Viral" ? "Viral library" : label === "Your Slides" ? "Your slides" : label;
   const tab = nodes(tree).find(n => n.type === "button" && n.props?.role === "tab" && text(n).trim() === mapped);
   assert.ok(tab, `Expected library rail tab "${mapped}"`);
   tab.props.onClick();
@@ -145,6 +145,7 @@ function harness(format, query = "", { local = true, selected = video, catalogue
     "@/lib/explore/recreate-types": referenceTypes,
   "@/lib/explore/reference-pagination": pagination,
   "@/lib/explore/local-hook-starting-frame-preview": { LOCAL_HOOK_PREVIEW_OWNER_ID: "local-preview-owner", createLocalHookStartingFramePreviewRuntime: () => ({ generationDisabledReason: "Local source preview only" }) },
+  "@/lib/media/image-picker": { imagePickerThumbnailUrl: url => url },
   "@/lib/utils": { cn: (...values) => values.filter(Boolean).join(" ") },
   };
   const mod = load("components/explore/format-workspace.tsx", imports);

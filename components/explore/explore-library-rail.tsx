@@ -257,7 +257,7 @@ export function ExploreLibraryRail({
       ? [
           {
             id: "results" as const,
-            label: resultsLabel === "Your videos" ? "Generated" : resultsLabel,
+            label: resultsLabel,
             icon: <Sparkles className="size-3.5" aria-hidden="true" />,
             count: resultsCount,
           },

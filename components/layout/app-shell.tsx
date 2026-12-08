@@ -6,6 +6,7 @@ import {
   AppSidebar,
   type AppSidebarActiveKey,
 } from "@/components/layout/app-sidebar";
+import { ProductUpdatesCorner } from "@/components/updates/product-updates-corner";
 
 export function AppShell({
   activeKey,
@@ -30,6 +31,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="min-w-0 flex-1">{children}</div>
       </div>
+      <ProductUpdatesCorner />
     </main></WorkflowNavigationProvider></WorkspaceNavigationFeedback>
   );
 }

@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 type PricingCardProps = {
   allowanceView: PlanAllowanceView;
   billingInterval: BillingInterval;
+  isEmailUnverified?: boolean;
   isSubscriptionError?: boolean;
   isSubscriptionLoading: boolean;
   plan: PricingPlan;
@@ -43,6 +44,7 @@ type PricingCardProps = {
 export function PricingCard({
   allowanceView = "hooks",
   billingInterval,
+  isEmailUnverified = false,
   isSubscriptionError = false,
   isSubscriptionLoading,
   plan,
@@ -60,7 +62,18 @@ export function PricingCard({
   const actionInFlight = useRef(false);
   const actionController = useRef<AbortController | null>(null);
   useEffect(() => {
+    function handlePageShow(event: PageTransitionEvent) {
+      if (!event.persisted) {
+        return;
+      }
+      actionController.current?.abort();
+      actionController.current = null;
+      actionInFlight.current = false;
+      setActionState({ ownerId: user?.uid, working: false, error: null });
+    }
+    window.addEventListener("pageshow", handlePageShow);
     return () => {
+      window.removeEventListener("pageshow", handlePageShow);
       actionController.current?.abort();
       actionController.current = null;
       actionInFlight.current = false;
@@ -88,6 +101,7 @@ export function PricingCard({
   const action = resolvePricingPlanAction({
     authLoading: loading,
     billingInterval,
+    isEmailUnverified,
     isSubscriptionError,
     isSubscriptionLoading,
     plan,
@@ -107,6 +121,11 @@ export function PricingCard({
       return;
     }
 
+    if (action.destination === "verify-email") {
+      router.push("/verify-email");
+      return;
+    }
+
     if (action.destination === "workspace") {
       router.push("/explore");
       return;
@@ -118,33 +137,44 @@ export function PricingCard({
     setActionState({ ownerId: user?.uid, working: true, error: null });
 
     try {
-      const token = await withReadDeadline(() => getCurrentUserIdToken(user?.uid), controller.signal);
-
-      if (!token) {
-        throw new Error("Sign in again before continuing to billing.");
-      }
-
       const endpoint = action.destination === "portal"
         ? "/api/billing/portal"
         : "/api/billing/checkout";
-      // Bound headers AND body parsing. Never automatically replay a billing POST.
-      const { response, data } = await withReadDeadline(async (signal) => {
-        const response = await fetch(endpoint, {
-          signal,
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: action.destination === "portal"
-            ? undefined
-            : JSON.stringify({ billingInterval, planSlug: plan.slug }),
-        });
-        const data = (await response.json().catch(() => null)) as
-          | { checkoutUrl?: string; error?: string; portalUrl?: string }
-          | null;
-        return { response, data };
-      }, controller.signal, 30_000);
+      const submitBilling = async (forceRefresh: boolean) => {
+        const token = await withReadDeadline(
+          () => getCurrentUserIdToken(user?.uid, forceRefresh),
+          controller.signal,
+        );
+
+        if (!token) {
+          throw new Error("Sign in again before continuing to billing.");
+        }
+
+        // Bound headers AND body parsing. Never automatically replay a billing POST
+        // except on a rejected 401 token where the server never called Dodo.
+        return withReadDeadline(async (signal) => {
+          const response = await fetch(endpoint, {
+            signal,
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: action.destination === "portal"
+              ? undefined
+              : JSON.stringify({ billingInterval, planSlug: plan.slug }),
+          });
+          const data = (await response.json().catch(() => null)) as
+            | { checkoutUrl?: string; error?: string; portalUrl?: string }
+            | null;
+          return { response, data };
+        }, controller.signal, 30_000);
+      };
+
+      let { response, data } = await submitBilling(false);
+      if (response.status === 401 && !controller.signal.aborted) {
+        ({ response, data } = await submitBilling(true));
+      }
       const destination = data?.portalUrl ?? data?.checkoutUrl;
 
       if (!response.ok || !destination) {

@@ -9,6 +9,10 @@ import {
 export const runtime = "nodejs";
 
 export async function POST() {
+  if (process.env.NODE_ENV !== "development") {
+    return NextResponse.json({ error: "Not found", ok: false }, { status: 404 });
+  }
+
   const missing = getMissingStorageEnvVars();
 
   if (missing.length > 0) {

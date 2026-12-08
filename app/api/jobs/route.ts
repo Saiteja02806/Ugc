@@ -76,6 +76,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (process.env.NODE_ENV !== "development") {
+    return json({ ok: false, error: "Not found." }, 404);
+  }
+
   const auth = await authenticate(request, "create a job");
 
   if (auth.response) {

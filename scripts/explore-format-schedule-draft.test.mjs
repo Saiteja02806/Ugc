@@ -240,9 +240,9 @@ test("bottom action slots cover direct and pending workflows without altering sc
   const pending = read("components/explore/pending-schedule-panel.tsx");
   assert.match(pending, /footerTarget=\{active \? actionsTarget : null\}/);
   const talking = read("components/explore/hook-workflow-preview.tsx");
-  assert.match(talking, /actionContent=\{section === "schedule" \? <div ref=\{setScheduleActionsTarget\} data-schedule-action-slot/);
-  assert.match(talking, /footerTarget=\{section === "schedule" && !\(finish.pendingComposition && !finish.output\) \? scheduleActionsTarget : null\}/);
-  assert.match(talking, /<PendingExploreSchedulePanel owner=\{ownerId\} actionsTarget=\{scheduleActionsTarget\}/);
+  assert.match(talking, /footer=\{<div ref=\{setScheduleActionsTarget\} data-schedule-action-slot/);
+  assert.match(talking, /footerTarget=\{schedulePanelActive && !\(finish\.pendingComposition && !finish\.output\) \? scheduleActionsTarget : null\}/);
+  assert.match(talking, /<PendingExploreSchedulePanel[\s\S]*?owner=\{ownerId\}[\s\S]*?actionsTarget=\{scheduleActionsTarget\}/);
   const shared = read("components/explore/workflow-scheduling-panel.tsx");
   assert.doesNotMatch(shared, /actionsPosition|topActions/);
   assert.match(shared, /footerTarget \? createPortal\(footer, footerTarget\) : footer/);

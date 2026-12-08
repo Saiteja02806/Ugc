@@ -17,6 +17,7 @@ import {
 } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 export async function GET(request: Request) {
   try {

@@ -30,7 +30,7 @@ export type DodoProductConfig = {
 let dodoClient: DodoPayments | null = null;
 
 export function getDodoEnvironment(): "test_mode" | "live_mode" {
-  return process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode"
+  return process.env.DODO_PAYMENTS_ENVIRONMENT?.trim() === "live_mode"
     ? "live_mode"
     : "test_mode";
 }
@@ -97,16 +97,33 @@ export function resolveDodoProductId(
 export function resolveDodoProductConfig(
   productId: string,
 ): DodoProductConfig | null {
+  const normalizedProductId = productId.trim();
+  if (!normalizedProductId) {
+    return null;
+  }
+
+  const matches: Array<DodoProductConfig & { variableName: string }> = [];
+
   for (const planSlug of ["starter", "growth", "startup"] as const) {
     for (const billingInterval of ["monthly", "yearly"] as const) {
-      const configuredId = process.env[
-        getProductEnvironmentVariable(planSlug, billingInterval)
-      ]?.trim();
+      const variableName = getProductEnvironmentVariable(planSlug, billingInterval);
+      const configuredId = process.env[variableName]?.trim();
 
-      if (configuredId && configuredId === productId) {
-        return { billingInterval, planSlug, productId };
+      if (configuredId && configuredId === normalizedProductId) {
+        matches.push({ billingInterval, planSlug, productId: normalizedProductId, variableName });
       }
     }
+  }
+
+  if (matches.length > 1) {
+    throw new Error(
+      `Conflicting Dodo product configuration: ${matches.map((m) => m.variableName).join(" and ")}.`,
+    );
+  }
+
+  if (matches.length === 1) {
+    const { billingInterval, planSlug, productId: matchedId } = matches[0];
+    return { billingInterval, planSlug, productId: matchedId };
   }
 
   return null;
@@ -153,18 +170,18 @@ export async function createDodoCheckoutSession(
     params.planSlug,
     params.billingInterval,
   );
-  const customer = params.customerId
-    ? { customer_id: params.customerId }
-    : {
-        email: params.userEmail,
-        name:
-          params.userName ||
-          params.userEmail.split("@")[0] ||
-          "Vidmake customer",
-      };
-  const session = await getDodoClient().checkoutSessions.create({
+  const trimmedName = params.userName?.trim() || "";
+  const emailCustomer = trimmedName
+    ? { email: params.userEmail, name: trimmedName }
+    : { email: params.userEmail };
+  const buildPayload = (useCustomerId: boolean) => ({
     cancel_url: resolveCheckoutCancelUrl(params),
-    customer,
+    customer: useCustomerId && params.customerId
+      ? { customer_id: params.customerId }
+      : emailCustomer,
+    feature_flags: {
+      allow_customer_editing_email: false,
+    },
     metadata: {
       billing_interval: params.billingInterval,
       plan_slug: params.planSlug,
@@ -172,8 +189,34 @@ export async function createDodoCheckoutSession(
     },
     product_cart: [{ product_id: productId, quantity: 1 }],
     return_url: resolveDefaultReturnUrl(),
-    show_saved_payment_methods: Boolean(params.customerId),
-  }, { maxRetries: 0, timeout: 15_000 });
+    show_saved_payment_methods: Boolean(useCustomerId && params.customerId),
+  });
+
+  const client = getDodoClient();
+  let session;
+  try {
+    session = await client.checkoutSessions.create(
+      buildPayload(Boolean(params.customerId)),
+      { maxRetries: 0, timeout: 15_000 },
+    );
+  } catch (error) {
+    // Recover once if a stored customer_id belonged to test_mode or was deleted in Dodo.
+    if (
+      params.customerId &&
+      error instanceof DodoPayments.APIError &&
+      [400, 404, 422].includes(error.status ?? 0)
+    ) {
+      console.warn("Stored Dodo customer_id rejected during checkout; falling back to email customer.", {
+        status: error.status,
+      });
+      session = await client.checkoutSessions.create(
+        buildPayload(false),
+        { maxRetries: 0, timeout: 15_000 },
+      );
+    } else {
+      throw error;
+    }
+  }
 
   if (!session.checkout_url) {
     throw new Error("Dodo checkout response did not include a checkout URL.");

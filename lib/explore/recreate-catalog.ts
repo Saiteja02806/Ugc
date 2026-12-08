@@ -43,7 +43,24 @@ const importedItems = importedCatalog.mediaStatus === "published"
   ? [...importedCatalog.items, ...(slideshowAdditions.mediaStatus === "published" ? slideshowAdditions.items : []), ...(octoberSlideshows.mediaStatus === "published" ? octoberSlideshows.items : [])] as ImportedCatalogItem[]
   : [];
 
+const recreateCatalogCache = new Map<string, RecreateReference[]>();
+const archivedHookCatalogCache = new Map<string, RecreateReference[]>();
+
+function getCatalogCacheKey(suffix: string) {
+  return [
+    suffix,
+    isHookReferenceReleaseActive() ? "1" : "0",
+    process.env.GCP_STORAGE_BUCKET ?? "",
+    process.env.GOOGLE_CLOUD_STORAGE_BUCKET ?? "",
+    process.env.GCP_STORAGE_PUBLIC_BASE_URL ?? "",
+    process.env.GCS_PUBLIC_BASE_URL ?? "",
+  ].join("|");
+}
+
 export function getRecreateReferences(includeArchivedHooks = false): RecreateReference[] {
+  const cacheKey = getCatalogCacheKey(`recreate:${includeArchivedHooks ? "1" : "0"}`);
+  const cached = recreateCatalogCache.get(cacheKey);
+  if (cached) return [...cached];
   const hooks = getExploreHookVideos(includeArchivedHooks).map((item): RecreateReference => {
     const views = getHookReferenceViews(item.id, item.sourceUrl ?? item.instagramUrl);
     return {
@@ -96,7 +113,9 @@ export function getRecreateReferences(includeArchivedHooks = false): RecreateRef
       ...(effectivePrompt ? { generationPrompt: effectivePrompt } : {}),
     };
   });
-  return applyReferenceUploadBatches(references, uploadBatches.batches as ReferenceUploadBatch[]);
+  const resolved = applyReferenceUploadBatches(references, uploadBatches.batches as ReferenceUploadBatch[]);
+  recreateCatalogCache.set(cacheKey, resolved);
+  return [...resolved];
 }
 
 export function isKnownRecreateReferenceId(value: unknown) {
@@ -135,8 +154,13 @@ export async function getUnifiedRecreateReference(id: unknown): Promise<Recreate
 export function getArchivedHookReferences(): RecreateReference[] {
   // A gallery rollback must retain references used by already-saved creations.
   if (!getHookReferenceReleaseItems().length) return [];
+  const cacheKey = getCatalogCacheKey("archived-hooks");
+  const cached = archivedHookCatalogCache.get(cacheKey);
+  if (cached) return [...cached];
   const active = new Set(getRecreateReferences().map(item => item.id));
-  return getRecreateReferences(true).filter(item => item.format === "hook" && !active.has(item.id)).map(item => ({ ...item, archived: true }));
+  const resolved = getRecreateReferences(true).filter(item => item.format === "hook" && !active.has(item.id)).map(item => ({ ...item, archived: true as const }));
+  archivedHookCatalogCache.set(cacheKey, resolved);
+  return [...resolved];
 }
 
 /** Real source media for local visual review; never used by the authenticated API. */

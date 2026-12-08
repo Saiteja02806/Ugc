@@ -9,11 +9,14 @@ import {
 } from "@/lib/billing/dodo";
 import {
   processDodoSubscriptionEvent,
+  recordFailedDodoWebhookEvent,
   recordIgnoredDodoWebhookEvent,
+  resolveDodoWebhookUserId,
 } from "@/lib/billing/subscription-db";
 import { dispatchPaidTrendingPrebuild } from "@/lib/billing/paid-trending-prebuild-dispatch";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 const SUBSCRIPTION_EVENT_TYPES = new Set([
   "subscription.active",
@@ -83,6 +86,22 @@ export async function POST(request: Request) {
 
   try {
     if (!isSubscriptionEvent(event)) {
+      if (event.type === "payment.failed") {
+        const data = (event.data ?? {}) as unknown as Record<string, unknown>;
+        console.warn("Dodo payment failed webhook received:", {
+          currency: typeof data.currency === "string" ? data.currency : null,
+          errorCode: typeof data.error_code === "string" ? data.error_code : null,
+          errorMessage:
+            typeof data.error_message === "string"
+              ? data.error_message.slice(0, 300)
+              : null,
+          eventType: event.type,
+          paymentMethod:
+            typeof data.payment_method === "string" ? data.payment_method : null,
+          webhookId,
+        });
+      }
+
       await recordIgnoredDodoWebhookEvent({
         eventTimestamp: event.timestamp,
         eventType: event.type,
@@ -94,39 +113,60 @@ export async function POST(request: Request) {
       return NextResponse.json({ ignored: true, received: true });
     }
 
-    const product = resolveDodoProductConfig(event.data.product_id);
-    const userId = getMetadataString(event.data.metadata, "user_id");
+    const product = resolveDodoProductConfig(event.data.product_id ?? "");
+    const metadata =
+      event.data.metadata && typeof event.data.metadata === "object"
+        ? event.data.metadata
+        : {};
+    const customer =
+      event.data.customer && typeof event.data.customer === "object"
+        ? event.data.customer
+        : null;
+    const customerId =
+      typeof customer?.customer_id === "string" ? customer.customer_id.trim() : "";
+    const customerEmail =
+      typeof customer?.email === "string" ? customer.email.trim() : "";
+    const userId =
+      getMetadataString(metadata, "user_id") ??
+      getMetadataString(metadata, "userId") ??
+      getMetadataString(metadata, "firebaseUid") ??
+      (await resolveDodoWebhookUserId({
+        customerId,
+        subscriptionId: event.data.subscription_id,
+      }));
 
-    if (!product || !userId) {
+    if (!product || !userId || !customerId) {
       const reason = !product
         ? `Unknown Dodo product id: ${event.data.product_id}`
-        : "Subscription metadata is missing user_id.";
+        : !userId
+          ? "Subscription metadata is missing user_id and no existing account matched."
+          : "Subscription payload is missing customer_id.";
 
-      console.error("Dodo subscription event ignored:", {
+      console.error("Dodo subscription event could not be applied (returning 500 for retry):", {
         eventType: event.type,
         reason,
         webhookId,
       });
-      await recordIgnoredDodoWebhookEvent({
+      await recordFailedDodoWebhookEvent({
+        errorMessage: reason,
         eventTimestamp: event.timestamp,
         eventType: event.type,
         payload,
-        reason,
         webhookId,
       });
 
-      return NextResponse.json({ ignored: true, received: true });
+      return NextResponse.json({ error: reason }, { status: 500 });
     }
 
     const result = await processDodoSubscriptionEvent({
       billingInterval: product.billingInterval,
-      cancelAtPeriodEnd: event.data.cancel_at_next_billing_date,
+      cancelAtPeriodEnd: Boolean(event.data.cancel_at_next_billing_date),
       cancelledAt: event.data.cancelled_at ?? null,
-      customerEmail: event.data.customer.email,
-      customerId: event.data.customer.customer_id,
+      customerEmail,
+      customerId,
       eventTimestamp: event.timestamp,
       eventType: event.type,
-      metadata: event.data.metadata,
+      metadata,
       payload,
       periodEnd: event.data.next_billing_date ?? null,
       periodStart: event.data.previous_billing_date ?? null,
@@ -155,9 +195,18 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ received: true, result });
   } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Webhook processing failed";
     console.error("Dodo webhook processing error:", {
-      error: error instanceof Error ? error.message : "Webhook processing failed",
+      error: message,
       eventType: event.type,
+      webhookId,
+    });
+    await recordFailedDodoWebhookEvent({
+      errorMessage: message,
+      eventTimestamp: event.timestamp,
+      eventType: event.type,
+      payload,
       webhookId,
     });
     return NextResponse.json(
@@ -174,9 +223,12 @@ function isSubscriptionEvent(
 }
 
 function getMetadataString(
-  metadata: Record<string, unknown>,
+  metadata: Record<string, unknown> | null | undefined,
   key: string,
 ) {
+  if (!metadata || typeof metadata !== "object") {
+    return null;
+  }
   const value = metadata[key];
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }

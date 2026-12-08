@@ -17,7 +17,7 @@ export function WorkflowVideoSourceSection({ kind, selection, disabled = false, 
   return <section className={creation.sourceSection} aria-labelledby={heading} data-source-presentation={presentation}>
     <h2 id={heading} className={hideHeading ? "sr-only" : "text-sm font-medium"}>{label}</h2>
     {compactGenerate ? (
-      <div data-compact-video-source className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+      <div data-compact-video-source className="flex flex-wrap items-center justify-end gap-2 text-[11px] text-muted">
         <span>Have a finished video?</span>
         <span className="inline-flex items-center gap-2">
           <button
@@ -40,7 +40,7 @@ export function WorkflowVideoSourceSection({ kind, selection, disabled = false, 
         </span>
       </div>
     ) : (
-      <div className={creation.sourceModes} role="group" aria-label={`${label} source`}>
+      <div className={`${creation.sourceModes} max-w-[360px]`} role="group" aria-label={`${label} source`}>
         {presentation === "focused" ? <>
           <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode === "generate"} onClick={() => selection.setMode("generate")}>Generate</Button>
           <Button type="button" variant="ghost" disabled={disabled || selection.busy} aria-pressed={selection.mode !== "generate"} onClick={() => { if (selection.mode === "generate") selection.setMode("upload"); }}>Use video</Button>

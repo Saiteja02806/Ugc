@@ -27,7 +27,12 @@ export function assertAvailability(userId: string) {
 }
 async function generationAccess(userId: string): Promise<AudioGenerationAccess> {
   try {
-    const subscription = await getUserSubscription(userId, { strict: true, refreshCredits: false });
+    const subscription = await getUserSubscription(userId, {
+      strict: true,
+      refreshCredits: false,
+      initializeFreeCredits: false,
+      includeTrial: false,
+    });
     return hasAudioGenerationSubscription(subscription) ? "allowed" : "upgrade_required";
   } catch { return "unavailable"; }
 }
@@ -48,7 +53,7 @@ export async function getCatalogue(refresh = false): Promise<Catalogue> {
   if (loadingCatalogue) return loadingCatalogue;
   loadingCatalogue = (async () => {
     const [account, voices, defaultVoices, models] = await Promise.all([audioProvider.account(), audioProvider.voices(), audioProvider.voices("default"), audioProvider.models()]);
-    return catalogue = { expires: Date.now() + 60000, account, voices, defaults: new Set(defaultVoices.map(v => v.voice_id)), models };
+    return catalogue = { expires: Date.now() + 5 * 60_000, account, voices, defaults: new Set(defaultVoices.map(v => v.voice_id)), models };
   })();
   try { return await loadingCatalogue; } finally { loadingCatalogue = null; }
 }
@@ -105,21 +110,42 @@ export async function history(userId: string, requestKey?: string): Promise<Audi
 }
 export function invalidateAudioCatalogue() { catalogue=null; }
 export async function getAudioBootstrapForOwner(userId: string, options: {refresh?: boolean; refreshVerification?: boolean} = {}): Promise<AudioBootstrap> {
-    const planAccess = await generationAccess(userId);
-    let saved: AudioHistory = { assets: [], requests: [] }; let message: string | null = null; let storageReady = false;
-    try { saved = await history(userId); storageReady = privateAudioConfigured(); } catch (error) { message = error instanceof AudioError ? error.message : "Audio storage is unavailable."; }
     const configured = Boolean(getElevenLabsApiKey());
+    const storageEnvReady = privateAudioConfigured();
+    const shouldPrefetchCatalogue = configured && enabled() && storageEnvReady;
+    const [planAccess, historyOutcome, catalogueOutcome] = await Promise.all([
+      generationAccess(userId),
+      history(userId)
+        .then((data) => ({ ok: true as const, data }))
+        .catch((error: unknown) => ({ ok: false as const, error })),
+      shouldPrefetchCatalogue
+        ? getCatalogue(options.refresh === true)
+            .then((data) => ({ ok: true as const, data }))
+            .catch((error: unknown) => ({ ok: false as const, error }))
+        : Promise.resolve(null),
+    ]);
+    let saved: AudioHistory = { assets: [], requests: [] }; let message: string | null = null; let storageReady = false;
+    if (historyOutcome.ok) {
+      saved = historyOutcome.data;
+      storageReady = storageEnvReady;
+    } else {
+      message = historyOutcome.error instanceof AudioError ? historyOutcome.error.message : "Audio storage is unavailable.";
+    }
     let account: AudioAccount | null = null; let voices: AudioVoice[] = []; let models: AudioModel[] = [];
     let catalogueFailed = false;
-    if (configured && enabled() && storageReady) {
-      try {
-        const data = await getCatalogue(options.refresh === true); account = data.account; models = data.models;
-        const selected = await userVoices(userId, data, options.refreshVerification !== false); voices = selected.voices;
-        if (selected.verificationUpdated) saved = await history(userId);
-      }
-      catch (error) {
+    if (configured && enabled() && storageReady && catalogueOutcome) {
+      if (catalogueOutcome.ok) {
+        try {
+          const data = catalogueOutcome.data; account = data.account; models = data.models;
+          const selected = await userVoices(userId, data, options.refreshVerification !== false); voices = selected.voices;
+          if (selected.verificationUpdated) saved = await history(userId);
+        } catch (error) {
+          catalogueFailed = true;
+          message = error instanceof AudioError ? error.message : "The voice catalogue could not be loaded.";
+        }
+      } else {
         catalogueFailed = true;
-        message = error instanceof AudioError ? error.message : "The voice catalogue could not be loaded.";
+        message = catalogueOutcome.error instanceof AudioError ? catalogueOutcome.error.message : "The voice catalogue could not be loaded.";
       }
     }
     if (!enabled() || !configured) message = "Audio generation has not been connected yet.";

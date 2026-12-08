@@ -25,7 +25,7 @@ import { WorkflowCaptionEditor, type WorkflowCaptions } from "./workflow-caption
 const SUBTITLE_STYLES = SUBTITLE_STYLE_REGISTRY;
 
 /** Editing is separate from creation and scheduling; attachment ownership stays above. */
-export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSourceActions, demoAudioPlayback, onDemoAudioPlaybackChange, connected = false, options, onOptionsChange, ownerId, demoFramingEnabled = false, demoFraming = null, onDemoFramingChange, outputAspect = 9 / 16, editingBusy = false, demoFramingError = null, onDemoControlsOpen, captions, demoInPreview = false, backgroundMusic, demoSourceTiles = false, onChooseSavedDemo, demoSoundDetails = false, backgroundAudioSources, imageOverlaysSection, singleClipMode = false, alreadyHasBurnedCaptions = false }: {
+export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSourceActions, demoAudioPlayback, onDemoAudioPlaybackChange, connected = false, options, onOptionsChange, ownerId, demoFramingEnabled = false, demoFraming = null, onDemoFramingChange, outputAspect = 9 / 16, editingBusy = false, demoFramingError = null, onDemoControlsOpen, captions, demoInPreview = false, backgroundMusic, demoSourceTiles = false, onChooseSavedDemo, demoSoundDetails = false, backgroundAudioSources, imageOverlaysSection, singleClipMode = false, alreadyHasBurnedCaptions = false, hideDemoUploadCard = false, hideSubtitles = false }: {
   videoLabel: "Hook" | "Phone video" | "Talking head";
   demo: WorkflowAttachment;
   demoAudio: WorkflowAttachment;
@@ -57,6 +57,10 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
   singleClipMode?: boolean;
   /** True when the generated video already has burned-in captions from Create. */
   alreadyHasBurnedCaptions?: boolean;
+  /** Hides the duplicate Demo upload card when the preview workspace already provides demo upload/selection. */
+  hideDemoUploadCard?: boolean;
+  /** Temporarily hides the Subtitles section in Step 2 finishing settings. */
+  hideSubtitles?: boolean;
 }) {
   const [subtitleStyle, setSubtitleStyle] = useState<SubtitleStyle>("clean");
   const [subtitlePlacement, setSubtitlePlacement] = useState<"bottom" | "middle" | "top">("bottom");
@@ -85,12 +89,13 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
   </>;
 
   const hideDemoUpload = singleClipMode && !demo.asset;
+  const suppressDemoUpload = hideDemoUpload || hideDemoUploadCard;
   const showDemoAudioCard = !demoSoundDetails || Boolean(demoAudio.asset);
   return <section aria-label="Video finishing settings" className={creation.composition}>
-    <h2 className="sr-only">{hideDemoUpload ? "Edit video" : "Edit & add demo"}</h2>
-    <p className="sr-only">{hideDemoUpload ? "Add optional music, subtitles, or media pop-ups to your video." : "Keep your video on its own, or add a demo after it."}</p>
-    {!hideDemoUpload || demoInPreview || showDemoAudioCard ? <div className={creation.editMediaGrid}>
-      {!hideDemoUpload ? <section hidden={demoInPreview} aria-label="Demo upload" className={creation.uploadCard} data-selected={!!demo.asset} aria-busy={demo.loading} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+    <h2 className="sr-only">{suppressDemoUpload ? "Edit video" : "Edit & add demo"}</h2>
+    <p className="sr-only">{suppressDemoUpload ? "Add optional music or media pop-ups to your video." : "Keep your video on its own, or add a demo after it."}</p>
+    {!suppressDemoUpload || demoInPreview || showDemoAudioCard ? <div className={creation.editMediaGrid}>
+      {!suppressDemoUpload ? <section hidden={demoInPreview} aria-label="Demo upload" className={creation.uploadCard} data-selected={!!demo.asset} aria-busy={demo.loading} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
         event.preventDefault();
         const file = event.dataTransfer.files[0];
         if (file) void demo.choose(file);
@@ -226,7 +231,7 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
       </details>
     </section>
 
-    <section aria-label="Subtitles" className={creation.editGroup}>
+    {!hideSubtitles ? <section aria-label="Subtitles" className={creation.editGroup}>
       <details open className={creation.demoSoundDetails}>
         <summary onClick={event => { if (event.target instanceof Element && event.target.closest("button")) { event.preventDefault(); return; } event.preventDefault(); const details = event.currentTarget.parentElement; if (details && "open" in details) details.open = true; }}>Subtitles <FinishingSwitch label="Auto subtitles" checked={Boolean(connected && options?.subtitles)} disabled={!connected || !options || !onOptionsChange || editingBusy} describedBy={unavailableId} onToggle={connected && options && onOptionsChange ? () => onOptionsChange({ ...options, subtitles: !options.subtitles }) : undefined} /></summary>
         <div className="mt-3 space-y-3">
@@ -277,7 +282,7 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
       <p id={subtitleHelpId} className="sr-only">Selecting a style changes your draft only. These rendered examples use the same clip and transcript at Bottom position. Apply edits saves subtitles from your final audio. {EXPLORE_SUBTITLE_SCOPE_LABEL}, including both segments. This includes your {videoLabel.toLowerCase()} and demo together. Nothing is trimmed automatically. {connected ? "Turn on subtitles, generate captions and correct their words before preparing your final video." : "Choose a style and play its example. Rendering is not connected in this preview."}</p>
         </div>
       </details>
-    </section>
+    </section> : null}
     {imageOverlaysSection}
     <p id={unavailableId} className="sr-only">{connected ? backgroundMusic ? "Background music plays underneath the selected scope and keeps the original speech. Choose whole video or demo only, set its volume, then choose a library track or upload music. With no custom selection, On uses the approved default track. Off retains your selection. Remove music clears it." : "Off keeps original sound. On adds the approved default track underneath the hook and demo sound when you Apply edits. If the default is unavailable, Apply edits will explain this." : "Music and subtitle rendering are not connected in this local preview."}</p>
   </section>;

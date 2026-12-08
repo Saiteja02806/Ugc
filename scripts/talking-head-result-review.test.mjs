@@ -104,7 +104,8 @@ test("missing saved output metadata is omitted instead of borrowing current form
 
 test("Talking Head wires review to Demo once; other media modes and Phone keep existing paths",()=>{
   const source=read("components/explore/hook-workflow-preview.tsx");
-  assert.match(source,/<TalkingHeadResultReview generation=\{generationView \?\? undefined\} onContinue=\{\(\) => changeSection\("edit"\)\}/);
+  assert.equal((source.match(/<TalkingHeadResultReview\b/g)??[]).length,1,"mount only one inline TalkingHeadResultReview");
+  assert.match(source,/<TalkingHeadResultReview[\s\S]*?generation=\{generationView \?\? undefined\}[\s\S]*?onContinue=\{\(\) => openAndJumpToStep\("edit"\)\}/);
   assert.match(source,/const showTalkingHeadReview = selection.mode === "generate"/);
   assert.match(source,/source && !showTalkingHeadReview/);
   assert.doesNotMatch(source,/selectResult:.*setShowGenerationResults\(false\)/);

@@ -12,6 +12,7 @@ import {
 } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 export async function POST(request: NextRequest) {
   try {

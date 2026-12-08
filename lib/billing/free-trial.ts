@@ -3,10 +3,12 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { gatewayRetryFetch } from "@/lib/supabase/gateway-retry-fetch";
 
+import { selectActiveDodoSubscription } from "./complimentary-plan-policy";
 import {
   getActiveComplimentaryPlanGrant,
   resolveBillingAccess,
 } from "./complimentary-plan-grants";
+import { isPaidBillingPlan, type PaidBillingPlanKey } from "./policy";
 import {
   FREE_TRIAL_CONTENT_DAYS,
   FREE_TRIAL_DAILY_CONTENT_PIECES,
@@ -286,15 +288,18 @@ async function getActiveProductPlanAccess(userId: string) {
     );
   }
 
-  const activeSubscription = (subscriptionResult.data ?? []).find(
-    (subscription) => subscription.plan_key === "growth",
-  ) ?? subscriptionResult.data?.[0] ?? null;
+  const normalizedSubscriptions = (subscriptionResult.data ?? []).map(
+    (subscription) => ({
+      ...subscription,
+      plan_key: normalizeFreeTrialPaidPlanKey(subscription.plan_key),
+      status: "active",
+    }),
+  );
+  const activeSubscription = selectActiveDodoSubscription(normalizedSubscriptions);
   const dodoPlanKey =
-    activeSubscription?.plan_key === "growth"
-      ? "growth"
-      : activeSubscription?.plan_key === "starter"
-        ? "starter"
-        : null;
+    activeSubscription && isPaidBillingPlan(activeSubscription.plan_key)
+      ? activeSubscription.plan_key
+      : null;
   const access = resolveBillingAccess({
     complimentaryPlanKey: complimentaryGrant?.planKey ?? null,
     dodoPlanKey,
@@ -328,4 +333,20 @@ function positiveInteger(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? Math.trunc(value)
     : fallback;
+}
+
+function normalizeFreeTrialPaidPlanKey(value: unknown): PaidBillingPlanKey | "free" {
+  switch (typeof value === "string" ? value.trim().toLowerCase() : "") {
+    case "startup":
+      return "startup";
+    case "growth":
+    case "creator":
+    case "ultra_pro":
+      return "growth";
+    case "starter":
+    case "pro":
+      return "starter";
+    default:
+      return "free";
+  }
 }

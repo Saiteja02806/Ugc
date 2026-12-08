@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { WorkflowSchedulingPanel } from "@/components/explore/workflow-scheduling-panel";
 import { WorkflowConnectedAccounts } from "@/components/explore/workflow-connected-accounts";
@@ -19,13 +19,10 @@ import { isScheduleTimeRejected, isScheduleSubmissionRejected, SCHEDULE_TIME_REJ
 import { isScheduleAckMismatch, ScheduleAckMismatchError } from "@/lib/explore/schedule-ack";
 import styles from "@/components/explore/workflow-schedule-review.module.css";
 import { pollInForeground } from "@/lib/http/foreground-polling";
+export { useBackgroundScheduleAvailability } from "./use-background-schedule-availability";
 
 async function authorized(owner: string, url: string, init?: RequestInit) {
   return requestWorkflowSchedule({ token: () => getCurrentUserIdToken(owner), fetch }, url, init);
-}
-export function useBackgroundScheduleAvailability(owner: string | null, enabled: boolean) {
-  return useQuery({ queryKey: ["explore-background-scheduling", owner], enabled: enabled && !!owner, staleTime: 60000, retry: false,
-    queryFn: async () => { try { return (await authorized(owner!, "/api/explore/schedules?configOnly=1")).enabled === true; } catch { return false; } } });
 }
 
 /** Confirmation saves a durable render/schedule snapshot. Polling never POSTs. */

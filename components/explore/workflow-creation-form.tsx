@@ -157,7 +157,7 @@ function SettingField({ label, children }: { label: string; children: ReactNode 
 }
 
 export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, tile = false, layout = "tile", embedded = false, onStartingFrameSelect, onStartingFramePendingChange, onStartingFrameErrorChange, startingFrameMaxBytes }: {
-  creator: WorkflowAttachment; imageReferences?: WorkflowImageAttachment; ownerId?: string | null; tile?: boolean; layout?: "tile" | "row"; embedded?: boolean;
+  creator: WorkflowAttachment; imageReferences?: WorkflowImageAttachment; ownerId?: string | null; tile?: boolean; layout?: "tile" | "row" | "strip"; embedded?: boolean;
   onStartingFrameSelect?: (frame: StartingFrameSelection) => boolean | void;
   onStartingFramePendingChange?: (pending: boolean) => void; startingFrameMaxBytes: number;
   onStartingFrameErrorChange?: (error: string | null) => void;
@@ -172,11 +172,83 @@ export function TalkingHeadCreatorPicker({ creator, imageReferences, ownerId, ti
   const selected = CREATOR_REFERENCES.find((reference) => reference.src === creator.asset?.url);
   const label = selected ? `Creator ${CREATOR_REFERENCES.indexOf(selected) + 1}` : creator.asset ? "Custom creator" : "Creator";
   const isRow = layout === "row";
-  return <div className={isRow ? "w-full" : imagePreview.picker}>
-    {!isRow && images.length ? <><div className={imagePreview.images} data-count={images.length}>{images.map(image => <WorkflowReferencePreview key={image.url} url={image.url} name={image.name} disabled={creator.loading} onRemove={imageReferences ? () => imageReferences.removeImage(image.url) : creator.remove} />)}</div>{images.length > 1 ? <span className={imagePreview.count}>{images.length} images</span> : null}</> : null}
+  const isStrip = layout === "strip";
+  const quickCreators = CREATOR_REFERENCES.slice(0, 5);
+  const quickCreatorSrcs = new Set(quickCreators.map((ref) => ref.src));
+  const customSelectedImages = images.filter((image) => !quickCreatorSrcs.has(image.url));
+  return <div className={isRow || isStrip ? "w-full min-w-0" : imagePreview.picker}>
+    {!isRow && !isStrip && images.length ? <><div className={imagePreview.images} data-count={images.length}>{images.map(image => <WorkflowReferencePreview key={image.url} url={image.url} name={image.name} disabled={creator.loading} onRemove={imageReferences ? () => imageReferences.removeImage(image.url) : creator.remove} />)}</div>{images.length > 1 ? <span className={imagePreview.count}>{images.length} images</span> : null}</> : null}
     {imageReferences ? <input ref={uploadInput} type="file" multiple accept="image/png,image/jpeg,image/webp" className="hidden" aria-label="Add reference images" disabled={creator.loading || full} onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) void imageReferences.chooseFiles(files); }} /> : null}
     <Dialog open={open} onOpenChange={setOpen}>
-    {isRow ? (
+    {isStrip ? (
+      <div data-presenter-strip className="flex items-center gap-2 overflow-x-auto pb-0.5">
+        {customSelectedImages.map((image) => (
+          <div key={image.url} className="relative h-[86px] w-[68px] shrink-0 overflow-hidden rounded-xl border-2 border-foreground-strong bg-card">
+            <img src={imagePickerThumbnailUrl(image.url)} alt={image.name} className="h-full w-full object-cover" />
+            <button
+              type="button"
+              aria-label={`Remove ${image.name}`}
+              disabled={creator.loading}
+              onClick={imageReferences ? () => imageReferences.removeImage(image.url) : creator.remove}
+              className="absolute right-1 top-1 inline-flex size-5 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+            >
+              <X className="size-3" aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+        {quickCreators.map((reference, index) => {
+          const isPicked = images.some((image) => image.url === reference.src);
+          return (
+            <button
+              key={reference.id}
+              type="button"
+              disabled={creator.loading || (full && !isPicked)}
+              aria-pressed={isPicked}
+              aria-label={`Choose influencer ${index + 1}`}
+              onClick={() => {
+                const existing = images.find((image) => image.url === reference.src);
+                if (existing) {
+                  if (imageReferences) imageReferences.removeImage(existing.url);
+                  else creator.remove();
+                  return;
+                }
+                if (imageReferences && images.length > 0) {
+                  imageReferences.remove();
+                }
+                creator.chooseLibraryImage({ name: reference.fileName, url: reference.src });
+              }}
+              className={cn(
+                "relative h-[86px] w-[68px] shrink-0 overflow-hidden rounded-xl bg-card transition-all focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50",
+                isPicked
+                  ? "border-2 border-foreground-strong shadow-xs"
+                  : "border border-border/75 opacity-85 hover:border-foreground/35 hover:opacity-100",
+              )}
+            >
+              <img
+                src={reference.src}
+                alt=""
+                width={68}
+                height={86}
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+              {isPicked ? (
+                <span aria-hidden="true" className="absolute right-1 top-1 inline-flex size-4 items-center justify-center rounded-full bg-foreground-strong text-background shadow-xs">
+                  <Check className="size-2.5" strokeWidth={3} />
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+        <DialogTrigger render={<button type="button" disabled={creator.loading} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} aria-label={`Choose or upload influencer, currently ${creator.asset ? label : "none selected"}`} className="flex h-[86px] w-[72px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border/85 bg-card-muted/35 px-1.5 text-center text-muted transition-colors hover:border-foreground/40 hover:bg-card-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50" />}>
+          <span className="inline-flex size-7 items-center justify-center rounded-full border border-border/80 bg-card text-foreground">
+            <Plus className="size-3.5" aria-hidden="true" />
+          </span>
+          <span className="text-[11px] font-medium leading-3">Upload</span>
+        </DialogTrigger>
+      </div>
+    ) : isRow ? (
       <DialogTrigger render={<button type="button" disabled={creator.loading} aria-busy={creator.loading} data-state={creator.loading ? "loading" : creator.error ? "error" : creator.asset ? "selected" : "available"} title={creator.asset?.name ?? "Choose or upload an influencer"} aria-label={`Choose image, currently ${creator.asset ? label : "none selected"}`} className={cn("flex w-full items-center gap-2.5 px-2.5 text-left transition-colors hover:bg-card-muted/70 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50", embedded ? "h-[42px] rounded-t-[10px] bg-transparent" : "h-11 rounded-xl border border-border bg-card")} />}>
         {images.length ? (
           <>

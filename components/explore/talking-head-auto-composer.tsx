@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- Reference thumbnails come from local public posters or public storage URLs. */
 import { ArrowDown, ArrowUp, ChevronDown, Film, Image as ImageIcon, Pause, Play, Plus, RotateCcw, Sparkles, Subtitles, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { BlocksSpinner } from "@/components/ui/blocks-spinner";
 import { Button } from "@/components/ui/button";
@@ -60,7 +61,6 @@ import {
   getCutoutDemoPacingGuidance,
   getTalkingHeadAvatarMaxBackgroundItems,
   getTalkingHeadAvatarModeLabel,
-  getTalkingHeadReferenceFormatBadge,
   getTalkingHeadSceneSettingLabel,
   planAvatarBackgroundSlotDurations,
   resolveCutoutTargetDuration,
@@ -399,6 +399,10 @@ export type TalkingHeadAutoComposerProps = {
   onChangeReference: () => void;
   onClearReference: () => void;
   onCustomizeStartingFrame?: () => void;
+  /** When true, Cutout position is controlled by the 1-tap chips under the Living 9:16 Stage (full dropdown remains in Advanced). */
+  hideInlineCutoutPosition?: boolean;
+  /** Optional callback so switching Hook/Demo script part syncs the Living 9:16 Stage preview. */
+  onActiveScriptPartChange?: (part: "hook" | "demo" | "outro") => void;
   disabled?: boolean;
 };
 
@@ -482,6 +486,8 @@ export function TalkingHeadAutoComposer({
   onChangeReference,
   onClearReference,
   onCustomizeStartingFrame,
+  hideInlineCutoutPosition = false,
+  onActiveScriptPartChange,
   disabled = false,
 }: TalkingHeadAutoComposerProps) {
   const scriptId = useId();
@@ -631,6 +637,7 @@ export function TalkingHeadAutoComposer({
       modelOptions.some((option) => option.value === "wan_3_0"),
   );
 
+  const queryClient = useQueryClient();
   const [source, setSource] = useState<ScriptSource | null>(null);
   const [business, setBusiness] = useState<BusinessSummary | null>(null);
   const [remixEnabled, setRemixEnabled] = useState(false);
@@ -704,25 +711,42 @@ export function TalkingHeadAutoComposer({
     if (!ownerId) return;
     if (!reference && !usesStructuredDemoComposer) return;
 
+    let cancelled = false;
     const controller = new AbortController();
+    const referenceKey = reference?.id ?? "__scratch__";
+    const query = reference
+      ? `referenceId=${encodeURIComponent(reference.id)}&mode=sections`
+      : "mode=sections";
+
     void (async () => {
       try {
-        const token = await getCurrentUserIdToken(ownerId);
-        if (!token || controller.signal.aborted) return;
-        const query = reference
-          ? `referenceId=${encodeURIComponent(reference.id)}&mode=sections`
-          : "mode=sections";
-        const response = await fetch(`/api/explore/talking-head-script?${query}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: "no-store",
-          signal: controller.signal,
+        const data = await queryClient.fetchQuery({
+          queryKey: ["talking-head-script-source", ownerId, referenceKey],
+          staleTime: scriptReloadTick > 0 ? 0 : 2 * 60_000,
+          gcTime: 30 * 60_000,
+          retry: false,
+          queryFn: async () => {
+            const token = await getCurrentUserIdToken(ownerId);
+            if (!token) return null;
+            const response = await fetch(`/api/explore/talking-head-script?${query}`, {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: "no-store",
+              signal: controller.signal,
+            });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || !payload?.ok) {
+              throw new Error(payload?.message || "Could not load script source.");
+            }
+            return payload as {
+              ok: true;
+              source?: ScriptSource | null;
+              business?: BusinessSummary | null;
+              enabled?: boolean;
+              requiresUpgrade?: boolean;
+            };
+          },
         });
-        const data = await response.json().catch(() => null);
-        if (controller.signal.aborted) return;
-        if (!response.ok || !data?.ok) {
-          setSource(null);
-          return;
-        }
+        if (cancelled || controller.signal.aborted || !data) return;
         setBusiness(data.business ?? null);
         setRemixEnabled(data.enabled === true);
         setRemixRequiresUpgrade(data.requiresUpgrade === true);
@@ -798,14 +822,20 @@ export function TalkingHeadAutoComposer({
           onOutroScriptChangeRef.current?.(loadedSource.outroText.trim());
         }
       } catch {
+        if (!cancelled && !controller.signal.aborted) {
+          setSource(null);
+        }
         // Keep the spoken script textarea usable even if transcript lookup fails.
       } finally {
-        if (!controller.signal.aborted) setLoadingScript(false);
+        if (!cancelled && !controller.signal.aborted) setLoadingScript(false);
       }
     })();
 
-    return () => controller.abort();
-  }, [ownerId, draftId, reference, usesStructuredDemoComposer, activeAvatarMode, scriptReloadTick]);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [ownerId, draftId, reference, usesStructuredDemoComposer, activeAvatarMode, scriptReloadTick, queryClient]);
 
   const useMultiSectionRemix = Boolean(
     source?.unified ||
@@ -2235,101 +2265,105 @@ export function TalkingHeadAutoComposer({
     >
       <h2 className="sr-only">{isCutoutWorkflow ? "Create Cutout explainer" : "Create Talking Head"}</h2>
 
-      {/* 1. Compact Selected Video Header (only shown after clicking Recreate on a reference) */}
-      {reference ? (
-        <div
-          data-talking-head-selected-reference={reference.id}
-          className="flex items-center gap-2 rounded-[10px] border border-border/65 bg-card-muted/40 px-2 py-1.5"
-        >
-          <div className="relative h-10 w-7 shrink-0 overflow-hidden rounded-md bg-background ring-1 ring-inset ring-foreground/10">
-            {reference.posterUrl ? (
-              <img
-                src={reference.posterUrl}
-                alt={reference.title}
-                className="h-full w-full object-cover"
-              />
+      {/* 1. Compact Selected Video Pill + Sound Mode Toggle on ONE tidy row */}
+      {(reference || (showSourceAudioToggle && sourceAudioMotionSpec)) ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {reference ? (
+              <div
+                data-talking-head-selected-reference={reference.id}
+                className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/70 bg-card px-2 py-1 pr-1.5"
+              >
+                <div className="relative size-6 shrink-0 overflow-hidden rounded-full bg-background ring-1 ring-inset ring-foreground/10">
+                  {reference.posterUrl ? (
+                    <img
+                      src={reference.posterUrl}
+                      alt={reference.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : null}
+                </div>
+                <div className="flex min-w-0 items-center gap-1.5 text-xs">
+                  <span className="max-w-[165px] truncate font-semibold text-foreground-strong">
+                    {reference.title}
+                  </span>
+                  <span className="hidden truncate text-[11px] tabular-nums text-muted sm:inline">
+                    · {reference.durationSeconds.toFixed(1)}s
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-0.5 pl-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={onChangeReference}
+                    className="h-6 rounded-full px-2 text-[11px] text-muted hover:text-foreground"
+                  >
+                    Change
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={disabled}
+                    aria-label="Clear selected Talking Head reference"
+                    onClick={onClearReference}
+                    className="size-6 rounded-full text-muted hover:text-foreground"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {showSourceAudioToggle && sourceAudioMotionSpec ? (
+              <div
+                data-talking-head-source-audio-toggle
+                role="group"
+                aria-label="Talking head sound mode"
+                className="inline-flex shrink-0 items-center rounded-lg border border-border/70 bg-card-muted/60 p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={isSourceAudioMotion}
+                  data-source-audio-mode="original_sound"
+                  onClick={() => onSourceAudioModeChange!("original_sound")}
+                  className={cn(
+                    "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2.5 font-medium transition-colors",
+                    isSourceAudioMotion
+                      ? "bg-card text-foreground-strong shadow-xs"
+                      : "text-muted hover:text-foreground",
+                  )}
+                >
+                  <span>Original sound</span>
+                  <span className="text-[10.5px] tabular-nums opacity-75">· 1 cr/s</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={!isSourceAudioMotion}
+                  data-source-audio-mode="custom_script"
+                  onClick={() => {
+                    sourceAudioPreviewRef.current?.pause();
+                    setSourceAudioPreviewPlaying(false);
+                    onSourceAudioModeChange!("custom_script");
+                  }}
+                  className={cn(
+                    "inline-flex h-7 items-center justify-center rounded-md px-2.5 font-medium transition-colors",
+                    !isSourceAudioMotion
+                      ? "bg-card text-foreground-strong shadow-xs"
+                      : "text-muted hover:text-foreground",
+                  )}
+                >
+                  Custom script
+                </button>
+              </div>
             ) : null}
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-foreground-strong">
-              {reference.title}
-            </p>
-            <p className="mt-0.5 truncate text-[11px] tabular-nums text-muted">
-              {getTalkingHeadReferenceFormatBadge(reference.workflowRecipe, reference.silentDemo, reference.script?.blueprint?.cutoutStyle)} · {reference.durationSeconds.toFixed(1)}s
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={disabled}
-              onClick={onChangeReference}
-              className="h-7 px-2 text-xs text-muted hover:text-foreground"
-            >
-              Change
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={disabled}
-              aria-label="Clear selected Talking Head reference"
-              onClick={onClearReference}
-              className="size-7 text-muted hover:text-foreground"
-            >
-              <X className="size-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
-      ) : null}
 
-      {/* 1b. Simple Sound Mode Toggle (Original sound vs Custom script) + 1-line Hook Audio Preview */}
-      {showSourceAudioToggle && sourceAudioMotionSpec ? (
-        <div className="space-y-2">
-          <div
-            data-talking-head-source-audio-toggle
-            role="group"
-            aria-label="Talking head sound mode"
-            className="grid grid-cols-2 rounded-[10px] border border-border/65 bg-card-muted/60 p-0.5 text-xs"
-          >
-            <button
-              type="button"
-              disabled={disabled}
-              aria-pressed={isSourceAudioMotion}
-              data-source-audio-mode="original_sound"
-              onClick={() => onSourceAudioModeChange!("original_sound")}
-              className={cn(
-                "inline-flex h-7 items-center justify-center gap-1 rounded-[8px] px-2 font-medium transition-colors",
-                isSourceAudioMotion
-                  ? "bg-card text-foreground-strong shadow-xs"
-                  : "text-muted hover:text-foreground",
-              )}
-            >
-              <span>Original sound</span>
-              <span className="text-[10.5px] tabular-nums opacity-75">· 1 cr/s</span>
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-pressed={!isSourceAudioMotion}
-              data-source-audio-mode="custom_script"
-              onClick={() => {
-                sourceAudioPreviewRef.current?.pause();
-                setSourceAudioPreviewPlaying(false);
-                onSourceAudioModeChange!("custom_script");
-              }}
-              className={cn(
-                "inline-flex h-7 items-center justify-center rounded-[8px] px-2 font-medium transition-colors",
-                !isSourceAudioMotion
-                  ? "bg-card text-foreground-strong shadow-xs"
-                  : "text-muted hover:text-foreground",
-              )}
-            >
-              Custom script
-            </button>
-          </div>
-          {isSourceAudioMotion ? (
+          {showSourceAudioToggle && sourceAudioMotionSpec && isSourceAudioMotion ? (
             <div
               data-talking-head-source-audio-preview
               className="space-y-1.5 rounded-[10px] border border-border/65 bg-card-muted/35 px-2.5 py-2"
@@ -2391,7 +2425,7 @@ export function TalkingHeadAutoComposer({
           data-cutout-style-toggle
           role="group"
           aria-label="Cutout style"
-          className="grid grid-cols-2 rounded-[10px] border border-border/65 bg-card-muted/60 p-0.5 text-xs"
+          className="inline-grid w-full max-w-[280px] grid-cols-2 rounded-[10px] border border-border/65 bg-card-muted/60 p-0.5 text-xs"
         >
           {(
             [
@@ -2421,37 +2455,19 @@ export function TalkingHeadAutoComposer({
         </div>
       ) : null}
 
-      {/* 2. Unified Presenter Block (Influencer + Voice in one calm hairline card) */}
-      <section aria-label="Influencer and voice references" className="space-y-1.5">
-        <span className="block text-xs font-semibold text-foreground-strong">Presenter</span>
-        <div
-          data-talking-head-presenter-card
-          className="divide-y divide-border/60 rounded-[10px] border border-border/65 bg-card-muted/40"
-        >
-          <TalkingHeadCreatorPicker
-            creator={creator}
-            imageReferences={creator}
-            ownerId={ownerId}
-            layout="row"
-            embedded
-            startingFrameMaxBytes={getVideoReferencePolicy(isSourceAudioMotion ? "kling_motion_control" : model).maxImageBytes}
-          />
+      {/* 2. Tactile Presenter Strip (Real face portrait tiles + compact inline Voice pill) */}
+      <section aria-label="Influencer and voice references" className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Presenter</span>
           {isSourceAudioMotion ? null : isSilentReactionCutout ? (
             <div
               data-cutout-silent-reaction-row
-              className="flex h-[42px] items-center justify-between gap-2 px-2.5 text-xs"
+              className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-card px-2.5 py-1 text-xs"
             >
-              <span className="flex min-w-0 items-center gap-2 text-muted">
-                <span
-                  aria-hidden="true"
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border/70 bg-card text-muted"
-                >
-                  <VolumeX className="size-3.5" />
-                </span>
-                <span className="truncate font-medium text-foreground">
-                  Silent emotion reaction
-                </span>
-                <span className="shrink-0 text-[11px] text-muted">· No voice</span>
+              <span className="flex items-center gap-1.5 text-muted">
+                <VolumeX className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="font-medium text-foreground">Silent reaction</span>
+                <span className="text-[11px] text-muted">· No voice</span>
               </span>
               {reference?.pairedAudio && onUsePairedAudioChange ? (
                 (() => {
@@ -2494,25 +2510,39 @@ export function TalkingHeadAutoComposer({
               ) : null}
             </div>
           ) : isAvatar6 && onVoiceIdChange ? (
-            <TalkingHeadVoicePicker
-              ownerId={ownerId}
-              value={voiceId}
-              onChange={onVoiceIdChange}
-              disabled={disabled}
-              embedded
-            />
+            <div className="min-w-[180px] max-w-[260px] rounded-full border border-border/75 bg-card">
+              <TalkingHeadVoicePicker
+                ownerId={ownerId}
+                value={voiceId}
+                onChange={onVoiceIdChange}
+                disabled={disabled}
+                embedded
+              />
+            </div>
           ) : (
-            <WorkflowAudioReference
-              audio={audio}
-              audioLabel="Talking head audio"
-              audioMode={audioMode}
-              onAudioModeChange={onAudioModeChange}
-              ownerId={ownerId}
-              layout="row"
-              embedded
-              model={model}
-            />
+            <div className="min-w-[180px] max-w-[260px] rounded-full border border-border/75 bg-card">
+              <WorkflowAudioReference
+                audio={audio}
+                audioLabel="Talking head audio"
+                audioMode={audioMode}
+                onAudioModeChange={onAudioModeChange}
+                ownerId={ownerId}
+                layout="row"
+                embedded
+                model={model}
+              />
+            </div>
           )}
+        </div>
+        <div data-talking-head-presenter-card className="min-w-0">
+          <TalkingHeadCreatorPicker
+            creator={creator}
+            imageReferences={creator}
+            ownerId={ownerId}
+            layout="strip"
+            embedded
+            startingFrameMaxBytes={getVideoReferencePolicy(isSourceAudioMotion ? "kling_motion_control" : model).maxImageBytes}
+          />
         </div>
 
         {creator.loading || audio.loading ? (
@@ -2848,7 +2878,7 @@ export function TalkingHeadAutoComposer({
       ) : (
       <div className={cn(creation.instructionsField, "gap-1.5")} data-talking-head-blueprint-generator>
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor={activeTextareaId} className="text-xs font-semibold text-foreground-strong">
+          <label htmlFor={activeTextareaId} className="text-[11px] font-semibold uppercase tracking-wider text-muted">
             Script
           </label>
           {isCutoutWorkflow && onTargetDurationChange ? (
@@ -3028,15 +3058,19 @@ export function TalkingHeadAutoComposer({
 
         {hasMultiPartScript ? (
           <div className="space-y-1.5">
+            {/* Unified compact proportional video timeline & section switcher (replaces redundant stacked Hook/Demo + 7s/13s bars) */}
             <div
               data-talking-head-script-sections
+              data-talking-head-timeline-bar
               role="tablist"
               aria-label="Script sections"
-              className="grid rounded-lg border border-border/60 bg-card-muted/60 p-0.5"
-              style={{ gridTemplateColumns: `repeat(${scriptSectionTabs.length}, minmax(0, 1fr))` }}
+              className="flex h-8 w-full max-w-[380px] items-stretch overflow-hidden rounded-lg border border-border/75 bg-card-muted/60 p-0.5"
             >
-              {scriptSectionTabs.map((tab) => {
+              {scriptSectionTabs.map((tab, idx) => {
                 const selected = visibleScriptPart === tab.id;
+                const seg = multiPartTimelineSegments?.find((s) => s.id === tab.id);
+                const weight = seg ? Math.max(3, Math.min(18, seg.seconds || 5)) : 1;
+                const secLabel = seg && seg.seconds > 0 ? `${seg.seconds.toFixed(0)}s` : "";
                 return (
                   <button
                     key={tab.id}
@@ -3045,70 +3079,40 @@ export function TalkingHeadAutoComposer({
                     aria-selected={selected}
                     disabled={disabled}
                     data-script-section-tab={tab.id}
-                    onClick={() => setActiveScriptPart(tab.id)}
+                    style={{ flexGrow: weight, flexBasis: 0 }}
+                    title={
+                      seg?.originalAudio
+                        ? `${tab.label}: ${seg.seconds > 0 ? `${seg.seconds.toFixed(1)}s` : "upload clip"} with demo's own sound (0 credits)`
+                        : seg?.freeVoiceover
+                          ? `${tab.label}: ~${seg.seconds.toFixed(0)}s voiceover (0 credits)`
+                          : secLabel
+                            ? `${tab.label}: ~${secLabel} on-camera`
+                            : tab.label
+                    }
+                    onClick={() => {
+                      setActiveScriptPart(tab.id);
+                      onActiveScriptPartChange?.(tab.id);
+                    }}
                     className={cn(
-                      "inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors",
+                      "inline-flex min-w-[82px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors",
+                      idx > 0 && !selected && "border-l border-border/40",
                       selected
-                        ? "bg-card text-foreground-strong shadow-xs"
-                        : "text-muted hover:text-foreground",
+                        ? "bg-foreground-strong text-background shadow-xs"
+                        : !tab.filled
+                          ? "text-amber-500 hover:text-amber-400"
+                          : "text-muted hover:text-foreground",
                     )}
                   >
-                    <span>{tab.label}</span>
-                    {tab.filled ? (
-                      <span
-                        aria-hidden="true"
-                        className="size-1.5 rounded-full bg-primary"
-                      />
+                    <span className="truncate">{tab.label}</span>
+                    {secLabel ? (
+                      <span className={cn("text-[11px]", selected ? "opacity-80" : "opacity-65")}>
+                        {secLabel}
+                      </span>
                     ) : null}
                   </button>
                 );
               })}
             </div>
-            {multiPartTimelineSegments ? (
-              <div
-                data-talking-head-timeline-bar
-                aria-label="Video structure timeline"
-                className="flex h-[22px] w-full items-stretch gap-1"
-              >
-                {multiPartTimelineSegments.map((seg) => {
-                  const weight = Math.max(3, seg.seconds || 4);
-                  const active = visibleScriptPart === seg.id;
-                  return (
-                    <button
-                      key={seg.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => setActiveScriptPart(seg.id)}
-                      style={{ flexGrow: weight, flexBasis: 0 }}
-                      title={
-                        seg.originalAudio
-                          ? `${seg.label}: ${seg.seconds > 0 ? `${seg.seconds.toFixed(1)}s` : "upload clip"} at 1× normal speed with demo's own audio (0 credits)`
-                          : seg.freeVoiceover
-                            ? `${seg.label}: ~${seg.seconds.toFixed(0)}s voiceover (0 credits — only on-camera speaking uses credits)`
-                            : `${seg.label}: ~${seg.seconds.toFixed(0)}s on-camera`
-                      }
-                      className={cn(
-                        "flex min-w-0 items-center justify-center gap-1 overflow-hidden rounded-md border px-1.5 text-[10px] font-medium tabular-nums transition-colors",
-                        !seg.filled
-                          ? "border-dashed border-amber-500/45 bg-amber-500/5 text-amber-600 dark:text-amber-300"
-                          : seg.freeVoiceover
-                            ? active
-                              ? "border-emerald-500/55 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700/90 dark:text-emerald-300/90"
-                            : active
-                              ? "border-primary/50 bg-primary/10 text-primary"
-                              : "border-border/60 bg-card-muted/50 text-muted hover:text-foreground",
-                      )}
-                    >
-                      <span className="truncate">
-                        {seg.label}
-                        {seg.seconds > 0 ? ` ${seg.seconds.toFixed(0)}s` : ""}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
             {activeAvatarMode === "cutout" ? (
               <p className="text-[11px] leading-4 text-muted">
                 Starts centered during Hook, then moves to the corner for Walkthrough.
@@ -3243,7 +3247,7 @@ export function TalkingHeadAutoComposer({
               placeholder={
                 activeAvatarMode === "cutout"
                   ? "Walkthrough narration over your demo slides (optional)…"
-                  : "Voiceover narrated over your app demo…"
+                  : "Optional AI voiceover over your app demo (or pick Use demo’s sound below)…"
               }
               className={cn(
                 creation.prompt,
@@ -3588,95 +3592,95 @@ export function TalkingHeadAutoComposer({
           data-talking-head-background-media
           className="space-y-1.5"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="whitespace-nowrap text-xs font-semibold text-foreground-strong">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-muted">
               {activeAvatarMode === "cutout" ? "Background demo" : "App demo"}
             </span>
-            {backgroundMedia.length > 0 ? (
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="text-[11px] tabular-nums text-muted">
-                  {backgroundMedia.length} {backgroundMedia.length === 1 ? "item" : "items"}
-                </span>
-                {backgroundMedia.length < maxBackgroundItems ? (
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => bgFileInputRef.current?.click()}
-                    aria-label="Add demo file"
-                    title="Add demo video or screenshot"
-                    className="inline-flex h-6 items-center gap-0.5 rounded-md border border-border/70 bg-card px-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-card-muted disabled:opacity-50"
-                  >
-                    <Plus className="size-3" aria-hidden="true" />
-                    <span>Add</span>
-                  </button>
-                ) : null}
-                {onChooseSavedBackground && backgroundMedia.length < maxBackgroundItems ? (
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={onChooseSavedBackground}
-                    className="inline-flex h-6 items-center rounded-md border border-border/70 bg-card px-1.5 text-[11px] font-medium text-muted transition-colors hover:bg-card-muted hover:text-foreground disabled:opacity-50"
-                  >
-                    Saved demos
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          {!isSourceAudioMotion && (demoOnlyBeatSync || isSilentReactionCutout) && onDemoAudioModeChange ? (
-            <div className="space-y-1">
-              <div
-                className="flex flex-wrap items-center justify-between gap-1.5 rounded-[10px] border border-border/60 bg-card-muted/35 px-2.5 py-1.5"
-                data-talking-head-demo-audio-toggle
-              >
-                <span className="text-[11px] font-medium text-foreground">
-                  {isSilentReactionCutout ? "Demo sound" : "Demo audio"}
-                </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {!isSourceAudioMotion && (demoOnlyBeatSync || isSilentReactionCutout) && onDemoAudioModeChange ? (
                 <div
-                  role="group"
-                  aria-label={isSilentReactionCutout ? "Demo sound" : "Demo audio"}
-                  className="inline-flex items-center rounded-md border border-border/70 bg-card-muted/70 p-0.5 text-[11px]"
+                  className="inline-flex items-center gap-1.5"
+                  data-talking-head-demo-audio-toggle
                 >
-                  <button
-                    type="button"
-                    disabled={disabled || remixBusy}
-                    aria-pressed={demoAudioMode !== "original"}
-                    onClick={() => onDemoAudioModeChange("voiceover")}
-                    className={cn(
-                      "rounded px-2 py-0.5 font-medium transition-colors",
-                      demoAudioMode !== "original"
-                        ? "bg-card text-foreground-strong shadow-xs"
-                        : "text-muted hover:text-foreground",
-                    )}
+                  <span className="text-[11px] text-muted">
+                    {isSilentReactionCutout ? "Sound (optional):" : "Demo voice (optional):"}
+                  </span>
+                  <div
+                    role="group"
+                    aria-label={isSilentReactionCutout ? "Demo sound" : "Demo audio"}
+                    className="inline-flex items-center rounded-md border border-border/70 bg-card-muted/70 p-0.5 text-[11px]"
                   >
-                    {isSilentReactionCutout ? "Off" : "AI voice"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={disabled || remixBusy}
-                    aria-pressed={demoAudioMode === "original"}
-                    onClick={() => {
-                      if (demoOnlyBeatSync && syncLinesToDemo) setSyncLinesToDemo(false);
-                      onDemoAudioModeChange("original");
-                    }}
-                    className={cn(
-                      "rounded px-2 py-0.5 font-medium transition-colors",
-                      demoAudioMode === "original"
-                        ? "bg-card text-foreground-strong shadow-xs"
-                        : "text-muted hover:text-foreground",
-                    )}
-                  >
-                    Use demo’s sound
-                  </button>
+                    <button
+                      type="button"
+                      disabled={disabled || remixBusy}
+                      aria-pressed={demoAudioMode !== "original"}
+                      onClick={() => onDemoAudioModeChange("voiceover")}
+                      className={cn(
+                        "rounded px-2 py-0.5 font-medium transition-colors",
+                        demoAudioMode !== "original"
+                          ? "bg-card text-foreground-strong shadow-xs"
+                          : "text-muted hover:text-foreground",
+                      )}
+                    >
+                      {isSilentReactionCutout ? "Off" : "AI voice"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={disabled || remixBusy}
+                      aria-pressed={demoAudioMode === "original"}
+                      onClick={() => {
+                        if (demoOnlyBeatSync && syncLinesToDemo) setSyncLinesToDemo(false);
+                        onDemoAudioModeChange("original");
+                      }}
+                      className={cn(
+                        "rounded px-2 py-0.5 font-medium transition-colors",
+                        demoAudioMode === "original"
+                          ? "bg-card text-foreground-strong shadow-xs"
+                          : "text-muted hover:text-foreground",
+                      )}
+                    >
+                      Use demo’s sound
+                    </button>
+                  </div>
                 </div>
-              </div>
-              {isSilentReactionCutout && !reference?.pairedAudio && demoAudioMode !== "original" ? (
-                <p data-silent-reaction-audio-hint className="px-0.5 text-[11px] leading-4 text-muted">
-                  No reference music — turn on Use demo’s sound or add music in Edit.
-                </p>
+              ) : null}
+              {backgroundMedia.length > 0 ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="text-[11px] tabular-nums text-muted">
+                    {backgroundMedia.length} {backgroundMedia.length === 1 ? "item" : "items"}
+                  </span>
+                  {backgroundMedia.length < maxBackgroundItems ? (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => bgFileInputRef.current?.click()}
+                      aria-label="Add demo file"
+                      title="Add demo video or screenshot"
+                      className="inline-flex h-6 items-center gap-0.5 rounded-md border border-border/70 bg-card px-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-card-muted disabled:opacity-50"
+                    >
+                      <Plus className="size-3" aria-hidden="true" />
+                      <span>Add</span>
+                    </button>
+                  ) : null}
+                  {onChooseSavedBackground && backgroundMedia.length < maxBackgroundItems ? (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={onChooseSavedBackground}
+                      className="inline-flex h-6 items-center rounded-md border border-border/70 bg-card px-1.5 text-[11px] font-medium text-muted transition-colors hover:bg-card-muted hover:text-foreground disabled:opacity-50"
+                    >
+                      Saved demos
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
             </div>
+          </div>
+
+          {!isSourceAudioMotion && isSilentReactionCutout && !reference?.pairedAudio && demoAudioMode !== "original" ? (
+            <p data-silent-reaction-audio-hint className="px-0.5 text-[11px] leading-4 text-muted">
+              No reference music — turn on Use demo’s sound or add music in Edit.
+            </p>
           ) : null}
 
           <input
@@ -3697,7 +3701,7 @@ export function TalkingHeadAutoComposer({
               <span data-talking-head-demo-required className="sr-only">
                 App demo media is required.
               </span>
-              <div className="flex h-10 items-center justify-between gap-2 rounded-[10px] border border-dashed border-border/80 bg-card-muted/35 px-2.5">
+              <div className="inline-flex h-10 w-fit max-w-full items-center gap-2.5 rounded-[10px] border border-dashed border-border/80 bg-card-muted/35 px-3">
                 <button
                   type="button"
                   disabled={disabled}
@@ -4224,12 +4228,12 @@ export function TalkingHeadAutoComposer({
       ) : null}
       </div>
 
-      {/* 5. Compact Influencer Position (with mini 9:16 icons) + Versions + Clean Advanced Drawer */}
+      {/* 5. Compact Versions + Advanced Disclosure Row (no 750px stretched bars) */}
       {!isSourceAudioMotion ? (
-      <section aria-label="Video settings" className="space-y-2.5">
-        {isCutoutWorkflow && onCutoutLayoutChange ? (
-          <div className={creation.settingField} data-cutout-layout-picker>
-            <span className="text-xs font-semibold text-foreground-strong">Influencer position</span>
+      <section aria-label="Video settings" className="space-y-2">
+        {isCutoutWorkflow && !hideInlineCutoutPosition && onCutoutLayoutChange ? (
+          <div className={cn(creation.settingField, "max-w-[360px]")} data-cutout-layout-picker>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Influencer position</span>
             <AiStudioSettingSelect
               fieldLayout="classic"
               ariaLabel="Influencer position on screen"
@@ -4249,108 +4253,93 @@ export function TalkingHeadAutoComposer({
           </div>
         ) : null}
 
-        {usesStructuredDemoComposer && !isSilentReactionCutout && onApplyScriptVariants ? (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground-strong">Versions</span>
-              <div
-                role="group"
-                aria-label="Number of versions to generate"
-                className="inline-flex rounded-lg border border-border/70 bg-card-muted/60 p-0.5"
-              >
-                {([1, 3] as const).map((countOption) => {
-                  const selected = countOption === 3 ? generationSettings.quantity >= 3 : generationSettings.quantity < 3;
-                  return (
-                    <button
-                      key={countOption}
-                      type="button"
-                      disabled={disabled || remixBusy}
-                      aria-pressed={selected}
-                      data-script-version-count={countOption}
-                      onClick={() => {
-                        onGenerationSettingsChange({ quantity: countOption });
-                        if (scriptVariants.length > 1 && onGenerateAllVariantsChange) {
-                          onGenerateAllVariantsChange(countOption === 3);
-                        }
-                      }}
-                      className={cn(
-                        "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                        selected
-                          ? "bg-card text-foreground-strong shadow-xs"
-                          : "text-muted hover:text-foreground",
-                      )}
-                    >
-                      {countOption === 1 ? "1 version" : "3 versions"}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            {generationSettings.quantity >= 3 && scriptVariants.length < 2 ? (
-              <div
-                data-duplicate-batch-warning
-                role="note"
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-4 text-foreground"
-              >
-                <span>3 takes of the same script.</span>
-                {ownerId && remixEnabled && !remixRequiresUpgrade ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {usesStructuredDemoComposer && !isSilentReactionCutout && onApplyScriptVariants ? (
+            <div
+              role="group"
+              aria-label="Number of versions to generate"
+              className="inline-flex h-8 shrink-0 items-center rounded-lg border border-border/70 bg-card-muted/60 p-0.5"
+            >
+              {([1, 3] as const).map((countOption) => {
+                const selected = countOption === 3 ? generationSettings.quantity >= 3 : generationSettings.quantity < 3;
+                return (
                   <button
+                    key={countOption}
                     type="button"
                     disabled={disabled || remixBusy}
+                    aria-pressed={selected}
+                    data-script-version-count={countOption}
                     onClick={() => {
-                      void handleGenerateBlueprintVersions(3);
+                      onGenerationSettingsChange({ quantity: countOption });
+                      if (scriptVariants.length > 1 && onGenerateAllVariantsChange) {
+                        onGenerateAllVariantsChange(countOption === 3);
+                      }
                     }}
-                    className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      selected
+                        ? "bg-card text-foreground-strong shadow-xs"
+                        : "text-muted hover:text-foreground",
+                    )}
                   >
-                    <Sparkles className="size-3" aria-hidden="true" />
-                    Write 3 distinct scripts
+                    {countOption === 1 ? "1 version" : "3 versions"}
                   </button>
-                ) : remixRequiresUpgrade ? (
-                  <a
-                    href="/pricing"
-                    className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
-                  >
-                    <Sparkles className="size-3" aria-hidden="true" />
-                    Upgrade to write 3 scripts
-                  </a>
-                ) : (
-                  <span className="text-muted">Click ✨ above to write 3 distinct scripts.</span>
-                )}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+                );
+              })}
+            </div>
+          ) : null}
 
-        <details
-          data-talking-head-advanced-settings
-          className="group rounded-[10px] border border-border/65 bg-card-muted/40"
-        >
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-foreground">
-            <span>Advanced</span>
-            <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
-              <span className="truncate">
-                {isSilentReactionCutout
-                  ? `Silent reaction · ${cutoutEndsAtSplit ? "Exits after hook" : "Stays on screen"} · ${cutoutOutline ? "White outline on" : "White outline off"}`
-                  : isCutoutWorkflow
-                    ? `${activeModelLabel} · ${cutoutOutline ? "White outline on" : "White outline off"} · ${burnCaptions ? "Captions on" : "Captions off"}${
-                        isAvatar6 && activeVoicePace !== 1 ? ` · ${activeVoicePace}×` : ""
-                      }`
-                  : isReapiDemoVideo
-                    ? `${activeModelLabel} · ${generationSettings.resolution} · Demo sound`
-                  : isAvatar6 || isMagi2Cutout
-                    ? `${activeModelLabel} · ${activeAvatarMode === "cutout" ? `${shortCutoutLabel} · ` : ""}${burnCaptions ? "Captions on" : "Captions off"}${
-                        isAvatar6 && activeVoicePace !== 1 ? ` · ${activeVoicePace}×` : ""
-                      }`
-                    : `${activeModelLabel} · ${generationSettings.duration}s · ${soundOn ? "Sound on" : "Muted"}`}
+          <details
+            data-talking-head-advanced-settings
+            className="group w-fit max-w-full rounded-lg border border-border/65 bg-card-muted/40 open:w-full"
+          >
+            <summary className="flex h-8 cursor-pointer list-none items-center justify-between gap-2 px-3 text-xs font-medium text-foreground">
+              <span>Advanced</span>
+              <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
+                <span className="truncate">
+                  {isSilentReactionCutout
+                    ? `Silent · ${cutoutEndsAtSplit ? "Exits after hook" : "Stays on screen"} · ${cutoutOutline ? "Outline on" : "Outline off"}`
+                    : isCutoutWorkflow
+                      ? `${activeModelLabel} · ${cutoutOutline ? "Outline on" : "Outline off"} · ${burnCaptions ? "Captions on" : "Captions off"}${
+                          isAvatar6 && activeVoicePace !== 1 ? ` · ${activeVoicePace}×` : ""
+                        }`
+                    : isReapiDemoVideo
+                      ? `${activeModelLabel} · ${generationSettings.resolution} · Demo sound`
+                    : isAvatar6 || isMagi2Cutout
+                      ? `${activeModelLabel} · ${activeAvatarMode === "cutout" ? `${shortCutoutLabel} · ` : ""}${burnCaptions ? "Captions on" : "Captions off"}${
+                          isAvatar6 && activeVoicePace !== 1 ? ` · ${activeVoicePace}×` : ""
+                        }`
+                      : `${activeModelLabel} · ${generationSettings.duration}s · ${soundOn ? "Sound on" : "Muted"}`}
+                </span>
+                <ChevronDown
+                  className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
               </span>
-              <ChevronDown
-                className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
-                aria-hidden="true"
-              />
-            </span>
-          </summary>
+            </summary>
 
           <div className="space-y-3 border-t border-border/50 px-3 pb-3 pt-2.5">
+            {isCutoutWorkflow && hideInlineCutoutPosition && onCutoutLayoutChange ? (
+              <div className={creation.settingField} data-cutout-layout-picker>
+                <span className="text-xs font-medium text-muted">Influencer position</span>
+                <AiStudioSettingSelect
+                  fieldLayout="classic"
+                  ariaLabel="Influencer position on screen"
+                  disabled={disabled}
+                  value={cutoutLayout}
+                  onChange={(val) => handleCutoutLayoutSelect(val as CutoutAvatarLayout)}
+                  options={CUTOUT_AVATAR_LAYOUTS.map((layoutOpt) => ({
+                    value: layoutOpt,
+                    icon: <CutoutLayoutMiniIcon layout={layoutOpt} />,
+                    description: getCutoutLayoutOptionDescription(layoutOpt),
+                    label:
+                      layoutOpt === "bottom_right_fixed"
+                        ? "Bottom-right (default)"
+                        : getCutoutAvatarLayoutLabel(layoutOpt),
+                  }))}
+                />
+              </div>
+            ) : null}
             {!isSilentReactionCutout && modelOptions.length > 1 ? (
               <div className={creation.settingField}>
                 <span className="text-xs font-medium text-muted">Model</span>
@@ -4746,6 +4735,39 @@ export function TalkingHeadAutoComposer({
             ) : null}
           </div>
         </details>
+        </div>
+        {usesStructuredDemoComposer && !isSilentReactionCutout && onApplyScriptVariants && generationSettings.quantity >= 3 && scriptVariants.length < 2 ? (
+          <div
+            data-duplicate-batch-warning
+            role="note"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-4 text-foreground"
+          >
+            <span>3 takes of the same script.</span>
+            {ownerId && remixEnabled && !remixRequiresUpgrade ? (
+              <button
+                type="button"
+                disabled={disabled || remixBusy}
+                onClick={() => {
+                  void handleGenerateBlueprintVersions(3);
+                }}
+                className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline disabled:opacity-50"
+              >
+                <Sparkles className="size-3" aria-hidden="true" />
+                Write 3 distinct scripts
+              </button>
+            ) : remixRequiresUpgrade ? (
+              <a
+                href="/pricing"
+                className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
+              >
+                <Sparkles className="size-3" aria-hidden="true" />
+                Upgrade to write 3 scripts
+              </a>
+            ) : (
+              <span className="text-muted">Click ✨ above to write 3 distinct scripts.</span>
+            )}
+          </div>
+        ) : null}
       </section>
       ) : null}
     </section>

@@ -132,8 +132,23 @@ export function SettingsWorkspace() {
   const [billingError, setBillingError] = useState<string | null>(null);
   const [activeSection, setActiveSection] =
     useState<SettingsSectionId>("account");
-  const subscriptionQuery = useBillingSubscription();
+  const subscriptionQuery = useBillingSubscription({
+    freshOnMount: true,
+    refreshOnFocus: true,
+  });
   const subscription = subscriptionQuery.data;
+
+  useEffect(() => {
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) {
+        setIsOpeningBilling(false);
+      }
+    }
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
 
   useEffect(() => {
     function syncSectionFromLocation() {
@@ -192,7 +207,7 @@ export function SettingsWorkspace() {
     setBillingError(null);
 
     try {
-      const token = await getCurrentUserIdToken();
+      const token = await getCurrentUserIdToken(user?.uid);
 
       if (!token) {
         throw new Error("Sign in again before opening billing.");

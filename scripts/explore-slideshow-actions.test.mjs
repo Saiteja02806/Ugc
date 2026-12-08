@@ -28,26 +28,58 @@ function expression(component, attribute, bindings) {
 
 function scheduleNavigation(slideshowSaving, slideshowUploadBusy) {
   const actions = [];
-  const callback = expression("Tabs.Root", "onValueChange", {
-    step: "edit", format: "slideshow", slideshowSaving, slideshowUploadBusy,
+  const jump = workspaceCode("handleJumpToStep", [], {
+    format: "slideshow", slideshowSaving, slideshowUploadBusy,
     setEditExpanded: value => actions.push(["expanded", value]),
     setStep: value => actions.push(["step", value]),
+    setStepOpen: next => actions.push(["stepOpen", typeof next === "function" ? next({ create: false, edit: false, schedule: false }) : next]),
     revealOnMobile: value => actions.push(["pane", value]),
     requestSchedule: () => { throw new Error("Slideshow navigation cannot prepare a video"); },
   });
-  callback("schedule");
+  jump("step-schedule");
+  return actions;
+}
+
+function scheduleAccordionNavigation(slideshowSaving, slideshowUploadBusy) {
+  const actions = [];
+  const toggle = workspaceCode("handleScheduleStepOpenChange", [], {
+    format: "slideshow", slideshowSaving, slideshowUploadBusy, step: "edit", stepOpen: { create: true, edit: true, schedule: false },
+    setEditExpanded: value => actions.push(["expanded", value]),
+    setStep: value => actions.push(["step", value]),
+    setSyncedStep: value => actions.push(["syncedStep", value]),
+    setStepOpen: next => actions.push(["stepOpen", typeof next === "function" ? next({ create: false, edit: false, schedule: false }) : next]),
+    requestSchedule: () => { throw new Error("Slideshow navigation cannot prepare a video"); },
+  });
+  toggle(true);
   return actions;
 }
 
 for (const state of [{ slideshowSaving: true, slideshowUploadBusy: false }, { slideshowSaving: false, slideshowUploadBusy: true }]) {
   test(`slideshow ${state.slideshowSaving ? "output upload/save" : "reference upload"} blocks direct Schedule navigation and review`, () => {
     assert.deepEqual(scheduleNavigation(state.slideshowSaving, state.slideshowUploadBusy), []);
+    assert.deepEqual(scheduleAccordionNavigation(state.slideshowSaving, state.slideshowUploadBusy), []);
     assert.equal(expression("FormatSchedulePanel", "pendingSource", { source: { busy: false }, format: "slideshow", ...state }), true);
   });
 }
 
 test("a settled slideshow can enter Schedule without invoking video preparation", () => {
-  assert.deepEqual(scheduleNavigation(false, false), [["expanded", false], ["step", "schedule"], ["pane", "controls"]]);
+  assert.deepEqual(
+    scheduleNavigation(false, false).map(([key, value]) => [key, key === "stepOpen" ? { ...value } : value]),
+    [
+      ["expanded", false],
+      ["step", "schedule"],
+      ["stepOpen", { create: false, edit: false, schedule: true }],
+      ["pane", "controls"],
+    ],
+  );
+  assert.deepEqual(
+    scheduleAccordionNavigation(false, false).map(([key, value]) => [key, key === "stepOpen" ? { ...value } : value]),
+    [
+      ["expanded", false],
+      ["step", "schedule"],
+      ["stepOpen", { create: false, edit: false, schedule: true }],
+    ],
+  );
   assert.equal(expression("FormatSchedulePanel", "pendingSource", { source: { busy: false }, format: "slideshow", slideshowSaving: false, slideshowUploadBusy: false }), false);
 });
 

@@ -64,25 +64,34 @@ test("both workflows have three accessible, permanently mounted section panels",
     if (kind === "hook") {
       assert.match(source, /requestedSection === "create" \|\| requestedSection === "edit" \|\| requestedSection === "schedule" \? requestedSection : recovery\.session\.section/);
       assert.match(source, /useState<WorkflowSection>\(initialSection\)/);
-    } else assert.match(source, /useState<WorkflowSection>\("create"\)/);
-    assert.match(source, /<Tabs.Root[^>]*value=\{section\}/);
-    for (const value of ["create", "edit", "schedule"]) assert.match(source, new RegExp(`<Tabs.Panel value="${value}" keepMounted`));
-    const create = source.slice(source.indexOf('<Tabs.Panel value="create"'), source.indexOf('<Tabs.Panel value="edit"'));
-    const editing = source.slice(source.indexOf('<Tabs.Panel value="edit"'), source.indexOf('<Tabs.Panel value="schedule"'));
-    const scheduling = source.slice(source.indexOf('<Tabs.Panel value="schedule"'), source.indexOf("</WorkflowCreationPanel>"));
-    assert.match(create, new RegExp(`<${kind === "hook" ? "Hook" : "Phone"}WorkflowComposer`));
-    assert.doesNotMatch(create, /WorkflowCompositionPanel|WorkflowSchedulingPanel/);
-    assert.match(editing, /<WorkflowCompositionPanel/);
-    assert.doesNotMatch(editing, /WorkflowSchedulingPanel|WorkflowComposer/);
-    assert.match(scheduling, /<WorkflowSchedulingPanel/);
+      assert.match(source, /<ExploreStudioShell/);
+      for (const id of ["step-create", "step-edit", "step-schedule"]) assert.match(source, new RegExp(`<WorkflowStepCard[\\s\\S]*?id="${id}"`));
+      const create = source.slice(source.indexOf('id="step-create"'), source.indexOf('id="step-edit"'));
+      const editing = source.slice(source.indexOf('id="step-edit"'), source.indexOf('id="step-schedule"'));
+      const scheduling = source.slice(source.indexOf('id="step-schedule"'), source.indexOf("</ExploreStudioShell>"));
+      assert.match(create, /<HookWorkflowComposer/);
+      assert.doesNotMatch(create, /WorkflowCompositionPanel|WorkflowSchedulingPanel/);
+      assert.match(editing, /<WorkflowCompositionPanel/);
+      assert.doesNotMatch(editing, /WorkflowSchedulingPanel|WorkflowComposer/);
+      assert.match(scheduling, /<WorkflowSchedulingPanel/);
+      assert.equal((source.match(/<WorkflowEditWorkspace\b/g) ?? []).length, 1, "Create and Demo keep one shared overview");
+    } else {
+      assert.match(source, /useState<WorkflowSection>\("create"\)/);
+      assert.match(source, /<Tabs.Root[^>]*value=\{section\}/);
+      for (const value of ["create", "edit", "schedule"]) assert.match(source, new RegExp(`<Tabs.Panel value="${value}" keepMounted`));
+      const create = source.slice(source.indexOf('<Tabs.Panel value="create"'), source.indexOf('<Tabs.Panel value="edit"'));
+      const editing = source.slice(source.indexOf('<Tabs.Panel value="edit"'), source.indexOf('<Tabs.Panel value="schedule"'));
+      const scheduling = source.slice(source.indexOf('<Tabs.Panel value="schedule"'), source.indexOf("</WorkflowCreationPanel>"));
+      assert.match(create, /<PhoneWorkflowComposer/);
+      assert.doesNotMatch(create, /WorkflowCompositionPanel|WorkflowSchedulingPanel/);
+      assert.match(editing, /<WorkflowCompositionPanel/);
+      assert.doesNotMatch(editing, /WorkflowSchedulingPanel|WorkflowComposer/);
+      assert.match(scheduling, /<WorkflowSchedulingPanel/);
+      assert.match(source, /section === "edit" \? [\s\S]*?<Workflow(?:Edit|Schedule)Workspace/);
+    }
     assert.match(source, /Object.values\(scheduleDraft\)\.some\(Boolean\)/);
     assert.match(source, /Your local changes are not saved/);
-    if (kind === "hook") {
-      assert.match(source, /const overviewActive = section === "edit" \|\| section === "create"/);
-      assert.match(source, /hidden=\{!overviewActive \|\| section === "create" && showTalkingHeadReview\}/);
-      assert.equal((source.match(/<WorkflowEditWorkspace /g) ?? []).length, 1, "Create and Demo keep one shared overview");
-    } else assert.match(source, /section === "edit" \? [\s\S]*?<Workflow(?:Edit|Schedule)Workspace/);
-    assert.match(source, /<WorkflowScheduleWorkspace[^>]*draft=\{scheduleDraft\}/);
+    assert.match(source, /<WorkflowScheduleWorkspace[\s\S]*?draft=\{scheduleDraft\}/);
   }
 });
 
@@ -275,7 +284,7 @@ test("Schedule video is a white primary action on the videos overviews of Hook, 
   assert.match(editor, /variant=\{format === "wall_text" \? "neutral" : "outline"\}/, "Text on screen's schedule CTA is white; Hook/Talking Head keep their outline return affordance");
   const preview = read("hook-workflow-preview.tsx");
   assert.match(preview, /scheduleAction=\{<Button type="button" variant="neutral" className="h-11 px-5 font-semibold shadow-sm hover:shadow transition-shadow" disabled=\{!generationEnabled \|\| \(!clips\.source && !finish\.output\) \|\| finish\.edit\.busy \|\| finish\.edit\.processing\}/);
-  assert.match(preview, /\}>\{finish\.edit\.busy \|\| finish\.edit\.processing \? "Preparing video…" : "Schedule video"\}<\/Button>\} openingPreview=\{clips\.openingPreview\}/);
+  assert.match(preview, /\}>\{finish\.edit\.busy \|\| finish\.edit\.processing \? "Preparing video…" : "Schedule video"\}<\/Button>\}\s+openingPreview=\{clips\.openingPreview\}/);
   const { WorkflowEditWorkspace } = load(workspace, {
     react: { useState(initial) { return [initial, () => {}]; }, useEffect() {}, useMemo: fn => fn },
     "@/components/explore/hook-workflow-media-controls": { RemoveMediaButton: "remove-media", WorkflowFilePicker: "file-picker", WorkflowMediaPlayer: "player" },

@@ -12,7 +12,7 @@ import { createWallScheduleComposition } from "../lib/explore/wall-pending-compo
 function load(path, imports) {
   const exports = {};
   const code = ts.transpileModule(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  vm.runInNewContext(code, { exports, process: { env: { NODE_ENV: "development" } }, IntersectionObserver: class { constructor(callback) { this.callback = callback; } observe(node) { node.intersect = () => this.callback([{ isIntersecting: true }]); } disconnect() {} }, URLSearchParams, queueMicrotask, crypto: globalThis.crypto, window: imports.window, ResizeObserver: imports.ResizeObserver, requestAnimationFrame: fn => fn(), require(name) {
+  vm.runInNewContext(code, { exports, process: { env: { NODE_ENV: "development" } }, CSS: { escape: value => String(value) }, IntersectionObserver: class { constructor(callback) { this.callback = callback; } observe(node) { node.intersect = () => this.callback([{ isIntersecting: true }]); } disconnect() {} }, URLSearchParams, queueMicrotask, crypto: globalThis.crypto, window: imports.window, ResizeObserver: imports.ResizeObserver, requestAnimationFrame: fn => fn(), require(name) {
     if (name in imports) return imports[name];
     if (name.startsWith("@/components/") || name === "lucide-react") return new Proxy({}, { get: (_, key) => String(key) });
     throw new Error(`Unexpected import: ${name}`);
@@ -26,10 +26,28 @@ const video = { id: "00000000-0000-4000-8000-000000000001", collection: "influen
   fileSizeBytes: 2000, title: "My saved clip", url: "/owned.mp4", ratio: "16:9", width: 1280, height: 720, metadata: {}, createdAt: "2026-10-08T00:00:00Z" };
 function nodes(tree) { return Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree === "object" ? [tree, ...nodes(tree.props?.children)] : []; }
 function text(tree) { return Array.isArray(tree) ? tree.map(text).join(" ") : tree && typeof tree === "object" ? text(tree.props?.children) : typeof tree === "string" ? tree : ""; }
+function workspaceRoot(tree) { return nodes(tree).find(n => n.props?.["data-stage"] !== undefined); }
+function stageOf(tree) { return workspaceRoot(tree)?.props?.["data-stage"]; }
+function isEditing(tree) { return workspaceRoot(tree)?.props?.["data-editing"]; }
+function studioShellOf(tree) { return nodes(tree).find(n => n.props?.["data-studio-shell"] !== undefined); }
+function drawerOpenOf(tree) { return studioShellOf(tree)?.props?.["data-rail-open"] === "true"; }
+function stepCard(tree, id) { return nodes(tree).find(n => n.props?.["data-step-card"] === id); }
+function jumpStep(tree, stage) {
+  const stepId = stage === "create" ? "step-create" : stage === "schedule" ? "step-schedule" : "step-edit";
+  const button = nodes(tree).find(n => n.props?.["data-step-jump"] === stepId);
+  assert.ok(button, `Expected step jump button for ${stepId}`);
+  button.props.onClick();
+}
+function clickRailTab(tree, label) {
+  const mapped = label === "References" ? "Viral" : label === "Your Slides" ? "Your slides" : label;
+  const tab = nodes(tree).find(n => n.type === "button" && n.props?.role === "tab" && text(n).trim() === mapped);
+  assert.ok(tab, `Expected library rail tab "${mapped}"`);
+  tab.props.onClick();
+}
 function harness(format, query = "", { local = true, selected = video, catalogue = [], subscription = { isActive: true, planKey: "growth" }, billingQuery = {}, backgroundCapability = { data: false, isFetching: false }, finalSlideshow, keyframeEnabled = false, creatorCatalogue = [] } = {}) {
-  let cursor = 0, params = new URLSearchParams(query), columns = 5, resizeCallback, sourceInput;
-  const slots = [], effects = [], queries = [], tokens = [], reads = [];
-  const window = { location: { pathname: `/explore/${format}`, get search() { return `?${params}`; } }, history: { replaceState(_, __, url) { params = new URLSearchParams(url.split("?")[1]); } }, matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ gridTemplateColumns: Array(columns).fill("200px").join(" ") }) };
+  let cursor = 0, params = new URLSearchParams(query), columns = 5, resizeCallback, sourceInput, rendering = false, renderDirty = false;
+  const slots = [], stagedEffects = [], queries = [], tokens = [], reads = [];
+  const window = { location: { pathname: `/explore/${format}`, get search() { return `?${params}`; } }, history: { replaceState(_, __, url) { params = new URLSearchParams(url.split("?")[1]); } }, matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ gridTemplateColumns: Array(columns).fill("200px").join(" ") }), addEventListener() {}, removeEventListener() {} };
   const source = { mode: "assets", source: selected, preview: selected ? { name: selected.title, url: selected.url, duration: selected.durationSeconds } : null,
     ready: Boolean(selected), dirty: Boolean(selected), busy: false, setMode(value) { source.mode = value; }, selectAsset(value) { accept(value, "assets"); return true; }, removeUpload() {}, chooseUpload: async () => false };
   function accept(value, mode, preview = { name: value?.title ?? "Local upload", url: value?.url ?? "blob:local-opening", duration: value?.durationSeconds ?? 8 }) {
@@ -38,20 +56,65 @@ function harness(format, query = "", { local = true, selected = video, catalogue
   }
   const element = (type, props, key) => typeof type === "function" ? type(props) : { type, props, key };
   const jsx = { jsx: element, jsxs: element, Fragment: "fragment" };
-  // JSX functions are called as module properties by the transpiled component.
-  const imports = { window, "react-dom": { createPortal: value => value }, ResizeObserver: class { constructor(callback) { resizeCallback = callback; } observe() {} disconnect() {} }, "react/jsx-runtime": jsx, react: {
-    useState(value) { const i = cursor++; if (!(i in slots)) slots[i] = typeof value === "function" ? value() : value; return [slots[i], next => { slots[i] = typeof next === "function" ? next(slots[i]) : next; }]; },
+  const react = {
+    useState(value) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof value === "function" ? value() : value;
+      return [slots[i], next => {
+        const resolved = typeof next === "function" ? next(slots[i]) : next;
+        if (!Object.is(slots[i], resolved)) {
+          slots[i] = resolved;
+          if (rendering) renderDirty = true;
+        }
+      }];
+    },
     useRef(value) { const i = cursor++; return slots[i] ??= { current: value }; }, useCallback: fn => fn, useMemo: fn => fn(),
     useId: () => "workflow-controls-test",
     useEffect(callback, deps) {
-      const i = cursor++, previous = slots[i];
-      if (previous && deps !== undefined && previous.deps !== undefined && deps.length === previous.deps.length && deps.every((value, n) => Object.is(value, previous.deps[n]))) return;
-      const next = { deps: deps?.slice(), cleanup: previous?.cleanup };
-      slots[i] = next;
-      effects.push(() => { previous?.cleanup?.(); next.cleanup = callback(); });
+      const i = cursor++;
+      stagedEffects.push({ i, callback, deps: deps?.slice() });
     },
-  }, "next/dynamic": { default: loader => loader.toString().match(/module\.(FormatVideoEditor|FormatSlideshowEditor|WallSchedulePreview|FormatDemoSection|HookStartingFrameWorkspace)/)?.[1] ?? "generation-panel" }, "next/link": { default: "link" }, "next/navigation": { useSearchParams: () => params },
+  };
+  react.useLayoutEffect = react.useEffect;
+  const studioShell = load("components/explore/explore-studio-shell.tsx", {
+    window,
+    ResizeObserver: class { observe() {} disconnect() {} },
+    react,
+    "react/jsx-runtime": jsx,
+    "next/link": { default: "link" },
+    "./explore-studio-shell.module.css": { default: new Proxy({}, { get: (_, key) => String(key) }) },
+    "@/components/layout/workspace-navigation-feedback": { WorkspaceLink: "link" },
+    "@/lib/utils": { cn: (...values) => values.filter(Boolean).join(" ") },
+  });
+  // JSX functions are called as module properties by the transpiled component.
+  const imports = { window, "react-dom": { createPortal: value => value }, ResizeObserver: class { constructor(callback) { resizeCallback = callback; } observe() {} disconnect() {} }, "react/jsx-runtime": jsx, react, "next/dynamic": { default: loader => loader.toString().match(/module\.(FormatVideoEditor|FormatSlideshowEditor|WallSchedulePreview|FormatDemoSection|HookStartingFrameWorkspace)/)?.[1] ?? "generation-panel" }, "next/link": { default: "link" }, "next/navigation": { useSearchParams: () => params },
   "@base-ui/react/tabs": { Tabs: { Root: "tabs-root", List: "tablist", Tab: "tab", Panel: "tabpanel" } },
+  "@/components/explore/explore-studio-shell": studioShell,
+  "@/components/explore/explore-library-rail": {
+    ExploreLibraryRail: ({ activeTab = "viral", onTabChange, viralContent, viralLabel = "Viral", resultsContent, resultsLabel = "Your videos", headerExtra }) => ({
+      type: "ExploreLibraryRail",
+      props: {
+        activeTab,
+        onTabChange,
+        children: [
+          headerExtra ? { type: "div", props: { "data-library-header-extra": true, children: headerExtra } } : null,
+          {
+            type: "div",
+            props: {
+              role: "tablist",
+              "aria-label": "Library sections",
+              children: [
+                viralContent ? { type: "button", props: { type: "button", role: "tab", "aria-selected": activeTab === "viral", onClick: () => onTabChange?.("viral"), children: viralLabel } } : null,
+                resultsContent ? { type: "button", props: { type: "button", role: "tab", "aria-selected": activeTab === "results", onClick: () => onTabChange?.("results"), children: resultsLabel } } : null,
+              ],
+            },
+          },
+          viralContent ? { type: "div", props: { hidden: activeTab !== "viral", "data-library-panel": "viral", children: viralContent } } : null,
+          resultsContent ? { type: "div", props: { hidden: activeTab !== "results", "data-library-panel": "results", children: resultsContent } } : null,
+        ],
+      },
+    }),
+  },
   "@tanstack/react-query": { useQuery(options) { queries.push(options); return options.queryKey[0] === "recreate-references" ? { data: catalogue } : {}; } },
   "@/contexts/auth-context": { useAuth: () => ({ user: { uid: "owner" }, loading: false }) },
   "@/components/explore/lazy-hook-starting-frame-workspace": { LazyHookStartingFrameWorkspace: "HookStartingFrameWorkspace" },
@@ -59,7 +122,6 @@ function harness(format, query = "", { local = true, selected = video, catalogue
   "@/lib/billing/free-video-pass-badge": { freeVideoPassShowsRemainingGeneration: () => false },
   "@/components/generation/use-ai-studio-access": { useAIStudioAccess: () => "pro" },
   "@/components/explore/use-workflow-source-video": { useWorkflowSourceVideo(input) { sourceInput = input; return source; } },
-  "@/components/explore/lazy-hook-starting-frame-workspace": { LazyHookStartingFrameWorkspace: "HookStartingFrameWorkspace" },
   "@/components/explore/use-hook-composer-selection": { useHookComposerSelection() {
     const [frame, setFrame] = imports.react.useState(null);
     return { frame, setFrame, ready: true, error: null };
@@ -85,12 +147,26 @@ function harness(format, query = "", { local = true, selected = video, catalogue
   "@/lib/explore/local-hook-starting-frame-preview": { LOCAL_HOOK_PREVIEW_OWNER_ID: "local-preview-owner", createLocalHookStartingFramePreviewRuntime: () => ({ generationDisabledReason: "Local source preview only" }) },
   "@/lib/utils": { cn: (...values) => values.filter(Boolean).join(" ") },
   };
-  imports.react.useLayoutEffect = imports.react.useEffect;
   const mod = load("components/explore/format-workspace.tsx", imports);
   return { source, accept, queries, tokens, reads, params: () => params, resize(count) { columns = count; resizeCallback?.(); }, render() {
-    cursor = 0;
-    const tree = mod.FormatWorkspace({ format, previewReferences: local ? catalogue : undefined, previewFinalSlideshow: finalSlideshow, hookStartingFramePreparationEnabled: keyframeEnabled });
-    for (const commit of effects.splice(0)) commit();
+    let tree;
+    for (let pass = 0; pass < 8; pass++) {
+      cursor = 0;
+      renderDirty = false;
+      stagedEffects.length = 0;
+      rendering = true;
+      tree = mod.FormatWorkspace({ format, previewReferences: local ? catalogue : undefined, previewFinalSlideshow: finalSlideshow, hookStartingFramePreparationEnabled: keyframeEnabled });
+      rendering = false;
+      if (!renderDirty) break;
+    }
+    for (const { i, callback, deps } of stagedEffects.splice(0)) {
+      const previous = slots[i];
+      if (previous && deps !== undefined && previous.deps !== undefined && deps.length === previous.deps.length && deps.every((value, n) => Object.is(value, previous.deps[n]))) continue;
+      const next = { deps, cleanup: previous?.cleanup };
+      slots[i] = next;
+      previous?.cleanup?.();
+      next.cleanup = callback();
+    }
     return tree;
   } };
 }
@@ -182,14 +258,14 @@ test("Slideshow Create Your Slides reuses the current editor sequence and keeps 
   nodes(h.render()).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach((n, index) => n.props.ref({ clientWidth: 0, index }));
   const editor = () => nodes(h.render()).find(n => n.type === "FormatSlideshowEditor");
   const workflow = () => nodes(h.render()).find(n => n.type === "generation-panel").props.recreateView.workflow;
-  const select = label => nodes(h.render()).find(n => n.type === "button" && text(n) === label).props.onClick();
+  const select = label => clickRailTab(h.render(), label);
   select("Your Slides");
   const overview = editor();
-  assert.equal(overview.props.active, false, "Create keeps generation instructions in its sidebar");
+  assert.equal(overview.props.active, false, "Create keeps generation instructions in Step 1");
   assert.equal(overview.props.previewActive, true);
-  assert.equal(nodes(h.render()).filter(n => n.type === "div" && typeof n.props?.ref === "function")[overview.props.resultsTarget.index].props.hidden, false);
   assert.equal(overview.props.previewActions, undefined, "Your slideshow header does not show a redundant Generated slides button");
   workflow().onGenerationStart(); workflow().onBusyChange(true);
+  assert.equal(drawerOpenOf(h.render()), true, "Starting generation opens the library drawer to show progress and results");
   assert.equal(editor().props.previewActive, false, "Starting or recovering generation reveals progress and results");
   assert.equal(nodes(h.render()).find(n => n.type === "generation-panel").props.active, true);
   select("Your Slides"); assert.equal(editor().props.previewActive, false);
@@ -213,7 +289,7 @@ test("Slideshow Create Your Slides reuses the current editor sequence and keeps 
 test("A recovered slideshow job opens generated results before the current sequence overview", () => {
   const h = harness("slideshow", "explore-slideshowJob=recover-job", { selected: null });
   assert.equal(nodes(h.render()).find(n => n.type === "FormatSlideshowEditor").props.previewActive, false);
-  nodes(h.render()).find(n => n.type === "button" && text(n) === "Your Slides").props.onClick();
+  clickRailTab(h.render(), "Your Slides");
   assert.equal(nodes(h.render()).find(n => n.type === "FormatSlideshowEditor").props.previewActive, false);
 });
 
@@ -224,7 +300,7 @@ test("Slideshow restores saved work once without replacing the sequence or leavi
   const editor = () => nodes(h.render()).find(n => n.type === "FormatSlideshowEditor");
   workflow().onGenerationRestore();
   assert.equal(editor().props.previewActive, false);
-  nodes(h.render()).find(n => n.type === "button" && text(n) === "Your Slides").props.onClick();
+  clickRailTab(h.render(), "Your Slides");
   assert.equal(editor().props.previewActive, false, "The recovered results remain visible on tab return");
   editor().props.onEdit(); workflow().onGenerationRestore();
   assert.equal(editor().props.active, true, "Restoration cannot leave an active editor");
@@ -234,40 +310,39 @@ test("Slideshow restores saved work once without replacing the sequence or leavi
   assert.equal(nodes(saved.render()).find(n => n.type === "FormatSlideshowEditor").props.active, true);
 });
 
-test("Hook Create Your videos shows the same two-clip overview as Demo even before an opening is selected", () => {
+test("Hook Step 2 shows the two-clip overview even before an opening is selected and keeps Demo identity across step jumps", () => {
   const h = harness("hook", "", { selected: null }); h.source.mode = "generate";
   let tree = h.render();
   const stage = view => nodes(view).find(n => n.props?.["aria-label"] === "Clip previews and editor");
-  nodes(tree).find(n => n.type === "button" && text(n) === "Your videos").props.onClick(); tree = h.render();
+  jumpStep(tree, "demo"); tree = h.render();
   assert.equal(stage(tree).props.hidden, false);
   assert.match(text(stage(tree)), /Your videos.*Hook video/s);
   const demo = nodes(tree).find(n => n.type === "FormatDemoSection");
-  assert.equal(demo.props.editPreviewActive, true, "Demo's actual empty/selected card renders in Create too");
-  assert.equal(demo.props.active, false, "Its setup/sidebar still belongs to the Demo tab");
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
+  assert.equal(demo.props.editPreviewActive, true, "Demo's actual empty/selected card renders in Step 2");
+  assert.equal(demo.props.active, true);
+  assert.equal(stageOf(tree), "demo");
   const demoTarget = demo.props.editResultsTarget;
   nodes(tree).find(n => n.type === "FormatDemoSection").props.onSelectionChange(true);
-  nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("demo"); tree = h.render();
-  assert.equal(stage(tree).props.hidden, false);
+  jumpStep(h.render(), "create"); tree = h.render();
+  assert.equal(stageOf(tree), "create");
+  assert.equal(stage(tree).props.hidden, true, "Switching to Compose hides Step 2 visually while keeping it mounted");
   assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demo.key);
   assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").props.editResultsTarget, demoTarget);
-  nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("create"); tree = h.render();
-  assert.equal(stage(tree).props.hidden, false);
-  assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").props.editPreviewActive, true);
-  nodes(tree).find(n => n.type === "button" && text(n) === "References").props.onClick();
-  assert.equal(stage(h.render()).props.hidden, true);
+  assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").props.editPreviewActive, false);
+  clickRailTab(h.render(), "Viral");
+  assert.equal(nodes(h.render()).find(n => n.type === "ExploreLibraryRail").props.activeTab, "viral");
 });
-test("Hook's empty overview omits the generated-video shortcut and allows returning during generation", () => {
+test("Hook's empty overview omits the generated-video shortcut and opens the library drawer during generation", () => {
   const h = harness("hook", "", { selected: null }); h.source.mode = "generate";
   nodes(h.render()).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach(n => n.props.ref({ clientWidth: 0 }));
-  const stage = () => nodes(h.render()).find(n => n.props?.["aria-label"] === "Clip previews and editor");
   const workflow = () => nodes(h.render()).find(n => n.type === "generation-panel").props.recreateView.workflow;
-  nodes(h.render()).find(n => n.type === "button" && text(n) === "Your videos").props.onClick();
+  clickRailTab(h.render(), "Your videos");
   assert.equal(nodes(h.render()).some(n => n.type === "Button" && text(n) === "Generated videos"), false);
   workflow().onGenerationStart(); workflow().onBusyChange(true);
-  assert.equal(stage().props.hidden, true, "Starting generation reveals its progress");
-  nodes(h.render()).find(n => n.type === "button" && text(n) === "Your videos").props.onClick();
-  assert.equal(stage().props.hidden, false, "Explicit Your videos selection returns to the clip overview while polling continues");
+  assert.equal(drawerOpenOf(h.render()), true, "Starting generation opens the library drawer to show progress");
+  assert.equal(nodes(h.render()).find(n => n.type === "ExploreLibraryRail").props.activeTab, "results");
+  jumpStep(h.render(), "demo");
+  assert.equal(drawerOpenOf(h.render()), false, "Jumping to Step 2 closes the drawer while polling continues");
   assert.equal(nodes(h.render()).some(n => n.type === "Button" && text(n) === "Generated videos"), false);
 });
 test("Hook's top Videos action closes either clip editor without navigating or remounting drafts", () => {
@@ -279,10 +354,12 @@ test("Hook's top Videos action closes either clip editor without navigating or r
     (target === "opening" ? opening : demo).props.onEdit(); tree = h.render();
     const header = nodes(tree).find(n => n.type === "header");
     assert.equal(nodes(header).some(n => n.type === "link" && text(n) === "Explore"), true);
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-editing"], true);
+    assert.equal(isEditing(tree), true);
+    assert.equal(studioShellOf(tree).props["data-full-focus"], "true");
     nodes(header).find(n => n.props?.["aria-label"] === "Back to videos overview").props.onClick(); tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-editing"], false);
+    assert.equal(stageOf(tree), "demo");
+    assert.equal(isEditing(tree), false);
+    assert.equal(studioShellOf(tree).props["data-full-focus"], "false");
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, opening.key);
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demo.key);
     assert.equal(h.params().get("editVideoId"), video.id);
@@ -304,15 +381,14 @@ test("Hook opening and demo editors put actions in their compact header, without
   }
 });
 
-test("Wall's actual workflow keeps edit actions above its tools and hides the legacy bottom footer", () => {
+test("Wall's actual workflow keeps edit actions above its tools and omits the legacy bottom footer", () => {
   const h = harness("wall_text", "step=edit");
   h.render(); h.accept(video, "assets");
-  nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("edit");
-  const tree = h.render(), aside = nodes(tree).find(n => n.type === "aside");
-  const toolbar = nodes(aside).find(n => n.props?.["aria-label"] === "Text on screen edit actions");
-  const footer = nodes(aside).find(n => n.type === "footer");
-  assert.equal(toolbar.props.hidden, false); assert.equal(footer.props.hidden, true);
-  assert.equal(nodes(footer).some(n => n.props?.ref === toolbar.props.ref), false);
+  jumpStep(h.render(), "edit");
+  const tree = h.render(), editCard = stepCard(tree, "step-edit");
+  const toolbar = nodes(editCard).find(n => n.props?.["aria-label"] === "Text on screen edit actions");
+  assert.ok(toolbar, "Wall edit toolbar renders inside Step 2");
+  assert.equal(nodes(editCard).some(n => n.props?.["data-step-action-slot"]), false, "Wall Step 2 hides any separate bottom action footer");
   const editor = nodes(tree).find(n => n.type === "FormatVideoEditor");
   assert.ok(editor); assert.equal(editor.props.active, true);
 });
@@ -345,20 +421,21 @@ test("Hook Change chooses replacement assets in place, with cancellation and fai
   assert.equal(picker.props.onSelect(replacement), true); picker.props.onOpenChange(false);
   assert.equal(current().props.video.url, replacement.url);
   const tree = h.render();
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+  assert.equal(stageOf(tree), "demo");
   assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
 });
-test("Wall without a clip keeps its source controls and reference gallery available", () => {
+test("Wall without a clip opens Edit empty state cleanly and keeps source controls and reference gallery available", () => {
   for (const query of ["", "step=edit", "section=edit", "step=demo"]) {
     const h = harness("wall_text", query, { selected: null, catalogue });
     let tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
-    nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("edit");
+    assert.equal(stageOf(tree), "create");
+    jumpStep(tree, "edit");
     tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
+    assert.equal(stageOf(tree), "edit");
+    assert.equal(stepCard(tree, "step-edit").props["data-open"], "true");
+    assert.equal(nodes(tree).some(n => n.type === "FormatVideoEditor"), false);
     assert.ok(nodes(tree).some(n => n.type === "WorkflowVideoSourceSection"));
     assert.ok(nodes(tree).some(n => n.type === "ReferenceCard"));
-    assert.equal(nodes(tree).some(n => n.props?.["aria-label"] === "Text on screen edit setup"), false);
   }
 });
 
@@ -369,7 +446,7 @@ test("a saved Demo entry opens its own editor and returns to the Demo screen", (
   assert.ok(nodes(tree).some(n => n.props?.["aria-label"] === "Back to videos overview"));
   const back = nodes(tree).find(n => n.type === "link" && text(n) === "Demo");
   assert.equal(back.props.href, "/library?tab=posts");
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+  assert.equal(stageOf(tree), "demo");
 });
 
 
@@ -379,7 +456,7 @@ for (const format of ["hook", "wall_text"]) {
     h.render(); h.accept(video, "assets");
     const composition = { signature: "exact-snapshot", sourceId: video.id, draft: { sourceAssetId: video.id }, error: null };
     nodes(h.render()).find(n => n.type === "FormatDemoSection").props.onPendingCompositionChange(composition);
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+    jumpStep(h.render(), "schedule");
     const tree = h.render();
     assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.pendingComposition, composition);
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.prepareRequest, 0);
@@ -389,7 +466,7 @@ for (const format of ["hook", "wall_text"]) {
     const backgroundCapability = { data: undefined, isFetching: true };
     const h = harness(format, "", { local: false, backgroundCapability });
     h.render(); h.accept(video, "assets");
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+    jumpStep(h.render(), "schedule");
     assert.equal(nodes(h.render()).find(n => n.type === "FormatVideoEditor").props.prepareRequest, 0);
     backgroundCapability.data = false; backgroundCapability.isFetching = false;
     h.render(); await Promise.resolve();
@@ -526,7 +603,7 @@ test("all three workflow return links prefetch the complete Explore menu", () =>
 
 // Demo and the two-clip overview belong to Hook; Wall has a single Edit stage.
 for (const format of ["hook"]) {
-  test(`${format}: compact workflow controls can be revealed without replacing either clip editor`, () => {
+  test(`${format}: full-focus clip editing preserves both clip editors and returns cleanly to the two-clip overview`, () => {
     const h = harness(format); h.render(); h.accept(video, "assets");
     let tree = h.render();
     nodes(tree).find(n => n.type === "FormatDemoSection").props.onSelectionChange(true);
@@ -534,28 +611,19 @@ for (const format of ["hook"]) {
     tree = h.render();
     const openingKey = nodes(tree).find(n => n.type === "FormatVideoEditor").key;
     const demoKey = nodes(tree).find(n => n.type === "FormatDemoSection").key;
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-editing"], true);
-    assert.equal(nodes(tree).find(n => n.props?.["aria-label"] === "Creation views").props.hidden, true);
-    const reveal = nodes(nodes(tree).find(n => n.props?.["aria-label"] === "Workspace panels")).find(n => n.type === "Button" && text(n) === "Controls");
-    assert.equal(reveal.props["aria-pressed"], false);
-    assert.equal(reveal.props["aria-controls"], nodes(tree).find(n => n.type === "aside").props.id);
-    reveal.props.onClick();
-    tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-controls-expanded"], true);
-    assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, openingKey);
-    assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
+    assert.equal(isEditing(tree), true);
+    assert.equal(studioShellOf(tree).props["data-full-focus"], "true");
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.editingActive, true);
-    nodes(tree).find(n => n.type === "Button" && text(n).trim() === "Back to editor").props.onClick();
-    tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-controls-expanded"], false);
     nodes(tree).find(n => n.type === "FormatVideoEditor").props.onBackToPreview();
     tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-editing"], false);
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(isEditing(tree), false);
+    assert.equal(studioShellOf(tree).props["data-full-focus"], "false");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, openingKey);
+    assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
     nodes(tree).find(n => n.type === "FormatDemoSection").props.onEdit();
     tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-controls-expanded"], false);
+    assert.equal(studioShellOf(tree).props["data-full-focus"], "true");
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").props.editActive, true);
   });
@@ -568,15 +636,13 @@ for (const format of ["hook"]) {
     const editorKey = nodes(h.render()).find(n => n.type === "FormatVideoEditor").key;
     assert.equal(nodes(h.render()).some(n => n.type === "Button" && text(n) === "Generated videos"), false);
     generation().onGenerationStart();
-    assert.equal(stage().props.hidden, true);
-    nodes(h.render()).find(n => n.type === "button" && text(n) === "Your videos").props.onClick();
-    assert.equal(stage().props.hidden, false);
-    generation().onGenerationStart();
-    assert.equal(stage().props.hidden, true, "Existing clips must not hide generation results/progress");
+    assert.equal(drawerOpenOf(h.render()), true, "Starting generation opens the library drawer to show progress");
+    assert.equal(nodes(h.render()).find(n => n.type === "ExploreLibraryRail").props.activeTab, "results");
     assert.equal(nodes(h.render()).find(n => n.type === "FormatVideoEditor").key, editorKey);
     generation().onSelectVideo({ id: "new-result", mediaAssetId: video.id, url: "/new.mp4", title: "New result", durationSeconds: 8 });
+    assert.equal(drawerOpenOf(h.render()), false, "Selecting a generated result closes the drawer");
     assert.equal(stage().props.hidden, false);
-    assert.equal(nodes(h.render()).find(n => n.type === "tabs-root").props.value, "create");
+    assert.equal(stageOf(h.render()), "demo");
     assert.equal(nodes(h.render()).find(n => n.type === "FormatVideoEditor").props.video.url, "/new.mp4");
   });
   test(`${format}: saving the combined video retains editable clip cards and exact final output`, () => {
@@ -600,17 +666,15 @@ for (const format of ["hook"]) {
     nodes(tree).find(n => n.type === "FormatDemoSection").props.onDirty();
     assert.equal(nodes(h.render()).find(n => n.type === "FormatSchedulePanel").props.output, null);
   });
-  test(`${format}: Schedule recovery returns to previews and cannot activate a removed Edit tab`, () => {
+  test(`${format}: Schedule recovery returns to previews and uses the 3-step studio without a legacy Edit tab`, () => {
     const h = harness(format, "", { selected: null });
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+    jumpStep(h.render(), "schedule");
     nodes(h.render()).find(n => n.type === "FormatDemoSection").props.onContinue();
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("create");
+    jumpStep(h.render(), "create");
     const tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
+    assert.equal(stageOf(tree), "create");
     assert.ok(nodes(tree).find(n => n.type === "WorkflowVideoSourceSection"));
-    nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("edit");
-    assert.equal(nodes(h.render()).find(n => n.type === "tabs-root").props.value, "create");
-    assert.equal(nodes(h.render()).some(n => n.type === "tabpanel" && n.props.value === "edit"), false);
+    assert.equal(nodes(tree).filter(n => n.props?.["data-step-card"] !== undefined).length, 3);
   });
   test(`${format}: an opening finished with background audio is shown and scheduled without a Demo`, () => {
     const h = harness(format); h.render(); h.accept(video, "assets");
@@ -637,11 +701,11 @@ for (const format of ["hook"]) {
     nodes(tree).find(n => n.type === "FormatVideoEditor").props.onSaved({ id: "opening", kind: "media_asset", url: "/opening.mp4", title: "Opening" });
     const final = { id: "combined", kind: "media_asset", url: "/combined.mp4", title: "Combined video" };
     nodes(h.render()).find(n => n.type === "FormatDemoSection").props.onSaved(final);
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+    jumpStep(h.render(), "schedule");
     tree = h.render();
     nodes(tree).find(n => n.type === "FormatSchedulePanel").props.onBackToEdit();
     tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.props?.["aria-label"] === "Clip previews and editor").props.hidden, false);
     const opening = nodes(tree).find(n => n.type === "FormatVideoEditor");
     const demo = nodes(tree).find(n => n.type === "FormatDemoSection");
@@ -658,15 +722,12 @@ for (const format of ["hook"]) {
     assert.equal(nodes(h.render()).find(n => n.type === "FormatSchedulePanel").props.output, null, "New demo edits invalidate the previous combined output");
   });
   for (const mode of ["upload", "assets"]) {
-    test(`${format}: accepting ${mode} automatically shows its editable preview in Create`, () => {
+    test(`${format}: accepting ${mode} automatically opens Step 2 with its editable preview`, () => {
       const h = harness(format, "", { selected: null }); h.render();
       h.accept(video, mode);
       const tree = h.render(), editor = nodes(tree).find(n => n.type === "FormatVideoEditor");
-      assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
-      const navigation = nodes(tree).find(n => n.type === "WorkflowSectionNavigation");
-      assert.equal(navigation.props.editValue, "demo");
-      assert.equal(navigation.props.presentation, "panel");
-      assert.ok(nodes(nodes(tree).find(n => n.type === "aside")).includes(navigation), "Workflow stages belong to the controls panel");
+      assert.equal(stageOf(tree), "demo");
+      assert.equal(stepCard(tree, "step-edit").props["data-open"], "true");
       assert.equal(editor.props.active, true); assert.equal(editor.props.video.mediaAssetId, video.id);
       assert.equal(editor.props.editingActive, false, "Accepted clips show their preview before exposing tools");
       assert.equal(h.params().get("videoSource"), mode);
@@ -683,7 +744,7 @@ for (const format of ["hook"]) {
     let tree = h.render(); const openingKey = nodes(tree).find(n => n.type === "FormatVideoEditor").key;
     let demo = nodes(tree).find(n => n.type === "FormatDemoSection"); const demoKey = demo.key;
     demo.props.onSelectionChange(true); demo.props.onEdit(); tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.active, false);
     demo = nodes(tree).find(n => n.type === "FormatDemoSection");
     assert.equal(demo.props.editActive, true); assert.equal(demo.key, demoKey);
@@ -697,7 +758,7 @@ for (const format of ["hook"]) {
     tree = h.render(); assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.editingActive, true);
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").props.editActive, false);
     nodes(tree).find(n => n.type === "FormatDemoSection").props.onEditDone();
-    tree = h.render(); assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    tree = h.render(); assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").props.editPreviewActive, true);
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.editingActive, false);
   });
@@ -728,27 +789,27 @@ for (const format of ["hook"]) {
     assert.equal(editor.props.active, true); assert.equal(editor.props.video.id, replacement.id); assert.equal(h.params().get("editVideoId"), replacement.id);
   });
   test(`${format}: an empty video preview offers direct source actions without an Edit tab`, () => {
-    const h = harness(format, "", { selected: null }); nodes(h.render()).find(n => n.type === "button" && text(n) === "Your videos").props.onClick();
+    const h = harness(format, "", { selected: null }); clickRailTab(h.render(), "Your videos");
     const choose = nodes(h.render()).find(n => n.type === "WorkflowClipSourceActions");
     assert.ok(choose); assert.equal(Boolean(choose.props.disabled), false);
     if (format === "hook") assert.equal(choose.props.tone, "neutral");
     choose.props.onChooseAssets();
     assert.equal(nodes(h.render()).find(n => n.type === "WorkflowVideoAssetPicker").props.open, true);
-    assert.equal(nodes(h.render()).find(n => n.type === "tabs-root").props.value, "create");
+    assert.equal(stageOf(h.render()), "create");
   });
   test(`${format}: the empty opening card selects Creative Assets directly and preserves Demo and its tab`, () => {
     const h = harness(format, "", { selected: null });
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("demo");
+    jumpStep(h.render(), "demo");
     let tree = h.render(); const demoKey = nodes(tree).find(n => n.type === "FormatDemoSection").key;
     const preview = nodes(tree).find(n => n.props?.["aria-label"] === "Clip previews and editor");
     nodes(preview).find(n => n.type === "WorkflowClipSourceActions").props.onChooseAssets();
     tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
     const picker = nodes(tree).find(n => n.type === "WorkflowVideoAssetPicker");
     assert.equal(picker.props.open, true); assert.equal(picker.props.onSelect(video), true); picker.props.onOpenChange(false);
     tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "WorkflowVideoAssetPicker").props.open, false);
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.url, video.url);
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
@@ -759,12 +820,12 @@ for (const format of ["hook"]) {
     h.source.chooseUpload = async () => false;
     assert.equal(await nodes(tree).find(n => n.type === "WorkflowClipSourceActions").props.onUpload({ name: "bad.mp4" }), false);
     tree = h.render(); assert.match(text(tree), /This video could not be added/);
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
     h.source.chooseUpload = async () => { h.accept(video, "upload"); return true; };
     assert.equal(await nodes(tree).find(n => n.type === "WorkflowClipSourceActions").props.onUpload({ name: "good.mp4" }), true);
     tree = h.render(); assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, video.id);
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "FormatDemoSection").key, demoKey);
   });
   test(`${format}: choosing Generate from Change opens Create without clearing the opening, its edits or Demo`, () => {
@@ -775,12 +836,12 @@ for (const format of ["hook"]) {
     const output = { id: "saved-opening", kind: "media_asset", url: "/edited.mp4", title: "Edited hook" };
     nodes(tree).find(n => n.type === "FormatVideoEditor").props.onSaved(output);
     nodes(tree).find(n => n.type === "FormatDemoSection").props.onSelectionChange(true);
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("demo");
+    jumpStep(h.render(), "demo");
     tree = h.render();
     const change = nodes(nodes(tree).find(n => n.type === "FormatVideoEditor").props.previewActions).find(n => n.type === "WorkflowClipSourceActions");
     assert.equal(change.props.triggerLabel, "Change"); change.props.onGenerate();
     tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
+    assert.equal(stageOf(tree), "create");
     assert.equal(h.source.mode, "generate");
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, openingKey);
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, video.id);
@@ -794,36 +855,34 @@ for (const format of ["hook"]) {
     const workflow = () => nodes(h.render()).find(n => n.type === "generation-panel").props.recreateView.workflow;
     const result = { ...video, mediaAssetId: video.id, modelLabel: null, prompt: "My hook", resolution: null, thumbnailUrl: null, status: "Ready" };
     workflow().onGenerationStart();
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("demo");
+    jumpStep(h.render(), "demo");
     workflow().onGeneratedVideo(result);
     let tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, result.id);
     assert.equal(h.params().get("editVideoId"), result.id);
     workflow().onGeneratedVideo({ ...result, id: "later-in-batch" });
     assert.equal(nodes(h.render()).find(n => n.type === "FormatVideoEditor").props.video.id, result.id);
     workflow().onGenerationStart();
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("demo");
+    jumpStep(h.render(), "demo");
     const manual = { ...video, id: "00000000-0000-4000-8000-000000000003" };
     h.accept(manual, "assets"); workflow().onGeneratedVideo(result);
     tree = h.render();
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, manual.id);
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "demo");
+    assert.equal(stageOf(tree), "demo");
     assert.equal(h.params().has(`explore-${format}Job`), false);
   });
   test(`${format}: Demo is available before an opening and keeps the same identity across opening changes`, () => {
     const h = harness(format, "", { selected: null });
     let tree = h.render();
-    nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("demo");
+    jumpStep(tree, "demo");
     tree = h.render();
     let demo = nodes(tree).find(n => n.type === "FormatDemoSection");
     assert.ok(demo); assert.equal(demo.props.active, true);
     const demoKey = demo.key;
     assert.equal(demo.props.opening, null); assert.equal(demo.props.videoId, null);
-    const demoCopy = text(nodes(tree).find(n => n.type === "tabpanel" && n.props.value === "demo"));
-    assert.equal(demoCopy.trim(), "", "The overview must not duplicate the clip editor's Remix form");
     assert.equal(nodes(tree).some(n => n.props?.["aria-label"] === "Remix text"), false);
-    assert.equal(nodes(nodes(tree).find(n => n.type === "tabpanel" && n.props.value === "demo")).some(n => n.type === "Button" && text(n) === "Go to Create"), false, "Demo uploads must remain available without an opening");
+    assert.equal(nodes(stepCard(tree, "step-edit")).some(n => n.type === "Button" && text(n) === "Go to Create"), false, "Demo uploads must remain available without an opening");
     demo.props.onSelectionChange(true);
     nodes(h.render()).find(n => n.type === "WorkflowVideoSourceSection").props.selection.selectAsset(video);
     tree = h.render(); demo = nodes(tree).find(n => n.type === "FormatDemoSection");
@@ -929,26 +988,23 @@ for (const format of ["hook"]) {
 
 // Wall uses the shared single-video editor, with no optional Demo composition.
 for (const mode of ["upload", "assets"]) {
-  test(`wall_text: ${mode} enters Edit through its panel tab and retains the exact source`, () => {
+  test(`wall_text: ${mode} enters Edit through Step 2 and retains the exact source`, () => {
     const h = harness("wall_text", "", { selected: null }); h.render(); h.accept(video, mode);
     let tree = h.render();
-    const navigation = nodes(tree).find(n => n.type === "WorkflowSectionNavigation");
-    assert.equal(navigation.props.presentation, "panel"); assert.equal(navigation.props.editValue, "edit");
-    assert.ok(nodes(nodes(tree).find(n => n.type === "aside")).includes(navigation));
     assert.equal(nodes(tree).some(n => n.type === "FormatDemoSection"), false);
     const before = nodes(tree).find(n => n.type === "FormatVideoEditor");
-    assert.equal(before.props.active, false);
-    nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("edit");
+    assert.equal(stepCard(tree, "step-edit").props["data-open"], "true");
+    jumpStep(tree, "edit");
     tree = h.render(); const editor = nodes(tree).find(n => n.type === "FormatVideoEditor");
     assert.equal(editor.key, before.key); assert.equal(editor.props.active, true); assert.equal(editor.props.editingActive, true);
     assert.equal(editor.props.video.mediaAssetId, video.id); assert.equal(editor.props.video.url, video.url);
     assert.equal(h.params().get("videoSource"), mode); assert.equal(h.params().get("editVideoId"), video.id);
     const output = { id: "wall-final", kind: "media_asset", url: "/wall-final.mp4", title: "Wall final" };
     editor.props.onSaved(output); editor.props.onContinue(); tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "schedule");
+    assert.equal(stageOf(tree), "schedule");
     assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output, output);
     nodes(tree).find(n => n.type === "FormatSchedulePanel").props.onBackToEdit(); tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "edit");
+    assert.equal(stageOf(tree), "edit");
     assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, before.key);
     assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output, output);
   });
@@ -957,9 +1013,9 @@ test("wall_text: changing its source preserves the draft until a replacement is 
   const h = harness("wall_text", "", { selected: null }); h.render(); h.accept(video, "assets");
   let tree = h.render(); const editor = nodes(tree).find(n => n.type === "FormatVideoEditor");
   const saved = { id: "saved-wall", kind: "media_asset", url: "/saved-wall.mp4", title: "Saved wall" };
-  editor.props.onSaved(saved); nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("edit");
-  nodes(h.render()).find(n => n.props?.["aria-label"] === "Back to Create").props.onClick(); tree = h.render();
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
+  editor.props.onSaved(saved); jumpStep(tree, "edit");
+  editor.props.onBackToPreview(); tree = h.render();
+  assert.equal(stageOf(tree), "create");
   assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, editor.key);
   assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output, saved);
   h.source.chooseUpload = async () => false;
@@ -974,12 +1030,12 @@ test("wall_text: changing its source preserves the draft until a replacement is 
 
 test("Wall Change opens its asset chooser within Edit and cancellation keeps the single-video draft", () => {
   const h = harness("wall_text"); h.render(); h.accept(video, "assets");
-  nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("edit");
+  jumpStep(h.render(), "edit");
   const editor = () => nodes(h.render()).find(n => n.type === "FormatVideoEditor");
   const key = editor().key;
   nodes(editor().props.previewActions).find(n => n.type === "WorkflowClipSourceActions").props.onChooseAssets();
   let tree = h.render(); const picker = nodes(tree).find(n => n.type === "WorkflowVideoAssetPicker");
-  assert.equal(picker.props.open, true); assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "edit");
+  assert.equal(picker.props.open, true); assert.equal(stageOf(tree), "edit");
   picker.props.onOpenChange(false); tree = h.render();
   assert.equal(editor().key, key); assert.equal(nodes(tree).some(n => n.type === "FormatDemoSection"), false);
   assert.equal(nodes(tree).some(n => n.type === "link" && text(n) === "Explore"), true);
@@ -990,7 +1046,7 @@ test("wall_text: enabled background scheduling captures its clip and does not ex
   const clip = { sourceId: video.id, editing: { version: 1, format: "wall_text", trimStartMs: 0, trimEndMs: 8000,
     originalVolume: .5, musicVolume: .2, text: null }, busy: false, error: null };
   nodes(h.render()).find(n => n.type === "FormatVideoEditor").props.onClipStateChange(clip);
-  nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+  jumpStep(h.render(), "schedule");
   const tree = h.render();
   assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.prepareRequest, 0);
   const composition = nodes(tree).find(n => n.type === "FormatSchedulePanel").props.pendingComposition;
@@ -1007,7 +1063,7 @@ test("wall_text: enabled background scheduling captures its clip and does not ex
 test("wall_text: unavailable background capability retains the established export-first path", () => {
   const h = harness("wall_text", "", { local: false });
   h.render(); h.accept(video, "assets");
-  nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+  jumpStep(h.render(), "schedule");
   const tree = h.render();
   assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.prepareRequest, 1);
   assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.pendingComposition, null);
@@ -1020,39 +1076,40 @@ test("wall_text: generated choices stay reachable and do not replace a later man
   const result = { ...video, mediaAssetId: video.id, modelLabel: null, prompt: "Wall background", resolution: null, thumbnailUrl: null, status: "Ready" };
   generation().onGeneratedVideo(result); let tree = h.render();
   assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, result.id);
-  nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("edit");
-  generation().onGenerationStart(); nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("edit");
+  jumpStep(tree, "edit");
+  generation().onGenerationStart(); jumpStep(h.render(), "edit");
   const manual = { ...video, id: "00000000-0000-4000-8000-000000000003" };
   h.accept(manual, "assets"); generation().onGeneratedVideo(result); tree = h.render();
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "edit");
+  assert.equal(stageOf(tree), "edit");
   assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, manual.id);
   assert.equal(h.params().has("explore-wall_textJob"), false);
 });
 test("wall_text: a local upload uses the common editor without inventing an owned media ID", () => {
   const h = harness("wall_text", "", { selected: null }); h.render(); h.accept(null, "upload");
-  nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("edit");
+  jumpStep(h.render(), "edit");
   const editor = nodes(h.render()).find(n => n.type === "FormatVideoEditor");
   assert.equal(editor.props.active, true); assert.equal(editor.props.video.mediaAssetId, null);
   assert.equal(editor.props.video.url, "blob:local-opening"); assert.equal(h.params().has("editVideoId"), false);
 });
-test("wall_text: empty Edit recovers to Create without permitting a pending upload to be scheduled", () => {
+test("wall_text: empty Edit shows setup empty state without permitting a pending upload to be scheduled", () => {
   const h = harness("wall_text", "", { selected: null }); h.source.busy = true;
-  nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("edit"); let tree = h.render();
+  jumpStep(h.render(), "edit"); let tree = h.render();
   assert.equal(nodes(tree).some(n => n.type === "FormatVideoEditor"), false);
   assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output, null);
   h.source.busy = false; tree = h.render();
-  assert.equal(nodes(h.render()).find(n => n.type === "tabs-root").props.value, "create");
+  assert.equal(stageOf(tree), "edit");
+  assert.equal(nodes(tree).some(n => n.type === "FormatVideoEditor"), false);
 });
 
 test("Wall Schedule recovery sends a missing source to Upload and an existing clip back to its edits", () => {
   for (const selected of [null, video]) {
     const h = harness("wall_text", "", { selected });
     h.render(); if (selected) h.accept(selected, "assets");
-    nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+    jumpStep(h.render(), "schedule");
     const button = nodes(h.render()).find(n => n.type === "Button" && text(n) === (selected ? "Back to Edit" : "Add video"));
     assert.ok(button); button.props.onClick();
     const tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, selected ? "edit" : "create");
+    assert.equal(stageOf(tree), selected ? "edit" : "create");
     if (!selected) assert.equal(h.source.mode, "upload");
     else assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, video.id);
   }
@@ -1067,7 +1124,7 @@ test("wall_text: restoration checks owned media and retains the workflow boundar
 });
 
 for (const format of ["slideshow", "hook", "wall_text"]) {
-  test(`${format}: stage changes reset both scroll areas after commit without clearing selected media or saved drafts`, () => {
+  test(`${format}: stage jumps switch the active step without clearing selected media or saved drafts`, () => {
     const reference = { id: "retained-reference", format, title: "Reference", slides: [{ id: "reference-slide", url: "/reference-slide.png" }], posterUrl: "/poster.png", videoUrl: "/reference.mp4" };
     const h = harness(format, "refId=retained-reference", { catalogue: [reference] });
     h.render();
@@ -1078,59 +1135,40 @@ for (const format of ["slideshow", "hook", "wall_text"]) {
     const initialEditor = nodes(tree).find(n => n.type === editorType);
     initialEditor.props.onSaved(saved);
     tree = h.render();
-    const controls = nodes(tree).find(n => n.type === "aside");
-    const controlsScrollRef = nodes(controls).find(n => n.type === "div" && n.props.ref && typeof n.props.ref === "object").props.ref;
-    const previewScrollRef = nodes(tree).find(n => n.props?.["aria-label"] === "Workflow preview").props.ref;
-    const controlsScroll = { scrollTop: 420 }, previewScroll = { scrollTop: 180 };
-    controlsScrollRef.current = controlsScroll; previewScrollRef.current = previewScroll;
     const beforeParams = h.params().toString();
 
     for (const stage of [format === "hook" ? "demo" : "edit", "create", "schedule"]) {
-      controlsScroll.scrollTop = 420; previewScroll.scrollTop = 180;
-      nodes(tree).find(n => n.type === "tabs-root").props.onValueChange(stage);
-      assert.equal(controlsScroll.scrollTop, 420, "Scroll work belongs to the committed effect, not the event handler");
-      assert.equal(previewScroll.scrollTop, 180);
+      jumpStep(tree, stage);
       tree = h.render();
-      assert.equal(controlsScroll.scrollTop, 0); assert.equal(previewScroll.scrollTop, 0);
+      assert.equal(stageOf(tree), stage);
+      assert.equal(drawerOpenOf(tree), false);
       assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output, saved);
       assert.equal(nodes(tree).find(n => n.type === editorType).key, initialEditor.key);
       assert.equal(h.params().toString(), beforeParams);
       if (format !== "slideshow") assert.equal(nodes(tree).find(n => n.type === editorType).props.video.mediaAssetId, video.id);
       else assert.equal(nodes(tree).find(n => n.type === editorType).props.reference, reference);
-
-      controlsScroll.scrollTop = 140; previewScroll.scrollTop = 60;
-      nodes(tree).find(n => n.type === "tabs-root").props.onValueChange(stage);
-      tree = h.render();
-      assert.equal(controlsScroll.scrollTop, 140, "Refocusing the current stage must not disrupt its scroll position");
-      assert.equal(previewScroll.scrollTop, 60);
     }
     assert.equal(h.tokens.length, 0); assert.equal(h.reads.length, 0);
   });
 }
 
-test("slideshow keeps all workflow stages in its controls panel and preserves image-selection transitions", () => {
+test("slideshow keeps all three steps in its scrolling studio and preserves image-selection transitions", () => {
   const h = harness("slideshow", "", { selected: null });
   let tree = h.render();
-  const navigation = nodes(tree).filter(n => n.type === "WorkflowSectionNavigation");
-  assert.equal(navigation.length, 1);
-  assert.equal(navigation[0].props.editValue, "edit");
-  assert.equal(navigation[0].props.presentation, "panel");
-  assert.equal(navigation[0].props.hideSchedule, undefined, "The restored panel includes Schedule without altering its action handler");
-  assert.ok(nodes(nodes(tree).find(n => n.type === "aside")).includes(navigation[0]));
-  assert.equal(nodes(nodes(tree).find(n => n.type === "header")).includes(navigation[0]), false);
+  assert.equal(nodes(tree).filter(n => n.props?.["data-step-card"] !== undefined).length, 3);
+  assert.ok(nodes(tree).find(n => n.props?.["data-step-jump"] === "step-schedule"));
   nodes(tree).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach(n => n.props.ref({ clientWidth: 0 }));
   tree = h.render();
   nodes(tree).find(n => n.type === "FormatSlideshowEditor").props.controllerRef.current = { useImage: () => true };
   nodes(tree).find(n => n.type === "generation-panel").props.recreateView.workflow.onSelectImage({ id: "image", url: "/image.png" });
   tree = h.render();
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "edit");
+  assert.equal(stageOf(tree), "edit");
   assert.equal(nodes(tree).find(n => n.type === "FormatSlideshowEditor").props.active, true);
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-pane"], "preview");
-  nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("edit");
-  assert.equal(nodes(h.render()).find(n => n.type === "tabs-root").props["data-pane"], "preview", "Refocusing the active stage must not hide its Preview panel");
+  assert.equal(stepCard(tree, "step-edit").props["data-open"], "true");
+  assert.equal(drawerOpenOf(tree), false);
 });
 
-test("a complete regenerated slideshow opens Your Slides as one ordered sequence", () => {
+test("a complete regenerated slideshow opens Step 2 Edit slides as one ordered sequence", () => {
   const h = harness("slideshow", "", { selected: null });
   let tree = h.render();
   nodes(tree).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach(n => n.props.ref({ clientWidth: 0 }));
@@ -1142,9 +1180,10 @@ test("a complete regenerated slideshow opens Your Slides as one ordered sequence
   assert.equal(workflow.onGeneratedSlideshow([{ id: "slide-1", url: "/one.png" }, { id: "slide-2", url: "/two.png" }, { id: "slide-3", url: "/three.png" }, { id: "slide-4", url: "/four.png" }]), true);
   tree = h.render();
   assert.deepEqual(received, ["slide-1", "slide-2", "slide-3", "slide-4"]);
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "create");
+  assert.equal(stageOf(tree), "edit");
+  assert.equal(drawerOpenOf(tree), false);
   assert.equal(nodes(tree).find(n => n.type === "FormatSlideshowEditor").props.previewActive, true);
-  assert.equal(nodes(tree).find(n => n.type === "FormatSlideshowEditor").props.active, false);
+  assert.equal(nodes(tree).find(n => n.type === "FormatSlideshowEditor").props.active, true);
 });
 
 test("idle empty slideshow returns to its mounted editor and Generated slides remains an explicit choice", () => {
@@ -1173,14 +1212,13 @@ test("slideshow tab round trips preserve generation results until the idle callb
   nodes(h.render()).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach((n, index) => n.props.ref({ clientWidth: 0, index }));
   const workflow = () => nodes(h.render()).find(n => n.type === "generation-panel").props.recreateView.workflow;
   const editor = () => nodes(h.render()).find(n => n.type === "FormatSlideshowEditor");
-  const click = label => nodes(h.render()).find(n => n.type === "button" && text(n) === label).props.onClick();
+  const click = label => clickRailTab(h.render(), label);
   workflow().onGenerationStart();
   for (const busy of [true, false]) {
     workflow().onBusyChange(busy);
     click("References"); click("Your Slides");
     assert.equal(editor().props.previewActive, false, "Running work and failed work with retry both keep the results view");
-    const tab = value => nodes(h.render()).find(n => n.type === "tabs-root").props.onValueChange(value);
-    tab("edit"); tab("create");
+    jumpStep(h.render(), "edit"); editor().props.onBackToPreview();
     assert.equal(editor().props.previewActive, false);
   }
   workflow().onIdleEmpty();
@@ -1193,7 +1231,7 @@ test("slideshow shares Schedule actions and returns to Edit without changing its
   let tree = h.render();
   const saved = { id: "saved-slides", kind: "library_item", url: "/slide-1.png", title: "Saved slideshow", slides: ["/slide-1.png", "/slide-2.png"] };
   nodes(tree).find(n => n.type === "FormatSlideshowEditor").props.onSaved(saved);
-  nodes(tree).find(n => n.type === "tabs-root").props.onValueChange("schedule");
+  jumpStep(h.render(), "schedule");
   tree = h.render();
   const actions = nodes(tree).filter(n => n.props?.["aria-label"] === "Schedule actions");
   assert.equal(actions.length, 0, "There is no separate full-width scheduling footer");
@@ -1209,41 +1247,45 @@ test("slideshow shares Schedule actions and returns to Edit without changing its
   assert.equal(postPreview.props.tabIndex, 0, "Long saved sequences remain keyboard scrollable");
   assert.deepEqual(nodes(postPreview).filter(n => n.type === "img").map(n => n.props.src), saved.slides);
   scheduling.props.onBackToEdit(); tree = h.render();
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props.value, "edit");
+  assert.equal(stageOf(tree), "edit");
   assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output, saved);
 });
 
 test("Schedule from the slideshow Create preview opens scheduling controls with the confirmed sequence", () => {
   const h = harness("slideshow", "", { selected: null });
-  nodes(h.render()).find(n => n.type === "button" && text(n) === "Your Slides").props.onClick();
-  nodes(nodes(h.render()).find(n => n.props?.["aria-label"] === "Workspace panels")).find(n => n.type === "Button" && text(n) === "Preview").props.onClick();
+  clickRailTab(h.render(), "Your Slides");
   let tree = h.render();
   const editor = nodes(tree).find(n => n.type === "FormatSlideshowEditor");
   assert.equal(editor.props.active, false); assert.equal(editor.props.previewActive, true);
-  assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-pane"], "preview");
   const saved = { id: "saved-from-preview", kind: "library_item", url: "/slide-2.png", title: "Current order", slides: ["/slide-2.png", "/slide-1.png"] };
   editor.props.onSaved(saved);
   nodes(h.render()).find(n => n.type === "FormatSlideshowEditor").props.onContinue();
   tree = h.render();
-  const root = nodes(tree).find(n => n.type === "tabs-root");
-  assert.equal(root.props.value, "schedule"); assert.equal(root.props["data-pane"], "controls");
+  assert.equal(stageOf(tree), "schedule"); assert.equal(drawerOpenOf(tree), false);
   assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output, saved);
   assert.equal(nodes(tree).find(n => n.type === "FormatSlideshowEditor").key, editor.key);
 });
 
-test("compact panel navigation retains accepted clips and saved output", () => {
+test("toggling the slide-over resource drawer retains accepted clips and saved output", () => {
   const h = harness("hook"); h.render(); h.accept(video, "assets");
   let tree = h.render();
   const before = nodes(tree).find(n => n.type === "FormatVideoEditor");
   before.props.onSaved({ id: "saved", kind: "media_asset", url: "/saved.mp4", title: "Saved" });
-  for (const label of ["Preview", "Controls", "Preview"]) {
-    tree = h.render();
-    nodes(nodes(tree).find(n => n.props?.["aria-label"] === "Workspace panels")).find(n => n.type === "Button" && text(n) === label).props.onClick();
-    tree = h.render();
-    assert.equal(nodes(tree).find(n => n.type === "tabs-root").props["data-pane"], label.toLowerCase());
-    assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, before.key);
-    assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output.id, "saved");
-  }
+  assert.equal(drawerOpenOf(h.render()), false, "Resource drawer starts closed on single-canvas desktop/mobile");
+  nodes(h.render()).find(n => n.props?.["data-open-viral-drawer"] !== undefined).props.onClick();
+  tree = h.render();
+  assert.equal(drawerOpenOf(tree), true);
+  assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, before.key);
+  assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output.id, "saved");
+  nodes(tree).find(n => n.props?.["data-open-library-drawer"] !== undefined).props.onClick();
+  tree = h.render();
+  assert.equal(drawerOpenOf(tree), true);
+  assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, before.key);
+  nodes(tree).find(n => n.props?.["aria-label"] === "Close Your library").props.onClick();
+  tree = h.render();
+  assert.equal(drawerOpenOf(tree), false);
+  assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").key, before.key);
+  assert.equal(nodes(tree).find(n => n.type === "FormatSchedulePanel").props.output.id, "saved");
 });
 
 
@@ -1265,15 +1307,24 @@ test("sample slideshow props cannot become outputs in the live workflow or anoth
   }
 });
 
-test("Hook Recreate opens free starting-frame preparation only behind its release gate and reopens the same draft", () => {
-  const reference = { id: "hook-first", format: "hook", title: "Hook sample", slides: [], videoUrl: "https://media.example.test/source.mp4", posterUrl: "/poster.jpg" };
+test("Hook Recreate defaults public refs to Motion Control and opens free starting-frame preparation behind its release gate", () => {
+  const publicRef = { id: "hook-first", format: "hook", title: "Hook sample", slides: [], videoUrl: "https://media.example.test/source.mp4", posterUrl: "/poster.jpg" };
+  const creatorRef = { ...publicRef, id: "creator-account-hook-first" };
   for (const keyframeEnabled of [false, true]) {
-    const h = harness("hook", "", { local: false, selected: null, catalogue: [reference], keyframeEnabled });
+    const pub = harness("hook", "", { local: false, selected: null, catalogue: [publicRef], keyframeEnabled });
+    pub.source.mode = "generate";
+    nodes(pub.render()).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach(n => n.props.ref({ clientWidth: 0 }));
+    nodes(pub.render()).find(n => n.type === "ReferenceCard").props.onRecreate();
+    const view = nodes(pub.render()).find(n => n.type === "generation-panel").props.recreateView;
+    assert.equal(view.styleVideo.motionControlDefault, true, "Public Hook refs default to Motion Control");
+    assert.equal(Boolean(view.onOpenCustomStartingFrame), keyframeEnabled, "Custom starting-frame button is gated behind keyframeEnabled");
+
+    const h = harness("hook", "", { local: false, selected: null, catalogue: [creatorRef], keyframeEnabled });
     h.source.mode = "generate";
     nodes(h.render()).find(n => n.type === "ReferenceCard").props.onRecreate();
     let prep = nodes(h.render()).find(n => n.type === "HookStartingFrameWorkspace");
     if (!keyframeEnabled) { assert.equal(prep, undefined); assert.equal(h.params().has("hookFrameDraft"), false); continue; }
-    assert.equal(prep.props.reference.id, reference.id); assert.equal(prep.props.ownerId, "owner");
+    assert.equal(prep.props.reference.id, creatorRef.id); assert.equal(prep.props.ownerId, "owner");
     const id = prep.props.draftId;
     assert.match(id, /^[\da-f-]{36}$/i); assert.equal(h.params().get("hookRecreation"), "starting_image");
     prep.props.onClose(); assert.equal(h.params().has("hookRecreation"), false);
@@ -1287,8 +1338,8 @@ test("Hook Recreate opens free starting-frame preparation only behind its releas
 
 test("returning from Recreate exposes the exact selected prompt and clears source provenance for instructions alone", () => {
   for (const format of ["hook", "wall_text"]) {
-    const first = { id: "first", format, title: "First", slides: [], videoUrl: "/first.mp4", generationPrompt: "OPENING: PHASE [0–2s]: Look left, then smile." };
-    const second = { ...first, id: "second", generationPrompt: "OPENING: PHASE [0–3s]: Turn toward camera and wave." };
+    const first = { id: "creator-account-first", format, title: "First", slides: [], videoUrl: "/first.mp4", generationPrompt: "OPENING: PHASE [0–2s]: Look left, then smile." };
+    const second = { ...first, id: "creator-account-second", generationPrompt: "OPENING: PHASE [0–3s]: Turn toward camera and wave." };
     const h = harness(format, "", { local: false, selected: null, catalogue: [first, second], keyframeEnabled: true });
     h.source.mode = "generate";
     nodes(h.render()).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach(n => n.props.ref({ clientWidth: 0 }));
@@ -1308,7 +1359,7 @@ test("returning from Recreate exposes the exact selected prompt and clears sourc
 
 test("Wall enters its own starting-frame preparation while Slideshows retain their image workflow", () => {
   for (const [format, local] of [["wall_text", false], ["slideshow", false]]) {
-    const reference = { id: "example", format, title: "Example", slides: [], videoUrl: "https://media.example.test/source.mp4", posterUrl: "/poster.jpg" };
+    const reference = { id: "creator-account-example", format, title: "Example", slides: [], videoUrl: "https://media.example.test/source.mp4", posterUrl: "/poster.jpg" };
     const h = harness(format, "", { local, selected: null, catalogue: [reference], keyframeEnabled: true });
     nodes(h.render()).find(n => n.type === "ReferenceCard").props.onRecreate();
     const preparation = nodes(h.render()).find(n => n.type === "HookStartingFrameWorkspace");
@@ -1321,7 +1372,9 @@ test("Wall enters its own starting-frame preparation while Slideshows retain the
 test("local Hook Recreate opens the actual preparation component with isolated source-only access", () => {
   const reference = { id: "hook-first", format: "hook", title: "Hook sample", slides: [], videoUrl: "https://media.example.test/source.mp4", posterUrl: "/poster.jpg" };
   const h = harness("hook", "", { local: true, selected: null, catalogue: [reference], keyframeEnabled: true });
+  nodes(h.render()).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach(n => n.props.ref({ clientWidth: 0 }));
   nodes(h.render()).find(n => n.type === "ReferenceCard").props.onRecreate();
+  nodes(h.render()).find(n => n.type === "generation-panel").props.recreateView.onOpenCustomStartingFrame();
   const prep = nodes(h.render()).find(n => n.type === "HookStartingFrameWorkspace");
   assert.ok(prep); assert.equal(prep.props.ownerId, "local-preview-owner");
   assert.equal(prep.props.previewRuntime.generationDisabledReason, "Local source preview only");
@@ -1339,8 +1392,8 @@ test("an explicit Hook preparation reload restores only a valid draft ID with th
 });
 
 test("cancelling a different Hook replacement preserves the approved composer frame and replacement receipt", () => {
-  const first = { id: "hook-first", format: "hook", title: "First Hook", slides: [], videoUrl: "https://media.example.test/source.mp4" };
-  const second = { ...first, id: "hook-second", title: "Second Hook" };
+  const first = { id: "creator-account-first", format: "hook", title: "First Hook", slides: [], videoUrl: "https://media.example.test/source.mp4" };
+  const second = { ...first, id: "creator-account-second", title: "Second Hook" };
   const h = harness("hook", "", { local: false, selected: null, catalogue: [first, second], keyframeEnabled: true });
   const cards = () => nodes(h.render()).filter(node => node.type === "ReferenceCard");
   cards().find(node => node.props.reference.id === first.id).props.onRecreate();

@@ -55,10 +55,12 @@ export type UnifiedExploreReferenceRow = {
 const CACHE_TTL_MS = 60_000;
 let cachedRows: UnifiedExploreReferenceRow[] | null = null;
 let cachedAt = 0;
+let inFlightRowsPromise: Promise<UnifiedExploreReferenceRow[]> | null = null;
 
 export function clearUnifiedExploreReferencesCache() {
   cachedRows = null;
   cachedAt = 0;
+  inFlightRowsPromise = null;
 }
 
 function getSupabaseAdminClient() {
@@ -233,34 +235,49 @@ export async function listUnifiedExploreReferenceRows(options?: {
   if (!options?.bypassCache && cachedRows !== null && Date.now() - cachedAt < CACHE_TTL_MS) {
     return cachedRows;
   }
+  if (!options?.bypassCache && inFlightRowsPromise) {
+    return inFlightRowsPromise;
+  }
 
   const supabase = getSupabaseAdminClient();
   if (!supabase) return [];
 
-  try {
-    const { data, error } = await supabase
-      .from("explore_references")
-      .select(
-        "id,format,workflow_recipe,status,product_fit,sub_library,title,video_url,preview_video_url,hook_preview_video_url,poster_url,audio_url,audio_sha256,audio_duration_seconds,audio_title,source_sha256,source_url,source_platform,view_count,duration_seconds,aspect_ratio,cut_markers_json,script_json,scene_prompt,slides_json,verified,upload_batch_sequence",
-      )
-      .in("status", ["published", "archived"])
-      .order("upload_batch_sequence", { ascending: false })
-      .limit(1000);
+  let loadPromise: Promise<UnifiedExploreReferenceRow[]> | null = null;
+  loadPromise = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from("explore_references")
+        .select(
+          "id,format,workflow_recipe,status,product_fit,sub_library,title,video_url,preview_video_url,hook_preview_video_url,poster_url,audio_url,audio_sha256,audio_duration_seconds,audio_title,source_sha256,source_url,source_platform,view_count,duration_seconds,aspect_ratio,cut_markers_json,script_json,scene_prompt,slides_json,verified,upload_batch_sequence",
+        )
+        .in("status", ["published", "archived"])
+        .order("upload_batch_sequence", { ascending: false })
+        .limit(1000);
 
-    if (error || !Array.isArray(data)) {
+      if (error || !Array.isArray(data)) {
+        return cachedRows ?? [];
+      }
+
+      const rows = data
+        .map((entry) => normalizeRow(entry as Record<string, unknown>))
+        .filter((entry): entry is UnifiedExploreReferenceRow => entry !== null);
+
+      cachedRows = rows;
+      cachedAt = Date.now();
+      return rows;
+    } catch {
       return cachedRows ?? [];
+    } finally {
+      if (inFlightRowsPromise === loadPromise) {
+        inFlightRowsPromise = null;
+      }
     }
+  })();
 
-    const rows = data
-      .map((entry) => normalizeRow(entry as Record<string, unknown>))
-      .filter((entry): entry is UnifiedExploreReferenceRow => entry !== null);
-
-    cachedRows = rows;
-    cachedAt = Date.now();
-    return rows;
-  } catch {
-    return cachedRows ?? [];
+  if (!options?.bypassCache) {
+    inFlightRowsPromise = loadPromise;
   }
+  return loadPromise;
 }
 
 export async function getUnifiedExploreReferenceById(

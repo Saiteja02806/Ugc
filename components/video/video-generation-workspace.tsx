@@ -1863,24 +1863,33 @@ export function VideoGenerationStudioPanel({
             </label>
             <p className="text-xs leading-5 text-muted">{hasWorkflowVideoReference ? "Change the person’s face using your main photo and supporting views, while following the source performance and scene. Check the generated result before using it." : "Generate a new clip inspired by this video. The original footage and timing may change."}</p>
           </div> : null}
-          {suggestedReferencePrompt && gallerySelectionKey && !isMotionControl ? <section aria-label="Reference prompt" className={cn(creation.referencePromptSection, "mb-3 space-y-2 rounded-lg border border-border p-3")}>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">Reference prompt</span>
-            <button type="button" disabled={isGenerating || Boolean(pendingSubmission)} className={cn(creation.referencePromptAction, "rounded underline focus-visible:outline-2 focus-visible:outline-focus")} onClick={() => {
+          {suggestedReferencePrompt && gallerySelectionKey && !isMotionControl ? <details aria-label="Reference prompt" className={cn(creation.referencePromptSection, "mb-3 rounded-lg border border-border/75 bg-card/50 px-3 py-2")}>
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-xs font-medium text-foreground-strong focus-visible:outline-2 focus-visible:outline-focus">
+            <span className="flex items-center gap-2">
+              <span>Scene prompt</span>
+              <span className="rounded-full bg-card-muted px-2 py-0.5 text-[11px] font-normal text-muted">
+                {referencePrompt ? "Auto-filled · Click to edit" : "Removed"}
+              </span>
+            </span>
+            <button type="button" disabled={isGenerating || Boolean(pendingSubmission)} className={cn(creation.referencePromptAction, "rounded text-[11px] text-muted underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus")} onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
               submissionKeyRef.current = null;
               setActionError(null);
               setReferenceRecoveryOwner(null);
               setReferencePromptDraft({ key: referencePromptKey, text: referencePrompt ? "" : suggestedReferencePrompt });
-            }}>{referencePrompt ? "Remove prompt" : "Restore prompt"}</button>
+            }}>{referencePrompt ? "Remove" : "Restore"}</button>
+          </summary>
+          <div className="mt-2.5 space-y-2">
+            <p className="text-xs leading-5 text-muted">Describes this reference’s actions and expressions to guide generation. You can edit or remove it while keeping the video attached. Your instructions below are sent after it.</p>
+            {referencePrompt ? <label className="block text-xs text-muted">Reference instructions<textarea aria-label="Reference instructions" name="referenceVideoPrompt" rows={5} value={referencePrompt} disabled={isGenerating || Boolean(pendingSubmission)} onChange={event => {
+              submissionKeyRef.current = null;
+              setActionError(null);
+              setReferencePromptDraft({ key: referencePromptKey, text: event.target.value });
+            }} className="mt-1 block max-h-56 min-h-24 w-full resize-y rounded-lg border border-border bg-card px-3 py-2 text-xs leading-5 text-foreground focus-visible:outline-2 focus-visible:outline-focus" /></label> : <p className="text-xs text-muted">Reference prompt removed. The video remains attached.</p>}
           </div>
-          <details className="text-xs leading-5 text-muted"><summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-focus">ⓘ About this prompt</summary><p>Describes this reference’s actions and expressions to guide generation. You can edit or remove it while keeping the video attached. Your additional instructions are sent after it.</p></details>
-          {referencePrompt ? <label className="block text-xs text-muted">Reference instructions<textarea aria-label="Reference instructions" name="referenceVideoPrompt" rows={6} value={referencePrompt} disabled={isGenerating || Boolean(pendingSubmission)} onChange={event => {
-            submissionKeyRef.current = null;
-            setActionError(null);
-            setReferencePromptDraft({ key: referencePromptKey, text: event.target.value });
-          }} className="mt-1 block max-h-64 min-h-32 w-full resize-y rounded-lg border border-border bg-card px-3 py-2 text-sm leading-6 text-foreground focus-visible:outline-2 focus-visible:outline-focus" /></label> : <p className="text-xs text-muted">Reference prompt removed. The video remains attached.</p>}
-          {getAIStudioPromptLengthError(combinedPrompt, promptMaxLength) ? <p role="alert" className="text-xs text-destructive">{getAIStudioPromptLengthError(combinedPrompt, promptMaxLength)}</p> : null}
-        </section> : null}</> : undefined}
+          {getAIStudioPromptLengthError(combinedPrompt, promptMaxLength) ? <p role="alert" className="mt-2 text-xs text-destructive">{getAIStudioPromptLengthError(combinedPrompt, promptMaxLength)}</p> : null}
+        </details> : null}</> : undefined}
         estimatedCredits={workflow && !awaitingStartingFrame && !generationLocked && !recreateView?.preview && (!hasWorkflowVideoReference || sourceDuration) ? requiredCredits : undefined}
         outputSummary={workflow ? `${resolution} · ${quantity} video${quantity === 1 ? "" : "s"}` : undefined}
         settingsSummary={workflow ? `${model === "google_omni" ? "Google Omni" : getAIStudioVideoModelLabel(model)} · ${isMotionControl ? (sourceDuration ? `${sourceDuration.toFixed(1)}s clip` : "Auto length") : hasWorkflowVideoReference ? `${sourceDuration ? `${sourceDuration.toFixed(1)}s clip` : "Source clip"} · Edit` : `${durationSummary}`} · ${hasWorkflowVideoReference && model === "seedance_2_5" ? "Source shape" : aspectRatio} · ${quantity} video${quantity === 1 ? "" : "s"}` : undefined}
@@ -1890,7 +1899,7 @@ export function VideoGenerationStudioPanel({
           previewFrames={recreateView?.previewStartingFrames} previewInfluencers={recreateView?.previewFaceReferenceImages}
           ownerId={user?.uid} preview={Boolean(recreateView?.preview)} active={workflow.controlsActive}
           disabled={isGenerating || Boolean(pendingSubmission) || (!recreateView?.preview && generationLocked)}
-          onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} /> : workflow && !awaitingStartingFrame ? <FormatGenerationReferences startingFrame={startingFrame} onSelectStartingFrame={recreateView?.onSelectStartingFrame} onClearStartingFrame={recreateView?.onClearStartingFrame} onPrepareStartingFrame={recreateView?.onOpenCustomStartingFrame} previewStartingFrames={recreateView?.previewStartingFrames} heading={startingFrame ? "Starting frame" : isMotionControl ? "Hook video & influencer" : isWallTextAutoScene ? "Reference video & influencer" : "Optional references"} imagePurpose={isMotionControl || isWallTextAutoScene ? "person" : imagePurpose} onImagePurposeChange={isMotionControl || isWallTextAutoScene ? undefined : setImagePurpose} key={user?.uid ?? "preview"} active={workflow.controlsActive} selection={uploadedReference} imageSelection={uploadedReference} imageSelections={referenceImages} onImagesChange={handleImageReferencesChange} maxImages={workflowImageLimit} maxImageBytes={referencePolicy.maxImageBytes} videoSelection={uploadedReferenceVideo} audioSelection={audioReferences[0] ?? null} onChange={handleReferenceChange} onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} disabled={isGenerating || Boolean(pendingSubmission) || (!recreateView?.preview && generationLocked)} preview={Boolean(recreateView?.preview)} ownerId={user?.uid} styleVideo={galleryVideoReference} onStyleVideoDurationChange={reportGalleryVideoDuration} onClearStyle={recreateView?.onClearReference} videoInputEnabled={!startingFrame && !isWallTextAutoScene && referencePolicy.allowedKinds.includes("video")} audioInputEnabled={!startingFrame && !isMotionControl && !isWallTextAutoScene && referencePolicy.allowedKinds.includes("audio")} maxVideoDuration={referencePolicy.maxVideoDuration} maxAudioDuration={referencePolicy.maxAudioDuration} maxVideoBytes={referencePolicy.maxVideoBytes} maxAudioBytes={referencePolicy.maxAudioBytes} preserveVideoTiming={hasWorkflowVideoReference} /> : undefined}
+          onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} /> : workflow && !awaitingStartingFrame ? <FormatGenerationReferences startingFrame={startingFrame} onSelectStartingFrame={recreateView?.onSelectStartingFrame} onClearStartingFrame={recreateView?.onClearStartingFrame} onPrepareStartingFrame={recreateView?.onOpenCustomStartingFrame} previewStartingFrames={recreateView?.previewStartingFrames} heading={startingFrame ? "Starting frame" : isMotionControl ? "Hook video & influencer" : isWallTextAutoScene ? "Reference video & influencer" : "Optional references"} imagePurpose={isMotionControl || isWallTextAutoScene ? "person" : imagePurpose} onImagePurposeChange={isMotionControl || isWallTextAutoScene ? undefined : setImagePurpose} key={user?.uid ?? "preview"} active={workflow.controlsActive} selection={uploadedReference} imageSelection={uploadedReference} imageSelections={referenceImages} onImagesChange={handleImageReferencesChange} maxImages={workflowImageLimit} maxImageBytes={referencePolicy.maxImageBytes} videoSelection={uploadedReferenceVideo} audioSelection={audioReferences[0] ?? null} onChange={handleReferenceChange} onPendingChange={setCreatorReferenceUploadPending} onErrorChange={reportReferenceError} disabled={isGenerating || Boolean(pendingSubmission) || (!recreateView?.preview && generationLocked)} preview={Boolean(recreateView?.preview)} ownerId={user?.uid} styleVideo={isWallTextAutoScene ? undefined : galleryVideoReference} onStyleVideoDurationChange={reportGalleryVideoDuration} onClearStyle={recreateView?.onClearReference} videoInputEnabled={!startingFrame && !isWallTextAutoScene && referencePolicy.allowedKinds.includes("video")} audioInputEnabled={!startingFrame && !isMotionControl && !isWallTextAutoScene && referencePolicy.allowedKinds.includes("audio")} maxVideoDuration={referencePolicy.maxVideoDuration} maxAudioDuration={referencePolicy.maxAudioDuration} maxVideoBytes={referencePolicy.maxVideoBytes} maxAudioBytes={referencePolicy.maxAudioBytes} preserveVideoTiming={hasWorkflowVideoReference} /> : undefined}
         compact={Boolean(recreateView)}
         accessMessage={!generationLocked && generationReferenceError ? generationReferenceError : workflow && !generationLocked && !hasInsufficientCredits ? null : composerMessage}
         active={workflow?.controlsActive ?? active}

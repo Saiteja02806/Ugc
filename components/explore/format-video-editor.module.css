@@ -55,8 +55,8 @@
 .stylePanel :global(button) { width: auto; }
 .actionBar { display: flex; width: 100%; min-width: 0; align-items: center; flex-wrap: wrap; gap: 8px; order: 2; }
 .actionBar > .saveAction { margin-left: auto; }
-.nextAction { display: flex; border-left: 1px solid var(--border); margin-left: 4px; padding-left: 12px; }
-.actionBar button { min-height: 44px; }
+.nextAction { display: flex; margin-left: 2px; }
+.actionBar button { min-height: 36px; height: 36px; font-size: 13px; }
 @media (max-width: 599px) {
   .actionBar { gap: 8px; max-width: 100%; }
   .actionBar > button { flex: 1 1 120px; min-width: 0; max-width: 100%; padding-inline: 12px; white-space: normal; }
@@ -66,15 +66,15 @@
   .actionBar { display: grid; grid-template-columns: minmax(0, 1fr); }
   .actionBar > button, .actionBar > .saveAction, .nextAction button { width: 100%; margin-left: 0; }
 }
-@container clip-tools (min-width: 580px) {
-  .editorRoot .controlGrid { grid-template-columns: minmax(0, 1fr) 240px; }
+@container clip-tools (min-width: 720px) {
+  .editorRoot .controlGrid { grid-template-columns: minmax(320px, 1.15fr) minmax(280px, 0.85fr); gap: 16px; }
   .editorRoot .controlGrid > [data-editor-section="trim"] { grid-column: 1 / -1; grid-row: 1; }
   .editorRoot .controlGrid > .textControlSection { grid-column: 1; grid-row: 2; }
   .editorRoot .controlGrid > .utilityControlSection { grid-column: 2; grid-row: 2; }
   .trimBody { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .trimTimingFields { grid-column: 2; grid-row: 1; }
   .trimBody > :global([aria-label="Clip trim timeline"]) { grid-column: 1; grid-row: 1; }
-  .editorRoot[data-remix-priority="true"] .controlGrid { grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 14px; }
+  .editorRoot[data-remix-priority="true"] .controlGrid { grid-template-columns: minmax(320px, 1.15fr) minmax(300px, 0.85fr); gap: 16px; }
   .editorRoot[data-remix-priority="true"] .controlGrid > .remixControlSection { grid-column: 1; grid-row: 1; }
   .editorRoot[data-remix-priority="true"] .controlGrid > [data-editor-section="trim"] { grid-column: 2; grid-row: 1; }
   .editorRoot[data-remix-priority="true"] .controlGrid > .manualTextSection { grid-column: 1; grid-row: 2; }
@@ -85,21 +85,32 @@
   .editorRoot[data-remix-priority="true"] .trimBody { grid-template-columns: minmax(0, 1fr); }
   .editorRoot[data-remix-priority="true"] .trimTimingFields { grid-column: 1; grid-row: 1; }
   .editorRoot[data-remix-priority="true"] .trimBody > :global([aria-label="Clip trim timeline"]) { grid-column: 1; grid-row: 2; }
-  /* Hook demo/opening editors widen the style column into the middle; the
-     Talking Head editor keeps the compact inspector unless it opts in. */
-  .editorRoot[data-text-style-layout="wide"] .controlGrid { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); }
-  .editorRoot[data-text-style-layout="wide"][data-remix-priority="true"] .controlGrid { grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); }
+  .editorRoot[data-text-style-layout="wide"] .controlGrid { grid-template-columns: minmax(320px, 1.1fr) minmax(320px, 0.9fr); }
+  .editorRoot[data-text-style-layout="wide"][data-remix-priority="true"] .controlGrid { grid-template-columns: minmax(320px, 1.1fr) minmax(320px, 0.9fr); }
 }
 @media (max-width: 479px) {
   .trimSection, .textControlSection, .remixControlSection, .stylePanel { padding: 12px; }
   .textTiming { grid-template-columns: repeat(2, minmax(0, 96px)); }
 }
 .editorRoot[data-wall-mode="text"] .controlGrid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@container clip-tools (min-width: 720px) {
+  .editorRoot[data-wall-mode="text"][data-remix-priority="true"] .controlGrid,
+  .editorRoot[data-wall-mode="text"][data-text-style-layout="wide"][data-remix-priority="true"] .controlGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .editorRoot[data-wall-mode="text"][data-remix-priority="true"] .controlGrid > .remixControlSection {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .editorRoot[data-wall-mode="text"][data-remix-priority="true"] .controlGrid > .manualTextSection {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
 .editorRoot .stylePanel > div > .fontControls { grid-column: 1 / -1; }
 .editorRoot[data-wall-mode="text"] .controlGrid > .remixControlSection,
 .editorRoot[data-wall-mode="text"] .controlGrid > .textControlSection { grid-column: 1; grid-row: auto; }
 
 .editorActions { width: 100%; }
 .editorActions .actionBar { flex: 1 0 100%; justify-content: flex-start; }
-.editorActions .actionBar button:not(:first-child) { background: #f5f3f0; color: #101014; }
-.editorActions .actionBar button:not(:first-child):hover { background: #dedbd7; color: #101014; }

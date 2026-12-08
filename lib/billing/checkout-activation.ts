@@ -13,7 +13,7 @@ import {
 
 export type CheckoutActivationResult = {
   prebuildDispatch: PaidTrendingPrebuildDispatchParams | null;
-  status: "active" | "pending" | "unavailable";
+  status: "active" | "failed" | "pending" | "unavailable";
   subscription: UserSubscriptionInfo;
 };
 
@@ -46,6 +46,7 @@ export async function reconcileCheckoutActivation(params: {
 
   const dodo = getDodoClient();
   let sawPendingCheckout = false;
+  let sawFailedCheckout = false;
 
   for (const checkoutSessionId of params.checkoutSessionIds) {
     try {
@@ -61,6 +62,7 @@ export async function reconcileCheckoutActivation(params: {
       }
 
       sawPendingCheckout ||= result.status === "pending";
+      sawFailedCheckout ||= result.status === "failed";
     } catch (error) {
       // A stale or temporarily unavailable session must not prevent another
       // recent checkout from being checked. Keep the cookie for a retry and
@@ -75,7 +77,11 @@ export async function reconcileCheckoutActivation(params: {
 
   return {
     prebuildDispatch: null,
-    status: sawPendingCheckout ? "pending" : "unavailable",
+    status: sawPendingCheckout
+      ? "pending"
+      : sawFailedCheckout
+        ? "failed"
+        : "unavailable",
     subscription: currentSubscription,
   };
 }
@@ -86,9 +92,23 @@ async function reconcileSingleCheckoutActivation(params: {
   dodo: ReturnType<typeof getDodoClient>;
   user: VerifiedFirebaseUser;
 }): Promise<CheckoutActivationResult> {
+  const dodoReadOptions = { maxRetries: 0, timeout: 10_000 };
   const checkout = await params.dodo.checkoutSessions.retrieve(
     params.checkoutSessionId,
+    dodoReadOptions,
   );
+
+  if (
+    checkout.id === params.checkoutSessionId &&
+    (checkout.payment_status === "failed" ||
+      checkout.payment_status === "cancelled")
+  ) {
+    return {
+      prebuildDispatch: null,
+      status: "failed",
+      subscription: params.currentSubscription,
+    };
+  }
 
   if (
     checkout.id !== params.checkoutSessionId ||
@@ -102,9 +122,20 @@ async function reconcileSingleCheckoutActivation(params: {
     };
   }
 
-  const payment = await params.dodo.payments.retrieve(checkout.payment_id);
+  const payment = await params.dodo.payments.retrieve(
+    checkout.payment_id,
+    dodoReadOptions,
+  );
 
-  if (!payment.subscription_id) {
+  if (payment.status === "failed" || payment.status === "cancelled") {
+    return {
+      prebuildDispatch: null,
+      status: "failed",
+      subscription: params.currentSubscription,
+    };
+  }
+
+  if (!payment.subscription_id || payment.status === "processing") {
     return {
       prebuildDispatch: null,
       status: "pending",
@@ -114,7 +145,27 @@ async function reconcileSingleCheckoutActivation(params: {
 
   const subscription = await params.dodo.subscriptions.retrieve(
     payment.subscription_id,
+    dodoReadOptions,
   );
+
+  // Brief Dodo lag between payment.status="succeeded" and subscription.status="active"
+  // must stay pending so the cookie is preserved for the next 2-second poll.
+  if (subscription.status === "pending") {
+    return {
+      prebuildDispatch: null,
+      status: "pending",
+      subscription: params.currentSubscription,
+    };
+  }
+
+  if (subscription.status === "failed") {
+    return {
+      prebuildDispatch: null,
+      status: "failed",
+      subscription: params.currentSubscription,
+    };
+  }
+
   const product = resolveDodoProductConfig(subscription.product_id);
   const metadataUserId = getMetadataString(subscription.metadata, "user_id");
   const isVerified = isVerifiedCheckoutActivation({
@@ -194,7 +245,13 @@ async function reconcileSingleCheckoutActivation(params: {
   };
 }
 
-function getMetadataString(metadata: Record<string, unknown>, key: string) {
+function getMetadataString(
+  metadata: Record<string, unknown> | null | undefined,
+  key: string,
+) {
+  if (!metadata || typeof metadata !== "object") {
+    return null;
+  }
   const value = metadata[key];
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }

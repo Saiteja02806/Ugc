@@ -2,15 +2,21 @@
 
 import { AlertCircle, Check, ChevronDown, Play, RefreshCw, Search, Square, Volume2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { VoiceOrb } from "@/components/audio/voice-orb";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { getCurrentUserIdToken } from "@/lib/firebase/auth";
+import {
+  AUDIO_BOOTSTRAP_GC_TIME_MS,
+  AUDIO_BOOTSTRAP_STALE_TIME_MS,
+  DEFAULT_CURATED_VOICE_BOOTSTRAP,
+  fetchTalkingHeadVoiceBootstrap,
+  getTalkingHeadVoiceBootstrapQueryKey,
+} from "@/lib/audio/bootstrap-query";
 import { TALKING_HEAD_AVATAR_VOICE_STORAGE_KEY } from "@/lib/explore/workflow-recipes";
 import { cn } from "@/lib/utils";
 import type { AudioVoice } from "@/worker/src/lib/audio-contract";
-import { mergeTalkingHeadVoiceCatalogue } from "@/worker/src/lib/curated-ugc-voices";
 
 export type TalkingHeadVoicePickerProps = {
   ownerId: string | null;
@@ -93,17 +99,35 @@ export function TalkingHeadVoicePicker({
 }: TalkingHeadVoicePickerProps) {
   const triggerId = useId();
   const searchId = useId();
-  const [voices, setVoices] = useState<AudioVoice[]>([]);
-  const [canGenerate, setCanGenerate] = useState<boolean>(true);
-  const [availabilityMessage, setAvailabilityMessage] = useState<string | null>(null);
-  const [catalogueSource, setCatalogueSource] = useState<"account" | "public-preview" | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(ownerId));
-  const [error, setError] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
+
+  const bootstrapQuery = useQuery({
+    queryKey: getTalkingHeadVoiceBootstrapQueryKey(ownerId, reloadTick),
+    enabled: Boolean(ownerId),
+    staleTime: AUDIO_BOOTSTRAP_STALE_TIME_MS,
+    gcTime: AUDIO_BOOTSTRAP_GC_TIME_MS,
+    refetchOnWindowFocus: false,
+    retry: false,
+    queryFn: ({ signal }) =>
+      fetchTalkingHeadVoiceBootstrap(ownerId!, {
+        refresh: reloadTick > 0,
+        signal,
+      }),
+  });
+
+  const activeBootstrap = bootstrapQuery.data ?? DEFAULT_CURATED_VOICE_BOOTSTRAP;
+  const voices = activeBootstrap.voices;
+  const canGenerate = activeBootstrap.canGenerate;
+  const availabilityMessage = activeBootstrap.availabilityMessage;
+  const catalogueSource = activeBootstrap.catalogueSource;
+  const error =
+    !bootstrapQuery.data && bootstrapQuery.error instanceof Error
+      ? bootstrapQuery.error.message
+      : null;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const valueRef = useRef(value);
@@ -129,75 +153,22 @@ export function TalkingHeadVoicePicker({
   useEffect(() => () => stopPreview(), [stopPreview]);
 
   useEffect(() => {
-    if (!ownerId) return;
-    const controller = new AbortController();
+    const usable = bootstrapQuery.data?.voices;
+    if (!usable || usable.length === 0) return;
 
-    void (async () => {
-      try {
-        const token = await getCurrentUserIdToken(ownerId);
-        if (!token || controller.signal.aborted) return;
-        const response = await fetch(
-          reloadTick > 0 ? "/api/audio/bootstrap?refresh=1" : "/api/audio/bootstrap",
-          {
-            headers: { Authorization: `Bearer ${token}` },
-            cache: "no-store",
-            signal: controller.signal,
-          },
-        );
-        const data = (await response.json().catch(() => null)) as {
-          voices?: AudioVoice[];
-          canGenerate?: boolean;
-          message?: string | null;
-          catalogueSource?: "account" | "public-preview";
-          error?: string;
-        } | null;
-        if (controller.signal.aborted) return;
-        if (!response.ok || !Array.isArray(data?.voices)) {
-          throw new Error(data?.error || "Could not load voices from the voice service.");
-        }
-        const rawUsable = data.voices.filter(
-          (item) => item && typeof item.id === "string" && item.id.trim().length > 0,
-        );
-        const nextCanGenerate = data.canGenerate !== false;
-        const nextCatalogueSource = data.catalogueSource ?? null;
-        const usable = mergeTalkingHeadVoiceCatalogue(rawUsable, {
-          canGenerate: nextCanGenerate,
-          catalogueSource: nextCatalogueSource,
-        });
-        setVoices(usable);
-        setCanGenerate(nextCanGenerate);
-        setCatalogueSource(nextCatalogueSource);
-        setAvailabilityMessage(
-          typeof data.message === "string" && data.message.trim().length > 0
-            ? data.message.trim()
-            : null,
-        );
-
-        if (usable.length > 0) {
-          const currentVoice = usable.find((item) => item.id === valueRef.current);
-          const hasAnyAvailable = usable.some((item) => item.available);
-          if (!currentVoice || (!currentVoice.available && hasAnyAvailable)) {
-            const remembered = readRememberedVoiceId();
-            const preferred =
-              usable.find((item) => item.id === remembered && item.available) ??
-              usable.find((item) => item.available) ??
-              null;
-            if (preferred) {
-              onChangeRef.current(preferred.id);
-            }
-          }
-        }
-      } catch (err) {
-        if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : "Could not load voices.");
-        }
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+    const currentVoice = usable.find((item) => item.id === valueRef.current);
+    const hasAnyAvailable = usable.some((item) => item.available);
+    if (!currentVoice || (!currentVoice.available && hasAnyAvailable)) {
+      const remembered = readRememberedVoiceId();
+      const preferred =
+        usable.find((item) => item.id === remembered && item.available) ??
+        usable.find((item) => item.available) ??
+        null;
+      if (preferred) {
+        onChangeRef.current(preferred.id);
       }
-    })();
-
-    return () => controller.abort();
-  }, [ownerId, reloadTick]);
+    }
+  }, [bootstrapQuery.data]);
 
   const selectedVoice = voices.find((item) => item.id === value) ?? null;
   const hasPrivateVoices = useMemo(() => voices.some((item) => item.private), [voices]);
@@ -298,20 +269,6 @@ export function TalkingHeadVoicePicker({
     });
   }
 
-  if (ownerId && loading) {
-    return (
-      <div
-        className={cn(
-          "flex items-center gap-2 px-2.5 text-xs text-muted",
-          embedded ? "h-[42px] rounded-b-[10px] bg-transparent" : "h-10 rounded-xl border border-border bg-card",
-        )}
-      >
-        <Volume2 className="size-3.5 animate-pulse" aria-hidden="true" />
-        <span>Loading voices…</span>
-      </div>
-    );
-  }
-
   if (!ownerId) {
     return (
       <div
@@ -375,8 +332,6 @@ export function TalkingHeadVoicePicker({
           size="sm"
           disabled={disabled}
           onClick={() => {
-            setLoading(true);
-            setError(null);
             setReloadTick((tick) => tick + 1);
           }}
           className="h-7 shrink-0 gap-1 px-2 text-[11px]"
@@ -412,8 +367,6 @@ export function TalkingHeadVoicePicker({
   ];
 
   const handleReload = () => {
-    setLoading(true);
-    setError(null);
     setReloadTick((tick) => tick + 1);
   };
 

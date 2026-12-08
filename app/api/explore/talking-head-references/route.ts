@@ -20,7 +20,12 @@ export async function GET(request: Request) {
       typeof talkingHeadCatalog.detectUserExploreProductFit === "function"
         ? talkingHeadCatalog.detectUserExploreProductFit(user.uid)
         : Promise.resolve(null),
-      getUserSubscription(user.uid, { strict: false }).catch(() => null),
+      getUserSubscription(user.uid, {
+        strict: false,
+        refreshCredits: false,
+        initializeFreeCredits: false,
+        includeTrial: false,
+      }).catch(() => null),
     ]);
     const unlimited = Boolean(
       subscription?.isActive && isPaidBillingPlan(subscription.planKey),

@@ -209,7 +209,12 @@ export function resolveSubscriptionEntitlements(
 
 export async function getUserSubscription(
   userId: string,
-  options?: { strict?: boolean; refreshCredits?: boolean; initializeFreeCredits?: boolean },
+  options?: {
+    strict?: boolean;
+    refreshCredits?: boolean;
+    initializeFreeCredits?: boolean;
+    includeTrial?: boolean;
+  },
 ): Promise<UserSubscriptionInfo> {
   if (!userId.trim()) {
     return resolveSubscriptionEntitlements("free", false, "");
@@ -263,20 +268,29 @@ export async function getUserSubscription(
       )
       .eq("user_id", userId)
       .maybeSingle(),
-    db
-      .from("social_connections")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .eq("platform", "instagram")
-      .is("revoked_at", null),
-    db
-      .from("subscription_entitlements")
-      .select("daily_trending_limit,plan_key")
-      .in("plan_key", ["free", "pro", "creator"]),
-    getFreeTrialEntitlement(userId).catch((error: unknown) => {
-      console.error("Could not load free trial entitlement:", error);
-      return unavailableFreeTrialEntitlement();
-    }),
+    options?.includeTrial === false
+      ? Promise.resolve({ count: 0, error: null })
+      : db
+          .from("social_connections")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", userId)
+          .eq("platform", "instagram")
+          .is("revoked_at", null),
+    options?.includeTrial === false
+      ? Promise.resolve({
+          data: [] as Array<{ daily_trending_limit: number | null; plan_key: string }>,
+          error: null,
+        })
+      : db
+          .from("subscription_entitlements")
+          .select("daily_trending_limit,plan_key")
+          .in("plan_key", ["free", "pro", "creator"]),
+    options?.includeTrial === false
+      ? Promise.resolve(unavailableFreeTrialEntitlement())
+      : getFreeTrialEntitlement(userId).catch((error: unknown) => {
+          console.error("Could not load free trial entitlement:", error);
+          return unavailableFreeTrialEntitlement();
+        }),
     getActiveComplimentaryPlanGrant(userId),
   ]);
 
@@ -354,7 +368,7 @@ export async function getUserSubscription(
       : activeDodoRow?.last_event_at ?? row?.last_event_at,
     configuredDailyContentPieces,
     access.accessSource,
-    Boolean(dodoPlanKey) || ["on_hold", "paused", "failed"].includes(row?.status ?? ""),
+    Boolean(dodoPlanKey) || ["on_hold", "paused"].includes(row?.status ?? ""),
   );
   const complimentaryCreditsResult =
     access.accessSource === "complimentary" && complimentaryGrant
@@ -472,12 +486,12 @@ export async function getBillingCheckoutAccount(userId: string) {
   const db = getClient();
   const [recent, active, balance, customerId] = await Promise.all([
     db.from("billing_subscriptions")
-      .select("dodo_subscription_id,plan_key,status")
+      .select("dodo_subscription_id,dodo_customer_id,plan_key,status")
       .eq("user_id", userId)
       .order("last_event_at", { ascending: false })
       .limit(10),
     db.from("billing_subscriptions")
-      .select("dodo_subscription_id,plan_key,status")
+      .select("dodo_subscription_id,dodo_customer_id,plan_key,status")
       .eq("user_id", userId)
       .eq("status", "active")
       .order("last_event_at", { ascending: false })
@@ -493,15 +507,21 @@ export async function getBillingCheckoutAccount(userId: string) {
   }
   // Match getUserSubscription: an older cancellation must not hide the
   // current balance owner's held/paused subscription or another active plan.
+  // Terminal "failed" initial checkouts must NOT lock users into the portal —
+  // Dodo requires starting a new checkout session after a failed initial attempt.
   const row = recent.data?.find(
     subscription => subscription.dodo_subscription_id === balance.data?.dodo_subscription_id,
   ) ?? recent.data?.[0] ?? null;
   const activeSubscription = selectActiveDodoSubscription((active.data ?? []).map(
     subscription => ({ ...subscription, plan_key: normalizeSubscriptionPlanKey(subscription.plan_key) }),
   ));
+  const fallbackCustomerId =
+    (typeof activeSubscription?.dodo_customer_id === "string" && activeSubscription.dodo_customer_id.trim()) ||
+    (typeof row?.dodo_customer_id === "string" && row.dodo_customer_id.trim()) ||
+    null;
   return {
-    customerId,
-    isDodoManaged: Boolean(activeSubscription) || ["on_hold", "paused", "failed"].includes(row?.status ?? ""),
+    customerId: customerId ?? fallbackCustomerId,
+    isDodoManaged: Boolean(activeSubscription) || ["on_hold", "paused"].includes(row?.status ?? ""),
   };
 }
 
@@ -571,6 +591,71 @@ export async function recordIgnoredDodoWebhookEvent(params: {
 
   if (error) {
     throw new Error(`Could not record ignored Dodo webhook: ${error.message}`);
+  }
+}
+
+export async function resolveDodoWebhookUserId(params: {
+  customerId?: string | null;
+  subscriptionId?: string | null;
+}): Promise<string | null> {
+  const db = getClient();
+  const subscriptionId = params.subscriptionId?.trim() || "";
+  if (subscriptionId) {
+    const { data, error } = await db
+      .from("billing_subscriptions")
+      .select("user_id")
+      .eq("dodo_subscription_id", subscriptionId)
+      .maybeSingle();
+    if (!error && typeof data?.user_id === "string" && data.user_id.trim()) {
+      return data.user_id.trim();
+    }
+  }
+
+  const customerId = params.customerId?.trim() || "";
+  if (customerId) {
+    const { data, error } = await db
+      .from("billing_customers")
+      .select("user_id")
+      .eq("dodo_customer_id", customerId)
+      .maybeSingle();
+    if (!error && typeof data?.user_id === "string" && data.user_id.trim()) {
+      return data.user_id.trim();
+    }
+  }
+
+  return null;
+}
+
+export async function recordFailedDodoWebhookEvent(params: {
+  errorMessage: string;
+  eventTimestamp: string;
+  eventType: string;
+  payload: Record<string, unknown>;
+  webhookId: string;
+}) {
+  try {
+    // Runs outside the rolled-back apply_dodo_subscription_event transaction so
+    // webhook processing failures remain visible for diagnostics without
+    // preventing future Dodo retries (which update or retry 'failed' rows).
+    await getClient()
+      .from("billing_webhook_events")
+      .upsert(
+        {
+          error_message: params.errorMessage.slice(0, 1000),
+          event_timestamp: params.eventTimestamp,
+          event_type: params.eventType,
+          payload: params.payload,
+          processed_at: null,
+          status: "failed",
+          webhook_id: params.webhookId,
+        },
+        { onConflict: "webhook_id" },
+      );
+  } catch (recordError) {
+    console.error("Could not persist failed Dodo webhook event:", {
+      error: recordError instanceof Error ? recordError.message : "Unknown error",
+      webhookId: params.webhookId,
+    });
   }
 }
 

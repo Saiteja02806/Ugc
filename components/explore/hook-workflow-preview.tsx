@@ -1,8 +1,11 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useTalkingHeadReference } from "./use-talking-head-reference";
 import { TalkingHeadReferences } from "./talking-head-references";
-import { TalkingHeadScriptSection } from "./talking-head-script-section";
+const TalkingHeadScriptSection = dynamic(
+  () => import("./talking-head-script-section").then((mod) => mod.TalkingHeadScriptSection),
+);
 import { TalkingHeadAutoComposer } from "./talking-head-auto-composer";
 import { useRecentInfluencerPhotos } from "./use-recent-influencer-photos";
 import {
@@ -36,7 +39,9 @@ import {
 } from "@/lib/explore/workflow-recipes";
 import { getWorkflowVideoModels } from "@/lib/explore/workflow-generation-settings";
 import { estimateTalkingHeadSpeechSeconds, hasTalkingHeadRemixDurationLimit, stripUnsupportedAssEmojis, TALKING_HEAD_REMIX_MAX_SECONDS } from "@/lib/explore/talking-head-script-remix";
-import { StartingFrameAnimationReferences } from "./starting-frame-animation-references";
+const StartingFrameAnimationReferences = dynamic(
+  () => import("./starting-frame-animation-references").then((mod) => mod.StartingFrameAnimationReferences),
+);
 import type { AIStudioReferenceMedia } from "@/lib/ai-studio/reference-media-upload";
 import { parseIsoBmffVideoMetadata, resolveMediaFileContentType } from "@/lib/media/iso-bmff-video-metadata";
 import { LazyHookStartingFrameWorkspace as HookStartingFrameWorkspace } from "./lazy-hook-starting-frame-workspace";
@@ -47,10 +52,13 @@ import type { TalkingHeadReference } from "@/lib/explore/talking-head-reference"
 import type { HookStartingFrameSelection } from "@/lib/explore/hook-keyframe-client";
 import type { StartingFrameSelection } from "@/lib/explore/uploaded-starting-frame";
 import { hookStartingFrameSourceDuration, hookStartingFrameDefaultDuration, hookStartingFrameVideoDurations, isHookStartingFrameVideoModel } from "@/worker/src/lib/hook-starting-frame-video";
-import referenceStyles from "./talking-head-references.module.css";
-import { Tabs } from "@base-ui/react/tabs";
+import { ExploreStudioShell, WorkflowStepCard } from "@/components/explore/explore-studio-shell";
+import { ExploreLibraryRail, type ExploreLibraryTabId } from "@/components/explore/explore-library-rail";
+import { ExploreStagePreview } from "@/components/explore/explore-stage-preview";
+import { WorkflowFeedback } from "@/components/explore/workflow-feedback";
+import { WorkflowMediaPlayer } from "@/components/explore/hook-workflow-media-controls";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Volume2, VolumeX } from "lucide-react";
+import { History, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -62,26 +70,48 @@ import type { MediaAsset } from "@/lib/media/types";
 import type { WorkflowSession, WorkflowSessionBackgroundMediaItem, WorkflowSessionOptions } from "@/lib/explore/workflow-session";
 import type { WorkflowDraftEntry } from "@/lib/explore/workflow-draft-lifecycle";
 
-import { PendingExploreSchedulePanel, useBackgroundScheduleAvailability } from "./pending-schedule-panel";
-import { HookWorkflowComposer } from "@/components/explore/hook-workflow-composer";
-import { WorkflowCompositionPanel } from "@/components/explore/workflow-composition-panel";
-import { WorkflowBlockStrip, compactTimelineBlocksForDraft } from "./workflow-block-strip";
-import { WorkflowImageOverlaysPanel } from "./workflow-image-overlays-panel";
+import { useBackgroundScheduleAvailability } from "./use-background-schedule-availability";
+const PendingExploreSchedulePanel = dynamic(
+  () => import("./pending-schedule-panel").then((mod) => mod.PendingExploreSchedulePanel),
+);
+const HookWorkflowComposer = dynamic(
+  () => import("@/components/explore/hook-workflow-composer").then((mod) => mod.HookWorkflowComposer),
+);
+const WorkflowCompositionPanel = dynamic(
+  () => import("@/components/explore/workflow-composition-panel").then((mod) => mod.WorkflowCompositionPanel),
+);
+import { compactTimelineBlocksForDraft } from "./workflow-block-strip";
+const WorkflowBlockStrip = dynamic(
+  () => import("./workflow-block-strip").then((mod) => mod.WorkflowBlockStrip),
+);
+const WorkflowImageOverlaysPanel = dynamic(
+  () => import("./workflow-image-overlays-panel").then((mod) => mod.WorkflowImageOverlaysPanel),
+);
 import { useWorkflowExtraAssets } from "./use-workflow-extra-assets";
 import { HOOK_BACKGROUND_AUDIO_SOURCES } from "@/components/explore/workflow-background-audio-picker";
-import { WorkflowCreationPanel, type WorkflowSection } from "@/components/explore/workflow-creation-panel";
-import { WorkflowEditWorkspace, WorkflowScheduleWorkspace } from "@/components/explore/workflow-edit-workspace";
-import { WorkflowSchedulingPanel } from "@/components/explore/workflow-scheduling-panel";
-import { WorkflowConnectedAccounts } from "@/components/explore/workflow-connected-accounts";
+import type { WorkflowSection } from "@/components/explore/workflow-creation-panel";
+const WorkflowEditWorkspace = dynamic(
+  () => import("@/components/explore/workflow-edit-workspace").then((mod) => mod.WorkflowEditWorkspace),
+);
+const WorkflowScheduleWorkspace = dynamic(
+  () => import("@/components/explore/workflow-edit-workspace").then((mod) => mod.WorkflowScheduleWorkspace),
+);
+const WorkflowSchedulingPanel = dynamic(
+  () => import("@/components/explore/workflow-scheduling-panel").then((mod) => mod.WorkflowSchedulingPanel),
+);
+const WorkflowConnectedAccounts = dynamic(
+  () => import("@/components/explore/workflow-connected-accounts").then((mod) => mod.WorkflowConnectedAccounts),
+);
 import { resolveWorkflowScheduleDraft, selectWorkflowAccount, workflowAccountSelectionError, workflowSelectedAccountIds, workflowSelectedPlatforms } from "@/lib/explore/workflow-scheduling-draft";
-import { TalkingHeadResultReview } from "@/components/explore/talking-head-result-review";
-import { WorkflowSectionNavigation, useWorkflowSectionOrientation } from "@/components/explore/workflow-section-navigation";
+const TalkingHeadResultReview = dynamic(
+  () => import("@/components/explore/talking-head-result-review").then((mod) => mod.TalkingHeadResultReview),
+);
 import { useWorkflowSourceVideo } from "@/components/explore/use-workflow-source-video";
 import { WorkflowVideoSourceSection } from "@/components/explore/workflow-video-source-section";
 import { WorkflowClipSourceActions } from "@/components/explore/workflow-clip-source-actions";
-import { WorkflowVideoAssetPicker } from "@/components/explore/workflow-video-asset-picker";
-import { WorkflowNavigationButton } from "@/components/layout/workflow-navigation";
-import scrollbars from "@/components/ui/quiet-scrollbar.module.css";
+const WorkflowVideoAssetPicker = dynamic(
+  () => import("@/components/explore/workflow-video-asset-picker").then((mod) => mod.WorkflowVideoAssetPicker),
+);
 import { useLocalWorkflowMedia } from "@/components/explore/use-local-workflow-media";
 import { useLocalWorkflowImages } from "@/components/explore/use-local-workflow-images";
 import { getVideoReferencePolicy } from "@/lib/ai-studio/video-reference-policy";
@@ -93,11 +123,42 @@ import scheduleReview from "@/components/explore/workflow-schedule-review.module
 import scheduleLayout from "@/components/explore/talking-head-schedule-preview.module.css";
 import studio from "@/components/explore/workflow-studio.module.css";
 import creation from "@/components/explore/workflow-creation.module.css";
-import sections from "@/components/explore/workflow-section-layout.module.css";
 import { cn } from "@/lib/utils";
 import type { AIStudioVideoModel } from "@/lib/ai-studio/generation-settings";
 import type { ExploreBackgroundPlayback } from "@/worker/src/lib/explore-background-audio";
 import type { DemoFraming, ExploreImageOverlay, ExploreTimelineBlock } from "@/worker/src/lib/explore-finishing-contract";
+
+function SourceAndResultSync({
+  sourceId,
+  resultsCount,
+  onNewSource,
+  onResultsReady,
+}: {
+  sourceId: string | null;
+  resultsCount: number;
+  onNewSource: () => void;
+  onResultsReady: () => void;
+}) {
+  const prevSourceIdRef = useRef<string | null>(sourceId);
+  const prevResultsCountRef = useRef<number>(resultsCount);
+  const callbacksRef = useRef({ onNewSource, onResultsReady });
+  useEffect(() => {
+    callbacksRef.current = { onNewSource, onResultsReady };
+  });
+  useEffect(() => {
+    if (sourceId && sourceId !== prevSourceIdRef.current) {
+      callbacksRef.current.onNewSource();
+    }
+    prevSourceIdRef.current = sourceId;
+  }, [sourceId]);
+  useEffect(() => {
+    if (resultsCount > prevResultsCountRef.current) {
+      callbacksRef.current.onResultsReady();
+    }
+    prevResultsCountRef.current = resultsCount;
+  }, [resultsCount]);
+  return null;
+}
 
 export function HookWorkflowPreview({ initialDuration = 5, initialModel, generationEnabled = false, demoFramingEnabled = false, startingFrameEnabled = false, draftEntry, previewReferences, workflowVariant = "talking_head" }: { initialDuration?: number; initialModel?: AIStudioVideoModel; generationEnabled?: boolean; demoFramingEnabled?: boolean; startingFrameEnabled?: boolean; draftEntry?: WorkflowDraftEntry; previewReferences?: TalkingHeadReference[]; workflowVariant?: "talking_head" | "cutout" }) {
   return <WorkflowAccountBoundary enabled={generationEnabled}>{(ownerId) => <HookWorkflowLayout key={`${workflowVariant}:${ownerId ?? "preview"}:${draftEntry?.id ?? "legacy"}`} workflowVariant={workflowVariant} ownerId={ownerId} initialDuration={initialDuration} initialModel={initialModel} generationEnabled={generationEnabled} demoFramingEnabled={demoFramingEnabled} startingFrameEnabled={startingFrameEnabled} draftEntry={draftEntry} previewReferences={previewReferences} />}</WorkflowAccountBoundary>;
@@ -121,18 +182,84 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   const requestedSection = searchParams.get("section");
   const initialSection: WorkflowSection = requestedSection === "create" || requestedSection === "edit" || requestedSection === "schedule" ? requestedSection : recovery.session.section;
   const [section, setSection] = useState<WorkflowSection>(initialSection);
-  const orientation = useWorkflowSectionOrientation();
+  const initialHasSource = Boolean(
+    recovery.assets.source ||
+      recovery.session.sourceAssetId ||
+      recovery.session.generatedAssetId,
+  );
+  const [stepState, setStepState] = useState<{
+    create: boolean;
+    edit: boolean;
+    schedule: boolean;
+    editMounted: boolean;
+    scheduleMounted: boolean;
+  }>(() => {
+    const initEdit = initialSection === "edit";
+    const initSchedule = initialSection === "schedule";
+    return {
+      create: initialSection === "create",
+      edit: initEdit,
+      schedule: initSchedule,
+      editMounted: initEdit || initialHasSource || Boolean(recovery.assets.demo || recovery.session.demoAssetId),
+      scheduleMounted:
+        initSchedule ||
+        Boolean(recovery.session.scheduleDraft.connectionId || recovery.session.scheduleDraft.date),
+    };
+  });
+  const [talkingHeadStageScene, setTalkingHeadStageScene] = useState<"hook" | "demo">("hook");
+  const stepOpen = { create: stepState.create, edit: stepState.edit, schedule: stepState.schedule };
+  const editStepMounted = stepState.editMounted;
+  const scheduleStepMounted = stepState.scheduleMounted;
+  const setStepOpen = useCallback(
+    (updater: React.SetStateAction<{ create: boolean; edit: boolean; schedule: boolean }>) => {
+      setStepState((prev) => {
+        const current = { create: prev.create, edit: prev.edit, schedule: prev.schedule };
+        const next = typeof updater === "function" ? updater(current) : updater;
+        return {
+          ...prev,
+          ...next,
+          editMounted: prev.editMounted || next.edit,
+          scheduleMounted: prev.scheduleMounted || next.schedule,
+        };
+      });
+    },
+    [],
+  );
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const initialHasVideoView = Boolean(
+    recovery.session.sourceAssetId ||
+      recovery.session.generatedAssetId ||
+      recovery.session.demoAssetId ||
+      searchParams.get("hookJob"),
+  );
+  const [railTab, setRailTab] = useState<ExploreLibraryTabId>(initialHasVideoView ? "results" : "viral");
   const [scheduleDraft, setLocalScheduleDraft] = useState(recovery.session.scheduleDraft);
   const scheduleAccountError = workflowAccountSelectionError(scheduleDraft);
   const scheduleDraftRef = useRef(scheduleDraft);
   const timezone = useAccountTimeZone();
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const [assetTarget, setAssetTarget] = useState<"opening" | "demo" | "avatar_bg" | null>(null);
+  const [assetTargetState, setAssetTargetState] = useState<{
+    target: "opening" | "demo" | "avatar_bg" | null;
+    mounted: boolean;
+  }>({ target: null, mounted: false });
+  const assetTarget = assetTargetState.target;
+  const assetPickerMounted = assetTargetState.mounted;
+  const setAssetTarget = useCallback((next: "opening" | "demo" | "avatar_bg" | null) => {
+    setAssetTargetState((prev) => ({ target: next, mounted: prev.mounted || next !== null }));
+  }, []);
+  const [historyPickerMounted, setHistoryPickerMounted] = useState(false);
   const [replacementError, setReplacementError] = useState<string | null>(null);
   const [openingReplacementPending, setOpeningReplacementPending] = useState(false);
-  const capability = useBackgroundScheduleAvailability(ownerId, generationEnabled);
+  const capability = useBackgroundScheduleAvailability(
+    ownerId,
+    generationEnabled && (editStepMounted || scheduleStepMounted || stepOpen.edit || stepOpen.schedule || section === "edit" || section === "schedule"),
+  );
   const backgroundScheduling = capability.data === true;
-  const rememberSource = useCallback((asset: MediaAsset | null, _preview: unknown, mode: "upload" | "assets") => { if (asset) acceptAsset("source", asset, mode); }, [acceptAsset]);
+  const rememberSource = useCallback((asset: MediaAsset | null, _preview: unknown, mode: "upload" | "assets") => {
+    if (asset) {
+      acceptAsset("source", asset, mode);
+    }
+  }, [acceptAsset]);
   const selection = useWorkflowSourceVideo({ enabled: generationEnabled, ownerId, initialMode: recovery.session.sourceMode, onSelected: rememberSource });
   const initialSource = useRef(recovery.assets.source);
   const restoreSelection = useRef(() => selection.restoreOwned(initialSource.current, recovery.session.sourceMode));
@@ -484,7 +611,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   const preparationDrafts = useRef(new Map<string, string>());
   const [createView, setCreateView] = useState<"references" | "videos">(() => recovery.session.sourceAssetId || recovery.session.generatedAssetId || recovery.session.demoAssetId || searchParams.get("hookJob") ? "videos" : "references");
   const [showGenerationResults, setShowGenerationResults] = useState(Boolean(searchParams.get("hookJob") && !recovery.session.generatedAssetId));
-  const overviewActive = section === "edit" || section === "create" && createView === "videos" && !showGenerationResults;
+  const overviewActive = section === "edit" || stepOpen.edit || (section === "create" && createView === "videos" && !showGenerationResults);
   const hookAudio = useLocalWorkflowMedia("audio");
   const talkingHeadReferenceItems = previewReferences ?? references.query.data ?? [];
   const galleryReferenceItems = isCutoutWorkflow
@@ -1786,11 +1913,14 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   function selectStartingFrame(frame: StartingFrameSelection) {
     if (frame.ownerId !== ownerId || !frameSelection.setFrame({ ...frame, generateAudio: true })) return false;
     setAutoReferenceId(null);
-    updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null }));
+    setFromScratchMode(false);
+    updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, talkingHeadFromScratch: false }));
     setFaceError(null); videoReference.remove(); creator.remove(); setReferenceReview(false); videoSelection.setMode("generate");
     const model = isHookStartingFrameVideoModel(generation.settings.model) ? generation.settings.model : "google_omni";
     generation.changeSettings({ model, duration: hookStartingFrameSourceDuration(model, frame.sourceDurationSeconds, frame.durationSeconds) as WorkflowGenerationSettings["duration"],
       aspectRatio: frame.width > frame.height ? "16:9" : "9:16" });
+    setStepOpen({ create: true, edit: false, schedule: false });
+    setDrawerOpen(false);
     return true;
   }
   function approveStartingFrame(frame: HookStartingFrameSelection) {
@@ -1798,6 +1928,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     if (preparation.duration !== undefined && !preparationDurations.includes(preparation.duration)) return;
     if (!frameSelection.setFrame({ ...frame, generateAudio: true })) return;
     setAutoReferenceId(null);
+    setFromScratchMode(false);
     setFaceError(null);
     videoReference.remove(); creator.remove();
     setReferenceReview(false);
@@ -1805,18 +1936,20 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     const script = preparation.script ?? (preparation.reference.durationSeconds > 4 ? "" : undefined);
     if (script !== undefined) {
       setLocalInstructions(script); setScriptMode(true); setScriptReviewed(preparation.reviewed === true);
-      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, instructions: script, talkingHeadScriptMode: true, talkingHeadScriptReviewed: preparation.reviewed === true,
+      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, talkingHeadFromScratch: false, instructions: script, talkingHeadScriptMode: true, talkingHeadScriptReviewed: preparation.reviewed === true,
         talkingHeadScriptSource: `${frame.referenceId}:${frame.sourceSha256}`,
         talkingHeadRemixDirections: preparation.directions ? { frameAssetId: frame.assetId, text: preparation.directions } : undefined }));
     } else if (scriptMode) {
       setLocalInstructions(""); setScriptMode(false); setScriptReviewed(false);
-      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, instructions: "", talkingHeadScriptMode: false, talkingHeadScriptReviewed: false, talkingHeadScriptSource: undefined }));
+      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, talkingHeadFromScratch: false, instructions: "", talkingHeadScriptMode: false, talkingHeadScriptReviewed: false, talkingHeadScriptSource: undefined }));
     } else {
-      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null }));
+      updateSession(previous => ({ ...previous, talkingHeadAutoReferenceId: null, talkingHeadFromScratch: false }));
     }
     const duration = preparation.duration ?? (script !== undefined ? preparationDurations.find(value => value >= estimateTalkingHeadSpeechSeconds(script)) ?? preparationDurations.at(-1)! : hookStartingFrameDefaultDuration(preparationModel));
     generation.changeSettings({ model: preparationModel, duration: duration as WorkflowGenerationSettings["duration"], aspectRatio: frame.width > frame.height ? "16:9" : "9:16" });
     setPreparation(null);
+    setStepOpen({ create: true, edit: false, schedule: false });
+    setDrawerOpen(false);
   }
   const canApplyPreparation = Boolean(preparation && startingFrame?.jobId && startingFrame.ownerId === ownerId && startingFrame.referenceId === preparation.reference.id && startingFrame.sourceSha256 === preparation.reference.sourceSha256 && startingFrame.draftId === preparation.draftId);
   function applyPreparation(text: string, directions?: string, duration?: number) {
@@ -1880,8 +2013,12 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   const rememberDemo = useCallback((asset: MediaAsset) => { if (currentDemoAssetId !== asset.id) acceptAsset("demo", asset); }, [acceptAsset, currentDemoAssetId]);
   const rememberGenerated = useCallback((asset: MediaAsset | null) => {
     if (selection.mode !== "generate") return;
-    if (asset) acceptAsset("source", asset, "generate");
-    else updateSession(previous => ({ ...previous, generatedAssetId: null, generatedSelectionCleared: false, pendingSource: false }));
+    if (asset) {
+      acceptAsset("source", asset, "generate");
+      setRailTab("results");
+    } else {
+      updateSession(previous => ({ ...previous, generatedAssetId: null, generatedSelectionCleared: false, pendingSource: false }));
+    }
   }, [selection.mode, acceptAsset, updateSession]);
   const restoredImportedSource = recovery.session.sourceAssetId === recovery.assets.source?.id ? recovery.assets.source : null;
   const videoSelection = { ...selection,
@@ -1896,8 +2033,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       else updateSession(previous => ({ ...previous, sourceMode: mode, ...(mode !== "generate" ? { sourceAssetId: null } : {}), pendingSource: false }));
       clearProblem("source");
     },
-    chooseUpload: async (file: File, onReject?: (reason: string | null) => void) => { markPending("source"); const accepted = await selection.chooseUpload(file, onReject); if (accepted) { setCreateView("videos"); setShowGenerationResults(false); } return accepted; },
-    selectAsset: (asset: MediaAsset) => { const accepted = selection.selectAsset(asset); if (accepted) { setCreateView("videos"); setShowGenerationResults(false); } return accepted; },
+    chooseUpload: async (file: File, onReject?: (reason: string | null) => void) => { markPending("source"); const accepted = await selection.chooseUpload(file, onReject); if (accepted) { setCreateView("videos"); setRailTab("results"); setShowGenerationResults(false); } return accepted; },
+    selectAsset: (asset: MediaAsset) => { const accepted = selection.selectAsset(asset); if (accepted) { setCreateView("videos"); setRailTab("results"); setShowGenerationResults(false); } return accepted; },
     removeUpload: () => { selection.removeUpload(); clearMedia("source"); },
     clearUploadError: () => { selection.clearUploadError(); updateSession(previous => ({ ...previous, pendingSource: false })); clearProblem("source"); },
   };
@@ -1911,19 +2048,57 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
 
   function changeSection(value: string) {
     if (value !== "create" && value !== "edit" && value !== "schedule") return;
+    setStepOpen({
+      create: value === "create",
+      edit: value === "edit",
+      schedule: value === "schedule",
+    });
     if (value === section) return;
     if (value === "create") setShowGenerationResults(false);
     workspaceRef.current?.querySelectorAll<HTMLMediaElement>("audio, video").forEach(player => player.pause());
     setSection(value);
-    recovery.update(previous => ({ ...previous, section: value }));
+    updateSession(previous => ({ ...previous, section: value }));
     const params = new URLSearchParams(window.location.search);
     params.set("section", value);
     window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
-    window.requestAnimationFrame(() => {
-      workspaceRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
-      workspaceRef.current?.querySelectorAll<HTMLElement>('[data-workflow-section-content], #hook-workflow-preview').forEach(panel => { panel.scrollTop = 0; });
-      workspaceRef.current?.querySelector<HTMLButtonElement>('[role="tab"][data-active]')?.focus({ preventScroll: true });
+  }
+
+  function openAndJumpToStep(target: WorkflowSection) {
+    changeSection(target);
+    setStepOpen({
+      create: target === "create",
+      edit: target === "edit",
+      schedule: target === "schedule",
     });
+    setDrawerOpen(false);
+  }
+
+  function handleJumpToStep(stepId: string) {
+    const target: WorkflowSection =
+      stepId === "step-schedule" ? "schedule" : stepId === "step-edit" ? "edit" : "create";
+    changeSection(target);
+    setStepOpen({
+      create: target === "create",
+      edit: target === "edit",
+      schedule: target === "schedule",
+    });
+    setDrawerOpen(false);
+  }
+
+  function openHistoryPicker() {
+    workspaceRef.current?.querySelectorAll<HTMLMediaElement>("audio, video").forEach(player => player.pause());
+    setDrawerOpen(false);
+    setHistoryPickerMounted(true);
+    setHistoryOpen(true);
+  }
+
+  function handleNewSourceSync() {
+    // Keep the user on their active single phase instead of stacking Step 1 + Step 2.
+  }
+
+  function handleResultsReadySync() {
+    setRailTab("results");
+    setCreateView("videos");
   }
 
   function removeDemo() {
@@ -2005,8 +2180,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   );
   const formatRequiresHeyGen =
     activeAvatarMode === "talk_demo" ||
-    activeAvatarMode === "sandwich" ||
-    activeAvatarMode === "cutout";
+    activeAvatarMode === "sandwich";
   const isSilentReactionCutout =
     isCutoutWorkflow && activeAvatarMode === "cutout" && cutoutStyle === "silent_reaction";
   const effectiveGenerationSettings =
@@ -2028,7 +2202,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         quantity: 1,
       })
     : useAvatar6Composer &&
-        isCutoutWorkflow &&
+        (isCutoutWorkflow || activeAvatarMode === "cutout") &&
         generation.settings.model !== "magi_2" &&
         generation.settings.model !== "heygen_avatar_6"
       ? normalizeWorkflowGenerationSettings({
@@ -2038,6 +2212,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         })
     : useAvatar6Composer &&
         !isCutoutWorkflow &&
+        activeAvatarMode !== "cutout" &&
         ((fromScratchMode && !autoReference && !formatSupportsDemoVideoModels) ||
           formatRequiresHeyGen) &&
         generation.settings.model !== "heygen_avatar_6"
@@ -2231,7 +2406,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   return <WorkflowGenerationBoundary enabled={generationEnabled} ownerId={ownerId} draftId={draftId} restoredSelection={selection.mode === "generate" ? { assetId: recovery.session.generatedAssetId, asset: recovery.assets.source, ready: recovery.loaded && !recovery.session.pendingSource, allowAutomaticSelection: !recovery.session.generatedSelectionCleared } : undefined} onSelectionChange={rememberGenerated} draft={{ kind: "hook", workflow: "talking_head", instructions, ...(talkingHeadAvatarDraft ? { talkingHeadAvatar: talkingHeadAvatarDraft } : talkingHeadAutoDraft ? { talkingHeadAutoReference: talkingHeadAutoDraft, talkingHeadScript: instructions, talkingHeadScriptReviewed: true } : startingFrame && scriptMode ? { talkingHeadScript: instructions, talkingHeadScriptReviewed: scriptReviewed && scriptMatchesSource } : {}), referenceInstructions: talkingHeadAvatarDraft || talkingHeadAutoDraft ? undefined : frameDirections ?? references.instructions, settings: effectiveGenerationSettings, startingFrame, startingFramePhotos: activeFacePhotos.map(photo => ({ name: photo.asset.title, url: photo.asset.url, assetId: photo.asset.id })), creator: creator.asset, referenceImages: creator.assets, videoReference: talkingHeadAvatarDraft || talkingHeadAutoDraft ? null : videoReference.asset, audioReference: hookAudio.asset, referencesPending: recentInfluencer.pending || autoReferencePending || framePhotos.pending || facePending || Boolean(preparation) || !frameSelection.ready || creator.loading || videoReference.loading || (effectiveGenerationSettings.model !== "heygen_avatar_6" && !isSilentReactionCutout && hookAudio.loading), referencesError: autoReferenceError || framePhotos.error || faceError || frameSelection.error || creator.error || videoReference.error || (effectiveGenerationSettings.model !== "heygen_avatar_6" && !isSilentReactionCutout ? hookAudio.error : null) || (referenceReview ? "Review your generation references. Browser files must be chosen again after returning to this workflow." : null) }}>{(run) => {
     const source = selection.mode === "generate" ? run?.selected ?? null : videoSelection.source;
     const sourcePreview = selection.mode === "generate" ? previewAsset(source) : videoSelection.preview;
-    const generationView = run ? { ...run, onGenerate: () => { setCreateView("videos"); setShowGenerationResults(true); run.onGenerate(); } } : null;
+    const generationView = run ? { ...run, onGenerate: () => { setCreateView("videos"); setRailTab("results"); setShowGenerationResults(true); run.onGenerate(); } } : null;
     const showTalkingHeadReview = selection.mode === "generate" && Boolean(run && (showGenerationResults || run.results.length));
     const outputAspect = source?.width && source.height ? source.width / source.height : effectiveGenerationSettings.aspectRatio === "16:9" ? 16 / 9 : 9 / 16;
     const framingError = demoFramingEnabled && demoFraming && Math.abs(demoFraming.aspect / outputAspect - 1) > .015 ? "Video shape changed. Record framing again for this shape, or reset it." : null;
@@ -2256,7 +2431,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     const editTabLabel = singleClipMode ? "Edit" : "Demo";
     const singleClipLabel = isCutoutWorkflow ? "Cutout video" : "Your video";
     const alreadyHasBurnedCaptions = Boolean(
-      source?.metadata?.burnCaptions === true ||
+      (source || sourcePreview) &&
+      (source?.metadata?.burnCaptions === true ||
         (source?.metadata?.burnCaptions !== false &&
           burnCaptions &&
           selection.mode === "generate" &&
@@ -2265,9 +2441,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             (Boolean(talkingHeadAvatarDraft) &&
               (!source?.metadata?.model ||
                 source.metadata.model === "heygen_avatar_6" ||
-                source.metadata.model === "magi_2")))),
+                source.metadata.model === "magi_2"))))),
     );
-    const previewVisible = true;
     return <TalkingHeadClipEditing enabled={generationEnabled} ownerId={ownerId} draftId={draftId} source={source} sourcePreview={sourcePreview} demo={demo} demoSource={recovery.assets.demo} onDemoSourceReady={rememberDemo} demoFraming={currentFraming} active={overviewActive} backgroundScheduling={backgroundScheduling} onDirty={markClipsDirty} remixReferences={references.query.data} clipTitle={isCutoutWorkflow ? "Cutout video" : activeAssetIncludesDemo ? "Your video" : "Hook video"}>{(clips) => {
     const hasDemoClip = Boolean(clips.demoSource || demo.asset);
     const effectiveTimelineBlocks = compactTimelineBlocksForDraft(timelineBlocks ?? [], hasDemoClip);
@@ -2290,229 +2465,983 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       draftId={draftId} onScheduled={recovery.complete}
       blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById}
       composition={{ version: 1, sourceEditing: clips.openingState?.editing ?? null, demoEditing: clips.demoState?.editing ?? null,
-        sourceAudioAssetId: clips.openingState?.backgroundAssetId ?? null, sourceAudioPlayback: clips.openingState?.backgroundPlayback ?? "once" }}>{(finish) => <section className={cn(studio.studio, creation.shell, "min-w-0")}>
-    {/* References and the current two-clip overview share the first-screen workspace. */}
-    {Object.keys(recovery.problems).length ? <div className="space-y-2 px-5 py-3" role="alert"><p>{Object.values(recovery.problems).join(" ")}</p><Button type="button" size="sm" variant="outline" onClick={recovery.retry}>Retry recovery</Button>{recovery.problems.source ? <Button type="button" size="sm" variant="ghost" onClick={() => { selection.clearSelection(); recovery.clearMedia("source"); }}>Remove unavailable video</Button> : null}{recovery.problems.demo ? <Button type="button" size="sm" variant="ghost" onClick={removeDemo}>Remove unavailable demo</Button> : null}{recovery.problems.demoAudio ? <Button type="button" size="sm" variant="ghost" onClick={removeDemoAudio}>Remove unavailable audio</Button> : null}</div> : null}
-    <Tabs.Root ref={workspaceRef} value={section} orientation={orientation} data-section={section} onValueChange={changeSection} data-hook-first-screen className={cn(sections.workspace, scheduleLayout.shell, scrollbars.surface, scrollbars.page)}>
-        <header className={cn(creation.header, sections.header, "flex shrink-0 items-center gap-3 px-4 py-3 sm:px-6 lg:px-8")}>
-          <WorkflowNavigationButton />
-          {clips.editing ? <Button type="button" variant="ghost" aria-label="Back to videos overview" className="h-9 shrink-0 gap-2 px-2 text-sm" onClick={clips.closeEditor}><ArrowLeft className="size-4" aria-hidden="true" />Videos</Button> : <Link prefetch={true} href={generationEnabled ? "/explore" : "/explore?preview=1"} aria-label="Back to Explore" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-card-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" onClick={(event) => {
-            if (!event.metaKey && !event.ctrlKey && dirty && !window.confirm("Leave this workflow? Your local changes are not saved.")) event.preventDefault();
-          }}><ArrowLeft className="size-4" aria-hidden="true" /></Link>}
-          <span className="hidden text-sm text-muted sm:block">{clips.editing ? null : "Explore"} <span className="ml-2" aria-hidden="true">/</span></span>
-          <div className="min-w-0"><h1 className="text-base font-semibold tracking-tight text-foreground-strong sm:text-lg">{workflowTitle}</h1></div>
-          {clips.editing ? <Link href={generationEnabled ? "/explore" : "/explore?preview=1"} className="ml-auto shrink-0 rounded-md px-2 py-2 text-xs text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus" onClick={event => { if (!event.metaKey && !event.ctrlKey && dirty && !window.confirm("Leave this workflow? Your local changes are not saved.")) event.preventDefault(); }}>Explore</Link> : null}
-          {draftId ? (isCutoutWorkflow ? <Link href="/explore/cutout?drafts=1" className="ml-auto text-sm text-muted transition-colors hover:text-foreground">Saved drafts</Link> : <Link href="/explore/create-hook?drafts=1" className="ml-auto text-sm text-muted transition-colors hover:text-foreground">Saved drafts</Link>) : null}
-        </header>
+        sourceAudioAssetId: clips.openingState?.backgroundAssetId ?? null, sourceAudioPlayback: clips.openingState?.backgroundPlayback ?? "once" }}>{(finish) => {
+      const activeGeneration = selection.mode === "generate" ? generationView ?? undefined : undefined;
+      const createAction =
+        selection.mode === "generate"
+          ? undefined
+          : {
+              disabled: !videoSelection.ready,
+              busy: selection.busy,
+              message: videoSelection.ready
+                ? "Your selected video is ready. Continue to add optional edits."
+                : "Upload or choose a video to continue. Up to 120 seconds.",
+              onAction: () => openAndJumpToStep("edit"),
+            };
+      const resolvedGenerateLabel = isCutoutWorkflow ? "Generate cutout video" : "Generate talking-head video";
+      const showUpgradeCta = Boolean(
+        !createAction &&
+          activeGeneration &&
+          !activeGeneration.busy &&
+          !activeGeneration.error &&
+          activeGeneration.insufficientCredits,
+      );
+      const generateHint =
+        !createAction && activeGeneration && !activeGeneration.busy && activeGeneration.disabled && !activeGeneration.error
+          ? activeGeneration.insufficientCredits && activeGeneration.draftError
+            ? `${activeGeneration.draftError} ${activeGeneration.message}`
+            : activeGeneration.message
+          : null;
+      const readyCreditsLabel =
+        !createAction &&
+        activeGeneration &&
+        !activeGeneration.busy &&
+        !activeGeneration.disabled &&
+        typeof activeGeneration.requiredCredits === "number" &&
+        activeGeneration.requiredCredits > 0
+          ? `Generate video · ${activeGeneration.requiredCredits} cr`
+          : null;
 
-      <div className={sections.layout}>
-        <div className={sections.stage} data-preview-visible={previewVisible} data-focused-workflow data-stage={section} data-editing={clips.editing}>
-        <WorkflowCreationPanel kind="hook" section={section} generateActionLabel={isCutoutWorkflow ? "Generate cutout video" : undefined} generation={selection.mode === "generate" ? generationView ?? undefined : undefined} create={selection.mode === "generate" ? undefined : { disabled: !videoSelection.ready, busy: selection.busy, message: videoSelection.ready ? "Your selected video is ready. Continue to add optional edits." : "Upload or choose a video to continue. Up to 120 seconds.", onAction: () => changeSection("edit") }} edit={generationEnabled ? finish.edit : undefined} schedule={generationEnabled ? finish.schedule : undefined}
-          navigation={clips.editing ? undefined : <WorkflowSectionNavigation presentation="panel" editLabel={editTabLabel} />}
-          actionContent={section === "schedule" ? <div ref={setScheduleActionsTarget} data-schedule-action-slot /> : clips.editing ? clips.actions : undefined}
-          editFooter={!clips.editing ? <div className="space-y-2">
-            {finish.edit.error ? <p role="alert" className="text-xs leading-5 text-destructive">{finish.edit.error}</p> : <p role="status" className="text-xs leading-5 text-muted">{finish.edit.message}</p>}
-            <Button type="button" className={creation.primaryAction} disabled={!generationEnabled || (!clips.source && !finish.output) || finish.edit.busy || finish.edit.processing} onClick={() => {
-              if (!backgroundScheduling && !finish.output && !finish.edit.disabled && !finish.edit.busy && !finish.edit.processing) finish.edit.onAction();
-              changeSection("schedule");
-            }}>{finish.edit.busy || finish.edit.processing ? "Preparing video…" : "Schedule video"}</Button>
-          </div> : undefined}
+      const step1Summary = clips.source
+        ? (clips.source.title?.trim() || "Ready")
+        : autoReference?.title
+          ? autoReference.title
+          : selection.mode !== "generate" && videoSelection.preview?.name
+            ? videoSelection.preview.name
+            : undefined;
+      const step2Summary = finish.output
+        ? "Prepared"
+        : hasDemoClip
+          ? (clips.demoSource?.title ?? demo.asset?.name ?? "Demo added")
+          : finish.options.subtitles || finish.options.backgroundMusic || imageOverlays.length > 0
+            ? [
+                finish.options.subtitles ? "Captions" : null,
+                finish.options.backgroundMusic ? "Music" : null,
+                imageOverlays.length > 0 ? `${imageOverlays.length} overlay${imageOverlays.length === 1 ? "" : "s"}` : null,
+              ].filter(Boolean).join(" · ")
+            : undefined;
+      const selectedPlatformLabels = workflowSelectedPlatforms(scheduleDraft)
+        .map((p) => (p === "instagram" ? "IG" : p === "tiktok" ? "TikTok" : "YouTube"))
+        .join(" + ");
+      const step3Summary = finish.schedule.completed
+        ? "Scheduled"
+        : selectedPlatformLabels || undefined;
+
+      const activeStepId = section === "create" ? "step-create" : section === "edit" ? "step-edit" : "step-schedule";
+      const studioSteps = [
+        { id: "step-create", number: 1, label: "Compose", done: Boolean(clips.source) },
+        { id: "step-edit", number: 2, label: editTabLabel, done: Boolean(finish.output || hasDemoClip) },
+        { id: "step-schedule", number: 3, label: "Schedule", done: Boolean(finish.schedule.completed) },
+      ] as const;
+
+      const triggerPrepareAndSchedule = () => {
+        if (!backgroundScheduling && !finish.output && !finish.edit.disabled && !finish.edit.busy && !finish.edit.processing) {
+          finish.edit.onAction();
+        }
+        openAndJumpToStep("schedule");
+      };
+
+      const step1Footer = (
+        <div data-workflow-action className="flex w-full flex-col gap-2">
+          {generateHint ? (
+            <p data-workflow-generate-hint className="m-0 text-xs leading-4 text-muted">
+              {generateHint}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {createAction ? (
+              <Button
+                type="button"
+                disabled={createAction.disabled}
+                aria-busy={createAction.busy}
+                onClick={createAction.onAction}
+                aria-describedby="hook-preview-limits"
+                data-studio-cta="true"
+                className={creation.primaryAction}
+              >
+                {createAction.busy ? "Uploading video…" : "Continue"}
+              </Button>
+            ) : showUpgradeCta ? (
+              <a
+                href="/pricing"
+                data-workflow-upgrade-cta
+                data-studio-cta="true"
+                aria-describedby="hook-preview-limits"
+                className={cn(
+                  creation.primaryAction,
+                  "inline-flex items-center justify-center rounded-xl bg-foreground text-sm font-semibold text-background transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus",
+                )}
+              >
+                Upgrade to generate
+              </a>
+            ) : activeGeneration ? (
+              <Button
+                type="button"
+                disabled={activeGeneration.disabled}
+                aria-busy={activeGeneration.busy}
+                aria-label={resolvedGenerateLabel}
+                aria-describedby="hook-preview-limits"
+                data-studio-cta="true"
+                className={creation.primaryAction}
+                onClick={activeGeneration.onGenerate}
+              >
+                {activeGeneration.busy ? "Generating video…" : readyCreditsLabel ?? "Generate video"}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                disabled
+                aria-label={resolvedGenerateLabel}
+                aria-describedby="hook-preview-limits"
+                title="No generation, upload or credits are used in this layout preview"
+                data-studio-cta="true"
+                className={creation.primaryAction}
+              >
+                Generate video
+              </Button>
+            )}
+            {selection.mode === "generate" && source && !showTalkingHeadReview ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 shrink-0 rounded-xl px-4 font-medium"
+                onClick={() => openAndJumpToStep("edit")}
+              >
+                Continue to {editTabLabel}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      );
+
+      const hasStep2Status = Boolean(
+        finish.edit.error ||
+          (finish.edit.message && (clips.source || finish.output || finish.edit.busy || finish.edit.processing)) ||
+          (finish.edit.error && finish.edit.refresh) ||
+          (finish.edit.recoveryAvailable && !finish.edit.error && finish.edit.refresh),
+      );
+      const step2Footer = hasStep2Status ? (
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            {finish.edit.error ? (
+              <p role="alert" className="m-0 text-xs leading-5 text-destructive">{finish.edit.error}</p>
+            ) : finish.edit.message ? (
+              <p role="status" className="m-0 text-xs leading-5 text-muted">{finish.edit.message}</p>
+            ) : null}
+            {finish.edit.error && finish.edit.refresh ? (
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={finish.edit.busy} onClick={finish.edit.refresh}>
+                Refresh status
+              </Button>
+            ) : null}
+            {finish.edit.recoveryAvailable && !finish.edit.error && finish.edit.refresh ? (
+              <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={finish.edit.busy} onClick={finish.edit.refresh}>
+                Check saved requests
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : undefined;
+
+      const topBarActions = (
+        <>
+          {clips.editing ? (
+            <Link
+              href={generationEnabled ? "/explore" : "/explore?preview=1"}
+              className="shrink-0 rounded-md px-2 py-1.5 text-xs text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus"
+              onClick={event => {
+                if (!event.metaKey && !event.ctrlKey && dirty && !window.confirm("Leave this workflow? Your local changes are not saved.")) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              Explore
+            </Link>
+          ) : null}
+          {draftId ? (
+            isCutoutWorkflow ? (
+              <Link href="/explore/cutout?drafts=1" className="ml-auto text-sm text-muted transition-colors hover:text-foreground">
+                Saved drafts
+              </Link>
+            ) : (
+              <Link href="/explore/create-hook?drafts=1" className="ml-auto text-sm text-muted transition-colors hover:text-foreground">
+                Saved drafts
+              </Link>
+            )
+          ) : null}
+        </>
+      );
+
+      const railResultsContent =
+        clips.source || sourcePreview ? (
+          <div className="space-y-3 rounded-xl border border-border/75 bg-card p-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-foreground-strong">
+                {clips.source?.title ?? sourcePreview?.name ?? "Selected video"}
+              </p>
+              <p className="text-xs text-muted">
+                {run?.results.length && run.results.length > 1
+                  ? `${run.results.length} generated versions — compare in Step 1`
+                  : "Active video in this workflow"}
+              </p>
+            </div>
+            <WorkflowMediaPlayer
+              asset={
+                clips.source
+                  ? {
+                      name: clips.source.title,
+                      url: clips.source.url,
+                      duration: clips.source.durationSeconds,
+                      width: clips.source.width ?? undefined,
+                      height: clips.source.height ?? undefined,
+                    }
+                  : sourcePreview!
+              }
+              kind="video"
+              label="Active workflow video preview"
+              className="mx-auto max-h-[380px] w-auto max-w-full rounded-lg object-contain"
+            />
+            <div className="flex flex-wrap gap-2">
+              {showTalkingHeadReview ? (
+                <Button type="button" size="sm" variant="outline" className="flex-1" onClick={() => openAndJumpToStep("create")}>
+                  Review in Step 1
+                </Button>
+              ) : null}
+              <Button type="button" size="sm" variant="outline" className="flex-1" onClick={() => openAndJumpToStep("edit")}>
+                Edit in Step 2
+              </Button>
+              <Button type="button" size="sm" className="flex-1" onClick={() => openAndJumpToStep("schedule")}>
+                Schedule
+              </Button>
+            </div>
+          </div>
+        ) : run?.busy ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border/75 bg-card/60 px-4 py-10 text-center">
+            <p className="m-0 text-sm font-medium text-foreground">Generating your video…</p>
+            <p className="m-0 max-w-xs text-xs leading-5 text-muted">
+              Live progress and results appear directly in Step 1.
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={() => openAndJumpToStep("create")}>
+              View in Step 1
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/80 bg-card/50 px-4 py-10 text-center">
+            <p className="m-0 text-sm font-medium text-foreground">No generated videos yet</p>
+            <p className="m-0 max-w-xs text-xs leading-5 text-muted">
+              {isCutoutWorkflow
+                ? "Generate a cutout explainer in Step 1, or pick an earlier clip from History."
+                : "Pick a viral reference or write your script in Step 1, then generate your video."}
+            </p>
+            {generationEnabled ? (
+              <Button type="button" size="sm" variant="outline" disabled={Boolean(run?.busy)} onClick={openHistoryPicker}>
+                Open History
+              </Button>
+            ) : null}
+          </div>
+        );
+
+      const schedulePanelActive = stepOpen.schedule || section === "schedule";
+
+      const isAvatarBackgroundMode =
+        isCutoutWorkflow || activeAvatarMode === "talk_demo" || activeAvatarMode === "sandwich";
+
+      const libraryRail = (
+        <ExploreLibraryRail
+          ownerId={ownerId}
+          localPreview={!generationEnabled}
+          activeTab={railTab}
+          drawerMode={railTab === "viral" ? "viral" : "library"}
+          hideAudioTab
+          onTabChange={(next) => {
+            setRailTab(next);
+            if (next === "viral") {
+              setCreateView("references");
+              setShowGenerationResults(false);
+            } else if (next === "results") {
+              setCreateView("videos");
+            }
+          }}
+          viralContent={
+            <TalkingHeadReferences
+              layout="rail"
+              workflowVariant={workflowVariant}
+              previewUnlimited={Boolean(previewReferences && !generationEnabled)}
+              startingFrameEnabled={startingFrameEnabled}
+              ownerId={ownerId}
+              items={galleryReferenceItems}
+              loading={!previewReferences && references.query.isPending && generationEnabled}
+              failed={!previewReferences && references.query.isError}
+              selectedId={autoReferenceId ?? startingFrame?.referenceId ?? references.selectedId}
+              model={generationSettings.model}
+              disabled={Boolean(run?.busy || videoReference.loading || !frameSelection.ready)}
+              onChoose={id => {
+                const reference = galleryReferenceItems.find(item => item.id === id);
+                if (!reference || reference.mediaLocked) return;
+                if (reference.sourceSha256 || reference.fromUnifiedLibrary) {
+                  selectAutoTalkingHeadReference(reference);
+                  setDrawerOpen(false);
+                  openAndJumpToStep("create");
+                  return;
+                }
+                if (!startingFrameEnabled) {
+                  void references.choose(id);
+                  setDrawerOpen(false);
+                  openAndJumpToStep("create");
+                  return;
+                }
+                if (reference) {
+                  const preparationDraftId = startingFrame?.referenceId === id ? startingFrame.draftId : draftId ?? preparationDrafts.current.get(id) ?? crypto.randomUUID();
+                  preparationDrafts.current.set(id, preparationDraftId);
+                  setDrawerOpen(false);
+                  setPreparation({ reference, draftId: preparationDraftId });
+                }
+              }}
+              onRetry={() => { void references.query.refetch(); }}
+            />
+          }
+          resultsContent={railResultsContent}
+          resultsCount={run?.results.length ? run.results.length : clips.source ? 1 : undefined}
+          headerExtra={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 rounded-lg px-2 text-xs"
+              disabled={!generationEnabled || Boolean(run?.busy)}
+              onClick={openHistoryPicker}
+            >
+              <History className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+              <span>History</span>
+            </Button>
+          }
+          onSelectPhoto={
+            ownerId && !startingFrame && (trackedCreator.chooseInfluencerImage || trackedCreator.chooseSavedImage)
+              ? (photo) => {
+                  if (run?.busy || creator.loading) return;
+                  videoSelection.setMode("generate");
+                  if (photo.kind === "influencer") {
+                    void trackedCreator.chooseInfluencerImage?.(photo.id, ownerId);
+                  } else if (photo.asset) {
+                    void trackedCreator.chooseSavedImage?.(photo.asset, ownerId);
+                  }
+                  openAndJumpToStep("create");
+                  setDrawerOpen(false);
+                }
+              : undefined
+          }
+          canSelectDemoVideo={(asset) =>
+            isAvatarBackgroundMode ? true : asset.sourceType === "demo_upload"
+          }
+          onSelectDemoVideo={
+            generationEnabled
+              ? (asset) => {
+                  if (openingReplacementPending || selection.busy || demo.loading || finish.edit.busy || clips.busy) return;
+                  if (isAvatarBackgroundMode) {
+                    chooseSavedAvatarBackground(asset);
+                    // Open Step 1 and close drawer whether accepted or rejected so inline feedback/error is visible.
+                    openAndJumpToStep("create");
+                    setDrawerOpen(false);
+                    return;
+                  }
+                  const accepted = chooseDemoAsset(asset);
+                  if (accepted) {
+                    openAndJumpToStep("edit");
+                    setDrawerOpen(false);
+                  }
+                }
+              : undefined
+          }
+          onSelectVideo={
+            generationEnabled
+              ? (asset) => {
+                  if (openingReplacementPending || selection.busy || Boolean(run?.busy)) return;
+                  // Switch to assets mode first so any validation error surfaces in WorkflowVideoSourceSection.
+                  videoSelection.setMode("assets");
+                  const accepted = videoSelection.selectAsset(asset);
+                  setDrawerOpen(false);
+                  if (accepted) {
+                    setCreateView("videos");
+                    setShowGenerationResults(false);
+                    openAndJumpToStep("edit");
+                  } else {
+                    openAndJumpToStep("create");
+                  }
+                }
+              : undefined
+          }
+        />
+      );
+
+      const firstDemoItem = avatarBackgroundMedia[0] ?? null;
+      const stagePresenterUrl = creator.assets[0]?.url ?? creator.asset?.url ?? null;
+      const stagePresenterLabel = creator.assets[0]?.name ?? creator.asset?.name ?? null;
+      const stageDemoUrl = firstDemoItem?.url ?? clips.demoSource?.url ?? demo.asset?.url ?? null;
+      const stageDemoKind: "video" | "image" = firstDemoItem?.kind === "image" ? "image" : "video";
+      const stageDemoLabel = firstDemoItem?.name ?? clips.demoSource?.title ?? demo.asset?.name ?? null;
+      const stageReadyVideoUrl = finish.output?.url ?? clips.source?.url ?? sourcePreview?.url ?? null;
+      const stageReadyVideoLabel = finish.output
+        ? "Final video ready"
+        : clips.source?.title ?? sourcePreview?.name ?? null;
+      const showTalkingHeadSceneToggle = !isCutoutWorkflow && activeAvatarMode !== "full" && !stageReadyVideoUrl;
+
+      const livingStage = (
+        <ExploreStagePreview
+          mode={isCutoutWorkflow ? "cutout" : "talking_head"}
+          readyVideoUrl={stageReadyVideoUrl}
+          readyVideoLabel={stageReadyVideoLabel}
+          presenterImageUrl={stagePresenterUrl}
+          presenterLabel={stagePresenterLabel}
+          demoMediaUrl={stageDemoUrl}
+          demoMediaKind={stageDemoKind}
+          demoMediaLabel={stageDemoLabel}
+          referencePosterUrl={autoReference?.posterUrl ?? null}
+          referenceTitle={autoReference?.title ?? null}
+          captionText={
+            !isCutoutWorkflow && talkingHeadStageScene === "demo"
+              ? demoScript
+              : instructions
+          }
+          showCaption={isCutoutWorkflow ? (cutoutStyle === "silent_reaction" || burnCaptions) : burnCaptions}
+          cutoutLayout={cutoutLayout}
+          cutoutSilent={isCutoutWorkflow && cutoutStyle === "silent_reaction"}
+          talkingHeadScene={showTalkingHeadSceneToggle ? talkingHeadStageScene : "hook"}
+          demoAudioLabel={demoAudioMode === "original" ? "Demo sound" : "AI voice"}
+          onClickEmptyViral={() => {
+            setRailTab("viral");
+            setCreateView("references");
+            setShowGenerationResults(false);
+            setDrawerOpen(true);
+          }}
+        />
+      );
+
+      const livingStageControls = isCutoutWorkflow && !stageReadyVideoUrl ? (
+        <div
+          role="group"
+          aria-label="Cutout presenter position"
+          data-stage-cutout-position
+          className="inline-flex items-center rounded-full border border-border/75 bg-card p-0.5 text-xs"
+        >
+          {(
+            [
+              { id: "bottom_right_fixed", label: "Right" },
+              { id: "bottom_left_fixed", label: "Left" },
+              { id: "bottom_center_fixed", label: "Center" },
+            ] as const
+          ).map((opt) => {
+            const active = cutoutLayout === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={Boolean(run?.busy)}
+                aria-pressed={active}
+                onClick={() => changeCutoutLayout(opt.id)}
+                className={cn(
+                  "rounded-full px-3 py-1 font-medium transition-colors",
+                  active
+                    ? "bg-foreground-strong text-background"
+                    : "text-muted hover:text-foreground",
+                )}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : showTalkingHeadSceneToggle ? (
+        <div
+          role="group"
+          aria-label="Preview part"
+          data-stage-scene-toggle
+          className="inline-flex items-center rounded-full border border-border/75 bg-card p-0.5 text-xs"
+        >
+          <button
+            type="button"
+            aria-pressed={talkingHeadStageScene === "hook"}
+            onClick={() => setTalkingHeadStageScene("hook")}
+            className={cn(
+              "rounded-full px-3 py-1 font-medium transition-colors",
+              talkingHeadStageScene === "hook"
+                ? "bg-foreground-strong text-background"
+                : "text-muted hover:text-foreground",
+            )}
           >
-          <Tabs.Panel value="create" keepMounted className={creation.sectionPanel}>
-            <WorkflowVideoSourceSection kind="hook" label={isCutoutWorkflow ? "Cutout video" : "Talking head video"} presentation={isCutoutWorkflow ? "compact" : "classic"} hideHeading selection={videoSelection} />
-            <div className={creation.generationFields} hidden={selection.mode !== "generate"}>
-            {autoReferencePending ? (
-              <p role="status" className="py-4 text-xs text-muted">Restoring your selected {referenceKindLabel} reference…</p>
-            ) : autoReferenceError ? (
-              <div role="alert" className="space-y-2 rounded-xl border border-border p-3 text-xs">
-                <p className="text-destructive">{autoReferenceError}</p>
+            1. Hook
+          </button>
+          <button
+            type="button"
+            aria-pressed={talkingHeadStageScene === "demo"}
+            onClick={() => setTalkingHeadStageScene("demo")}
+            className={cn(
+              "rounded-full px-3 py-1 font-medium transition-colors",
+              talkingHeadStageScene === "demo"
+                ? "bg-foreground-strong text-background"
+                : "text-muted hover:text-foreground",
+            )}
+          >
+            2. Demo
+          </button>
+        </div>
+      ) : null;
+
+      return (
+        <div ref={workspaceRef} data-hook-first-screen className={cn(studio.studio, creation.shell, "min-w-0")}>
+          <SourceAndResultSync
+            sourceId={clips.source?.id ?? null}
+            resultsCount={run?.results.length ?? 0}
+            onNewSource={handleNewSourceSync}
+            onResultsReady={handleResultsReadySync}
+          />
+          <ExploreStudioShell
+            activeFormat={isCutoutWorkflow ? "cutout" : "talking_head"}
+            pageTitle={workflowTitle}
+            backHref={clips.editing ? undefined : (generationEnabled ? "/explore" : "/explore?preview=1")}
+            onBackClick={
+              clips.editing
+                ? clips.closeEditor
+                : dirty
+                  ? () => {
+                      if (window.confirm("Leave this workflow? Your local changes are not saved.")) {
+                        window.location.assign(generationEnabled ? "/explore" : "/explore?preview=1");
+                      }
+                    }
+                  : undefined
+            }
+            backLabel={clips.editing ? "Back to videos overview" : "Back to Explore"}
+            fullFocus={clips.editing}
+            topBarActions={topBarActions}
+            steps={studioSteps}
+            activeStepId={activeStepId}
+            onJumpToStep={handleJumpToStep}
+            stage={section === "create" ? livingStage : undefined}
+            stageControls={section === "create" ? livingStageControls : undefined}
+            railOpen={drawerOpen}
+            onRailOpenChange={setDrawerOpen}
+            activeDrawerSection={railTab === "viral" ? "viral" : "library"}
+            hasViralDrawer
+            onOpenViralDrawer={() => {
+              setRailTab("viral");
+              setCreateView("references");
+              setShowGenerationResults(false);
+            }}
+            onOpenLibraryDrawer={() => {
+              if (railTab === "viral") {
+                setRailTab(run?.results.length || clips.source ? "results" : ownerId && !startingFrame ? "photos" : "videos");
+              }
+            }}
+            library={libraryRail}
+            libraryLabel={railTab === "viral" ? "Viral library" : "Your library"}
+          >
+            {Object.keys(recovery.problems).length ? (
+              <div className="space-y-2 rounded-xl border border-destructive/40 bg-card p-4 text-sm" role="alert">
+                <p className="m-0">{Object.values(recovery.problems).join(" ")}</p>
                 <div className="flex flex-wrap items-center gap-2">
-                  {autoReferenceLocked ? (
-                    <Link href="/pricing" className="inline-flex h-8 items-center justify-center rounded-lg bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90">
-                      Upgrade
-                    </Link>
-                  ) : (
-                    <Button type="button" variant="outline" size="sm" onClick={() => { void references.query.refetch(); }}>Retry</Button>
-                  )}
-                  <Button type="button" variant="ghost" size="sm" onClick={clearAutoTalkingHeadReference}>Clear reference</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={recovery.retry}>Retry recovery</Button>
+                  {recovery.problems.source ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => { selection.clearSelection(); recovery.clearMedia("source"); }}>
+                      Remove unavailable video
+                    </Button>
+                  ) : null}
+                  {recovery.problems.demo ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={removeDemo}>
+                      Remove unavailable demo
+                    </Button>
+                  ) : null}
+                  {recovery.problems.demoAudio ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={removeDemoAudio}>
+                      Remove unavailable audio
+                    </Button>
+                  ) : null}
                 </div>
               </div>
-            ) : autoReference || fromScratchMode || isCutoutWorkflow ? (
-              <TalkingHeadAutoComposer
-                key={`${workflowVariant}:${ownerId ?? "guest"}:${autoReference?.id ?? "from-scratch"}`}
-                workflowVariant={workflowVariant}
-                reference={autoReference}
-                ownerId={ownerId}
-                draftId={draftId}
-                script={instructions}
-                onScriptChange={handleAutoScriptChange}
-                avatarMode={activeAvatarMode}
-                onAvatarModeChange={isCutoutWorkflow ? undefined : changeAvatarMode}
-                sceneSetting={sceneSetting}
-                onSceneSettingChange={changeSceneSetting}
-                scriptVariants={scriptVariants}
-                activeVariantIndex={activeVariantIndex}
-                generateAllVariants={generateAllVariants}
-                onApplyScriptVariants={applyScriptVariants}
-                onSelectScriptVariant={selectScriptVariant}
-                onGenerateAllVariantsChange={handleGenerateAllVariantsChange}
-                onClearScriptVariants={clearScriptVariants}
-                voiceId={voiceId}
-                onVoiceIdChange={changeVoiceId}
-                voiceSpeed={effectiveAvatarVoiceSpeed}
-                onVoiceSpeedChange={changeVoiceSpeed}
-                demoScript={demoScript}
-                onDemoScriptChange={changeDemoScript}
-                outroScript={outroScript}
-                onOutroScriptChange={changeOutroScript}
-                cutoutLayout={cutoutLayout}
-                onCutoutLayoutChange={changeCutoutLayout}
-                cutoutOutline={cutoutOutline}
-                onCutoutOutlineChange={changeCutoutOutline}
-                cutoutStyle={cutoutStyle}
-                onCutoutStyleChange={isCutoutWorkflow ? changeCutoutStyle : undefined}
-                reactionMotionPrompt={reactionMotionPrompt}
-                onReactionMotionPromptChange={isCutoutWorkflow ? changeReactionMotionPrompt : undefined}
-                reactionDurationSeconds={reactionDurationSeconds}
-                onReactionDurationSecondsChange={isCutoutWorkflow ? changeReactionDurationSeconds : undefined}
-                cutoutEndsAtSplit={cutoutEndsAtSplit}
-                onCutoutEndsAtSplitChange={isCutoutWorkflow ? changeCutoutEndsAtSplit : undefined}
-                usePairedAudio={usePairedAudio}
-                onUsePairedAudioChange={isCutoutWorkflow ? changeUsePairedAudio : undefined}
-                textOverlayBeats={textOverlayBeats}
-                onTextOverlayBeatsChange={isCutoutWorkflow ? changeTextOverlayBeats : undefined}
-                targetDurationSeconds={targetDuration}
-                onTargetDurationChange={changeTargetDuration}
-                demoDurationSeconds={demoDuration}
-                onDemoDurationChange={changeDemoDuration}
-                demoAudioMode={demoAudioMode}
-                onDemoAudioModeChange={changeDemoAudioMode}
-                sourceAudioMotionSpec={sourceAudioMotionSpec}
-                sourceAudioMode={sourceAudioMode}
-                onSourceAudioModeChange={isCutoutWorkflow ? undefined : changeSourceAudioMode}
-                demoNotes={demoNotes}
-                onDemoNotesChange={changeDemoNotes}
-                burnCaptions={burnCaptions}
-                onBurnCaptionsChange={changeBurnCaptions}
-                captionStyle={captionStyle}
-                onCaptionStyleChange={changeCaptionStyle}
-                backgroundMedia={avatarBackgroundMedia}
-                onAddBackgroundFiles={addAvatarBackgroundFiles}
-                onChooseSavedBackground={generationEnabled ? () => setAssetTarget("avatar_bg") : undefined}
-                onRemoveBackgroundItem={removeAvatarBackgroundItem}
-                onUpdateBackgroundItem={updateAvatarBackgroundItem}
-                onBeatLineChange={updateAvatarBackgroundBeatLine}
-                onDuplicateBackgroundSlice={duplicateAvatarBackgroundSlice}
-                onMoveBackgroundItem={moveAvatarBackgroundItem}
-                onReplaceBackgroundMedia={replaceAvatarBackgroundMedia}
-                backgroundError={avatarBackgroundError}
-                soundOn={autoSound}
-                onSoundChange={changeAutoSound}
-                deliveryStyle={autoDeliveryStyle}
-                onDeliveryStyleChange={changeAutoDeliveryStyle}
-                creator={trackedCreator}
-                audio={hookAudio}
-                audioMode={audioMode}
-                onAudioModeChange={setAudioMode}
-                generationSettings={generation.settings}
-                onGenerationSettingsChange={generation.changeSettings}
-                onChangeReference={() => { setCreateView("references"); setShowGenerationResults(false); }}
-                onClearReference={clearAutoTalkingHeadReference}
-                onCustomizeStartingFrame={startingFrameEnabled && autoReference && !autoReference.fromUnifiedLibrary ? () => {
-                  const preparationDraftId = draftId ?? preparationDrafts.current.get(autoReference.id) ?? crypto.randomUUID();
-                  preparationDrafts.current.set(autoReference.id, preparationDraftId);
-                  setPreparation({ reference: autoReference, draftId: preparationDraftId });
-                } : undefined}
-                disabled={Boolean(run?.busy)}
-              />
-            ) : (
-            <HookWorkflowComposer onStartingFrameSelect={startingFrameEnabled ? selectStartingFrame : undefined} onStartingFramePendingChange={setFacePending} onStartingFrameErrorChange={setFaceError} ownerId={ownerId} startingFrameMode={Boolean(startingFrame)} startingFrameControl={startingFrame || !frameSelection.ready || frameSelection.error ? <>
-              {!frameSelection.ready || frameSelection.error ? <div className="space-y-2" role={frameSelection.error ? "alert" : "status"}><p>{frameSelection.error ?? "Restoring your starting frame…"}</p>{frameSelection.error ? <><Button type="button" variant="outline" onClick={frameSelection.retry}>Retry</Button><Button type="button" variant="ghost" onClick={() => frameSelection.setFrame(null)}>Clear saved starting frame</Button></> : null}</div> : null}
-              {startingFrame ? <StartingFrameAnimationReferences compact frame={startingFrame} model={generation.settings.model} photos={facePhotos} onPhotosChange={photos => { framePhotos.remember(photos); setFacePhotoSelection({ key: photoKey, photos }); setFaceError(null); }} ownerId={ownerId ?? undefined} preview={!generationEnabled} active={section === "create"} disabled={Boolean(run?.busy || !frameSelection.ready)} onPendingChange={setFacePending} onErrorChange={setFaceError}
-                onSelectFrame={selectStartingFrame} onClearFrame={() => { frameSelection.setFrame(null); setFacePhotoSelection({ key: null, photos: [] }); setFaceError(null); }}
-                onPrepareFrame={startingFrame.jobId ? () => { const reference = references.query.data?.find(item => item.id === startingFrame.referenceId); if (reference) setPreparation({ reference, draftId: startingFrame.draftId }); } : undefined} /> : null}
-            </> : undefined} startingFrameSoundControl={startingFrame ? <button type="button" role="switch" aria-label="Generate sound" aria-checked={startingFrame.generateAudio} disabled={run?.busy} onClick={() => frameSelection.setFrame({ ...startingFrame, generateAudio: !startingFrame.generateAudio })} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2 text-xs focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50", startingFrame.generateAudio ? "text-primary" : "text-muted")}>
-              {startingFrame.generateAudio ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}Sound {startingFrame.generateAudio ? "on" : "off"}
-            </button> : undefined} promptInvitation={promptInvitation ? { ...promptInvitation, disabled: Boolean(run?.busy || !frameSelection.ready) } : undefined} referenceInstructions={startingFrame ? { value: frameDirections ?? "", defaultValue: references.query.data?.find(item => item.id === startingFrame.referenceId)?.generationPrompt, onChange: changeFrameDirections } : references.selectedId ? { value: references.instructions, defaultValue: references.query.data?.find(item => item.id === references.selectedId)?.generationPrompt, onChange: references.changeInstructions } : undefined} instructions={instructions} spokenScriptMode={Boolean(startingFrame && scriptMode)} spokenScriptReview={startingFrame && scriptMode ? { reviewed: scriptReviewed && scriptMatchesSource, onChange: reviewScript } : undefined} onInstructionsChange={setInstructions} creator={creator} imageReferences={creator} videoReference={videoReference} generationSettings={generation.settings} onGenerationSettingsChange={patch => {
-              if (startingFrame && patch.model) { generation.changeSettings({ ...patch, duration: hookStartingFrameDefaultDuration(patch.model) }); }
-              else generation.changeSettings(patch);
-            }} audioLabel="Talking head audio" audio={hookAudio} audioMode={audioMode} onAudioModeChange={setAudioMode} />
-            )}
-            {!autoReference && references.selectedId ? <p role="status" className="mt-2 text-xs leading-5 text-muted">Reference: {references.query.data?.find(item => item.id === references.selectedId)?.durationSeconds.toFixed(1) ?? "…"}s · Generation: {generation.settings.duration}s. The selected model’s supported durations apply.</p> : null}
-            {!autoReference && references.selectedId && videoReference.error ? <div className="space-y-2"><p role="alert" className="text-xs text-destructive">{videoReference.error}</p><Button type="button" variant="outline" size="sm" onClick={references.retry}>Retry reference</Button><Button type="button" variant="ghost" size="sm" onClick={videoReference.remove}>Remove reference</Button></div> : null}
-            {referenceReview ? <div className="mt-3 space-y-2"><p role="alert" className="text-xs leading-5 text-muted">Your generation references were local files. Choose them again, then confirm the current references. Your saved video remains available.</p><Button type="button" size="sm" variant="outline" disabled={creator.loading || videoReference.loading || hookAudio.loading} onClick={() => { setReferenceReview(false); updateSession(previous => ({ ...previous, localReferences: hasLocalReferences })); }}>{hasLocalReferences ? "Use current references" : "Continue without references"}</Button></div> : null}
-            </div>
-          </Tabs.Panel>
-          <Tabs.Panel value="edit" keepMounted className={creation.sectionPanel}>
-            {clips.controls}
-            <div hidden={clips.editing}>
-            <WorkflowCompositionPanel videoLabel="Talking head" singleClipMode={singleClipMode} alreadyHasBurnedCaptions={alreadyHasBurnedCaptions} demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />} connected={generationEnabled} ownerId={ownerId} options={finish.options} onOptionsChange={finish.setOptions} backgroundMusic={finish.music} backgroundAudioSources={HOOK_BACKGROUND_AUDIO_SOURCES} captions={{ ...finish.captions,
-              onOpen: () => workspaceRef.current?.querySelectorAll<HTMLMediaElement>("audio, video").forEach(player => player.pause()),
-              preview: <WorkflowScheduleWorkspace captionReview rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} /> }}
-              demoFramingEnabled={false} demoFraming={currentFraming} demoFramingError={framingError} onDemoFramingChange={frame => setDemoFraming(frame ? { frame, aspect: outputAspect } : null)} editingBusy={finish.edit?.busy}
-              outputAspect={outputAspect} demoSourceTiles demoSoundDetails onChooseSavedDemo={() => setAssetTarget("demo")}
-              demo={{ ...demo, choose: chooseDemo, remove: removeDemo }} demoAudio={{ ...demoAudio, remove: removeDemoAudio }} demoAudioPlayback={demoAudioPlayback} onDemoAudioPlaybackChange={setDemoAudioPlayback}
-              imageOverlaysSection={<WorkflowImageOverlaysPanel ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy || !clips.source} durationMs={totalSequenceDurationMs} playheadMs={previewTimeMs} overlays={imageOverlays} assetsById={extraAssets.assetsById} selectedIndex={selectedOverlayIndex} onSelectIndex={setSelectedOverlayIndex} onSeek={requestPreviewSeek} onChange={changeImageOverlays} onRegisterAsset={extraAssets.registerAsset} />} />
-            </div>
-          </Tabs.Panel>
-          <Tabs.Panel value="schedule" keepMounted className={creation.sectionPanel}>
-            <div className={scheduleReview.panel}>
-            {finish.pendingComposition && !finish.output && ownerId ? <PendingExploreSchedulePanel owner={ownerId} actionsTarget={scheduleActionsTarget} scope={isCutoutWorkflow ? (draftId ? `cutout-explainer:${draftId}` : "cutout-explainer") : (draftId ? `talking-head-demo:${draftId}` : "talking-head-demo")} onScheduled={recovery.complete} composition={finish.pendingComposition}
-              draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone ?? "UTC"} active={section === "schedule"} onBackToEdit={() => changeSection("edit")} /> : <div><WorkflowSchedulingPanel ownerId={ownerId} captionEnabled={generationEnabled && section === "schedule"} captionDefaultEnabled={generationEnabled && section === "schedule" && !finish.schedule.busy && !finish.schedule.completed} captionScope={isCutoutWorkflow ? (draftId ? `cutout:${draftId}` : "cutout") : (draftId ?? "talking-head")} draft={scheduleDraft} onChange={setScheduleDraft} timezone={scheduleDraft.timezone ?? timezone} presentation="review" footerTarget={section === "schedule" && !(finish.pendingComposition && !finish.output) ? scheduleActionsTarget : null} footer={<TalkingHeadScheduleActions action={finish.schedule} preparation={finish.output ? undefined : finish.edit} outputReady={Boolean(finish.output)} prepareDisabled={Boolean(scheduleAccountError) || !clips.source} enabled={generationEnabled} publishNow={scheduleDraft.publishMode === "now" || (!scheduleDraft.publishMode && !scheduleDraft.date && !scheduleDraft.time)} help={finish.output ? undefined : scheduleAccountError ?? (!clips.source ? (isCutoutWorkflow ? "Choose or generate a cutout video first." : "Choose or generate a talking-head video first.") : finish.edit.busy || finish.edit.processing ? "Preparing your final video. It will be scheduled when ready." : finish.edit.disabled ? finish.edit.message : "Choose your accounts and time, then click Post now.")} onBackToEdit={() => changeSection("edit")} />} accountsControl={<WorkflowConnectedAccounts enabled={generationEnabled} active={section === "schedule"} ownerId={ownerId} platforms={workflowSelectedPlatforms(scheduleDraft)} selectedIds={workflowSelectedAccountIds(scheduleDraft)} onSelect={(platform, id) => setScheduleDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>}
-            {!(finish.pendingComposition && !finish.output) ? <TalkingHeadScheduleSummary draft={scheduleDraft} timezone={scheduleDraft.timezone ?? timezone} /> : null}
-            </div>
-          </Tabs.Panel>
-        </WorkflowCreationPanel>
-        <section id="hook-workflow-preview" aria-label="Hook creation workspace" className={cn(creation.main, sections.preview)} hidden={!previewVisible}>
-          <nav className={referenceStyles.tabs} aria-label="Creation views" hidden={section !== "create" || clips.editing}>
-            <button type="button" aria-pressed={createView === "references"} onClick={() => setCreateView("references")}>References</button>
-            <button type="button" aria-pressed={createView === "videos"} onClick={() => { setCreateView("videos"); setShowGenerationResults(false); }}>Your videos</button>
-            <button type="button" className={referenceStyles.historyAction} disabled={!generationEnabled || Boolean(run?.busy)} onClick={() => { workspaceRef.current?.querySelectorAll<HTMLMediaElement>("audio, video").forEach(player => player.pause()); setHistoryOpen(true); }}>
-              <svg className="size-3.5 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                <path d="M3 3v5h5" />
-                <path d="M12 7v5l4 2" />
-              </svg>
-              <span>History</span>
-            </button>
-          </nav>
-          <div hidden={section !== "create" || createView !== "references"}>
-            <TalkingHeadReferences workflowVariant={workflowVariant} previewUnlimited={Boolean(previewReferences && !generationEnabled)} startingFrameEnabled={startingFrameEnabled} ownerId={ownerId} items={galleryReferenceItems} loading={!previewReferences && references.query.isPending && generationEnabled} failed={!previewReferences && references.query.isError} selectedId={autoReferenceId ?? startingFrame?.referenceId ?? references.selectedId} model={generationSettings.model} disabled={Boolean(run?.busy || videoReference.loading || !frameSelection.ready)} onChoose={id => {
-              const reference = galleryReferenceItems.find(item => item.id === id);
-              if (!reference || reference.mediaLocked) return;
-              if (reference.sourceSha256 || reference.fromUnifiedLibrary) {
-                selectAutoTalkingHeadReference(reference);
-                return;
+            ) : null}
+
+            {/* Focused clip editor: stays mounted for FormatVideoEditor portals, revealed in fullFocus mode. */}
+            <div
+              data-focused-clip-editor
+              className={
+                clips.editing
+                  ? "grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]"
+                  : "hidden"
               }
-              if (!startingFrameEnabled) { void references.choose(id); return; }
-              if (reference) {
-                const preparationDraftId = startingFrame?.referenceId === id ? startingFrame.draftId : draftId ?? preparationDrafts.current.get(id) ?? crypto.randomUUID();
-                preparationDrafts.current.set(id, preparationDraftId);
-                setPreparation({ reference, draftId: preparationDraftId });
-              }
-            }} onRetry={() => { void references.query.refetch(); }} />
-          </div>
-          <div hidden={section !== "create" || createView !== "videos" || !showTalkingHeadReview}>
-            <TalkingHeadResultReview generation={generationView ?? undefined} onContinue={() => changeSection("edit")} includesDemo={singleClipMode} onSchedule={() => changeSection("schedule")} />
-          </div>
-          <div hidden={!overviewActive || section === "create" && showTalkingHeadReview}>
-            {clips.preview}<div hidden={clips.editing}><WorkflowEditWorkspace kind="hook" rawComposition singleClipMode={singleClipMode} singleClipLabel={singleClipLabel} scheduleAction={<Button type="button" variant="neutral" className="h-11 px-5 font-semibold shadow-sm hover:shadow transition-shadow" disabled={!generationEnabled || (!clips.source && !finish.output) || finish.edit.busy || finish.edit.processing} onClick={() => {
-              if (!backgroundScheduling && !finish.output && !finish.edit.disabled && !finish.edit.busy && !finish.edit.processing) finish.edit.onAction();
-              changeSection("schedule");
-            }}>{finish.edit.busy || finish.edit.processing ? "Preparing video…" : "Schedule video"}</Button>} openingPreview={clips.openingPreview} demoSegmentPreview={clips.demoPreview} demo={{ ...demo, choose: chooseDemo, remove: removeDemo }} demoAudio={demoAudio} generatedVideo={clips.source} sourcePreview={clips.source ? { name: clips.source.title, url: clips.source.url, duration: clips.source.durationSeconds } : sourcePreview} onChangeSource={() => changeSection("create")} sourceActions={<><WorkflowClipSourceActions tone="neutral" label="hook video" triggerLabel={sourcePreview ? "Change" : undefined} disabled={openingReplacementPending || selection.busy || finish.edit.busy || clips.busy || Boolean(run?.busy)} onUpload={replaceOpening} onChooseAssets={() => { setReplacementError(null); setAssetTarget("opening"); }} onGenerate={() => { videoSelection.setMode("generate"); setCreateView("references"); changeSection("create"); }} />{replacementError ? <p role="alert" className="w-full text-xs text-destructive">{replacementError}</p> : null}</>} demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset || clips.demoSource ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />} finishedVideo={finish.output} demoFraming={clips.demoFraming} demoPreview={clips.demoSource ? { name: clips.demoSource.title, url: clips.demoSource.url, duration: clips.demoSource.durationSeconds } : undefined} onEditSource={clips.openOpening ? () => { changeSection("edit"); clips.openOpening?.(); } : undefined} onEditDemo={clips.openDemo ? () => { changeSection("edit"); void clips.openDemo?.(); } : undefined} editingBusy={finish.edit.busy || clips.busy} sequenceStrip={section === "edit" && Boolean(clips.source) ? <WorkflowBlockStrip ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy} hasOpening={Boolean(clips.source)} hasDemo={hasDemoClip} openingTitle={clips.source?.title} openingDurationSeconds={openingDurationMs / 1000} demoTitle={clips.demoSource?.title ?? demo.asset?.name} demoDurationSeconds={hasDemoClip ? demoDurationMs / 1000 : null} blocks={effectiveTimelineBlocks} assetsById={extraAssets.assetsById} onChange={changeTimelineBlocks} onRegisterAsset={extraAssets.registerAsset} /> : undefined} compositionPreview={finish.options.backgroundMusic || finish.options.subtitles || demoAudio.asset || Boolean(effectiveTimelineBlocks?.length) || imageOverlays.length > 0 ? <WorkflowScheduleWorkspace editingPreview rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} selectedImageOverlayIndex={selectedOverlayIndex} onSelectImageOverlay={setSelectedOverlayIndex} onImageOverlayMove={handleImageOverlayMove} onTimeChange={setPreviewTimeMs} seekRequest={seekRequest} /> : null} /></div>
-          </div>
-          {section === "schedule" ? <WorkflowScheduleWorkspace rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} finishedVideo={finish.output} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} active={section === "schedule"} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} /> : null}
-          {section === "create" && selection.mode === "generate" && source && !showTalkingHeadReview ? <div className={cn(sections.nextStage, "mx-5 mb-5")}><Button type="button" className="h-11 font-semibold shadow-sm hover:shadow transition-shadow" onClick={() => changeSection("edit")}>Continue</Button></div> : null}
-        </section>
+            >
+              <div className="min-w-0 rounded-2xl border border-border/75 bg-card">
+                {clips.preview}
+              </div>
+              <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/75 bg-card p-4">
+                <div data-workflow-edit-actions className="flex flex-wrap items-center justify-end gap-2 pb-1">
+                  {clips.actions}
+                </div>
+                <div data-workflow-section-content className="min-w-0">
+                  {clips.controls}
+                </div>
+              </div>
+            </div>
+
+            {/* 3 permanently mounted numbered step cards so scripts, uploads, polling, and drafts never reset. */}
+            <div className={clips.editing ? "hidden" : "flex min-w-0 flex-col gap-3.5"}>
+              <WorkflowStepCard
+                id="step-create"
+                stepNumber={1}
+                title={isCutoutWorkflow ? "Create cutout video" : "Create talking head"}
+                subtitle={isCutoutWorkflow ? "Pick a cutout style, presenter, demo, and script" : "Choose a viral reference or build from scratch"}
+                summary={step1Summary}
+                done={Boolean(clips.source)}
+                open={stepOpen.create}
+                active={section === "create"}
+                onOpenChange={(open) => {
+                  setStepOpen((prev) => ({ ...prev, create: open }));
+                  if (open) changeSection("create");
+                }}
+                footer={step1Footer}
+              >
+                <WorkflowVideoSourceSection kind="hook" label={isCutoutWorkflow ? "Cutout video" : "Talking head video"} presentation={isCutoutWorkflow ? "compact" : "classic"} hideHeading selection={videoSelection} />
+                <div className={creation.generationFields} hidden={selection.mode !== "generate"}>
+                  {autoReferencePending ? (
+                    <p role="status" className="py-4 text-xs text-muted">Restoring your selected {referenceKindLabel} reference…</p>
+                  ) : autoReferenceError ? (
+                    <div role="alert" className="space-y-2 rounded-xl border border-border p-3 text-xs">
+                      <p className="text-destructive">{autoReferenceError}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {autoReferenceLocked ? (
+                          <Link href="/pricing" className="inline-flex h-8 items-center justify-center rounded-lg bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90">
+                            Upgrade
+                          </Link>
+                        ) : (
+                          <Button type="button" variant="outline" size="sm" onClick={() => { void references.query.refetch(); }}>Retry</Button>
+                        )}
+                        <Button type="button" variant="ghost" size="sm" onClick={clearAutoTalkingHeadReference}>Clear reference</Button>
+                      </div>
+                    </div>
+                  ) : useAvatar6Composer ? (
+                    <TalkingHeadAutoComposer
+                      key={`${workflowVariant}:${ownerId ?? "guest"}:${autoReference?.id ?? "from-scratch"}`}
+                      workflowVariant={workflowVariant}
+                      reference={autoReference}
+                      ownerId={ownerId}
+                      draftId={draftId}
+                      script={instructions}
+                      onScriptChange={handleAutoScriptChange}
+                      avatarMode={activeAvatarMode}
+                      onAvatarModeChange={isCutoutWorkflow ? undefined : changeAvatarMode}
+                      sceneSetting={sceneSetting}
+                      onSceneSettingChange={changeSceneSetting}
+                      scriptVariants={scriptVariants}
+                      activeVariantIndex={activeVariantIndex}
+                      generateAllVariants={generateAllVariants}
+                      onApplyScriptVariants={applyScriptVariants}
+                      onSelectScriptVariant={selectScriptVariant}
+                      onGenerateAllVariantsChange={handleGenerateAllVariantsChange}
+                      onClearScriptVariants={clearScriptVariants}
+                      voiceId={voiceId}
+                      onVoiceIdChange={changeVoiceId}
+                      voiceSpeed={effectiveAvatarVoiceSpeed}
+                      onVoiceSpeedChange={changeVoiceSpeed}
+                      demoScript={demoScript}
+                      onDemoScriptChange={changeDemoScript}
+                      outroScript={outroScript}
+                      onOutroScriptChange={changeOutroScript}
+                      cutoutLayout={cutoutLayout}
+                      onCutoutLayoutChange={changeCutoutLayout}
+                      cutoutOutline={cutoutOutline}
+                      onCutoutOutlineChange={changeCutoutOutline}
+                      cutoutStyle={cutoutStyle}
+                      onCutoutStyleChange={isCutoutWorkflow ? changeCutoutStyle : undefined}
+                      reactionMotionPrompt={reactionMotionPrompt}
+                      onReactionMotionPromptChange={isCutoutWorkflow ? changeReactionMotionPrompt : undefined}
+                      reactionDurationSeconds={reactionDurationSeconds}
+                      onReactionDurationSecondsChange={isCutoutWorkflow ? changeReactionDurationSeconds : undefined}
+                      cutoutEndsAtSplit={cutoutEndsAtSplit}
+                      onCutoutEndsAtSplitChange={isCutoutWorkflow ? changeCutoutEndsAtSplit : undefined}
+                      usePairedAudio={usePairedAudio}
+                      onUsePairedAudioChange={isCutoutWorkflow ? changeUsePairedAudio : undefined}
+                      textOverlayBeats={textOverlayBeats}
+                      onTextOverlayBeatsChange={isCutoutWorkflow ? changeTextOverlayBeats : undefined}
+                      targetDurationSeconds={targetDuration}
+                      onTargetDurationChange={changeTargetDuration}
+                      demoDurationSeconds={demoDuration}
+                      onDemoDurationChange={changeDemoDuration}
+                      demoAudioMode={demoAudioMode}
+                      onDemoAudioModeChange={changeDemoAudioMode}
+                      sourceAudioMotionSpec={sourceAudioMotionSpec}
+                      sourceAudioMode={sourceAudioMode}
+                      onSourceAudioModeChange={isCutoutWorkflow ? undefined : changeSourceAudioMode}
+                      demoNotes={demoNotes}
+                      onDemoNotesChange={changeDemoNotes}
+                      burnCaptions={burnCaptions}
+                      onBurnCaptionsChange={changeBurnCaptions}
+                      captionStyle={captionStyle}
+                      onCaptionStyleChange={changeCaptionStyle}
+                      backgroundMedia={avatarBackgroundMedia}
+                      onAddBackgroundFiles={addAvatarBackgroundFiles}
+                      onChooseSavedBackground={generationEnabled ? () => setAssetTarget("avatar_bg") : undefined}
+                      onRemoveBackgroundItem={removeAvatarBackgroundItem}
+                      onUpdateBackgroundItem={updateAvatarBackgroundItem}
+                      onBeatLineChange={updateAvatarBackgroundBeatLine}
+                      onDuplicateBackgroundSlice={duplicateAvatarBackgroundSlice}
+                      onMoveBackgroundItem={moveAvatarBackgroundItem}
+                      onReplaceBackgroundMedia={replaceAvatarBackgroundMedia}
+                      backgroundError={avatarBackgroundError}
+                      soundOn={autoSound}
+                      onSoundChange={changeAutoSound}
+                      deliveryStyle={autoDeliveryStyle}
+                      onDeliveryStyleChange={changeAutoDeliveryStyle}
+                      creator={trackedCreator}
+                      audio={hookAudio}
+                      audioMode={audioMode}
+                      onAudioModeChange={setAudioMode}
+                      generationSettings={generation.settings}
+                      onGenerationSettingsChange={generation.changeSettings}
+                      onChangeReference={() => {
+                        setCreateView("references");
+                        setShowGenerationResults(false);
+                        setRailTab("viral");
+                        setDrawerOpen(true);
+                      }}
+                      onClearReference={clearAutoTalkingHeadReference}
+                      onCustomizeStartingFrame={startingFrameEnabled && autoReference && !autoReference.fromUnifiedLibrary ? () => {
+                        const preparationDraftId = draftId ?? preparationDrafts.current.get(autoReference.id) ?? crypto.randomUUID();
+                        preparationDrafts.current.set(autoReference.id, preparationDraftId);
+                        setPreparation({ reference: autoReference, draftId: preparationDraftId });
+                      } : undefined}
+                      hideInlineCutoutPosition={isCutoutWorkflow}
+                      onActiveScriptPartChange={(part) => setTalkingHeadStageScene(part === "demo" ? "demo" : "hook")}
+                      disabled={Boolean(run?.busy)}
+                    />
+                  ) : (
+                    <HookWorkflowComposer onStartingFrameSelect={startingFrameEnabled ? selectStartingFrame : undefined} onStartingFramePendingChange={setFacePending} onStartingFrameErrorChange={setFaceError} ownerId={ownerId} startingFrameMode={Boolean(startingFrame)} startingFrameControl={startingFrame || !frameSelection.ready || frameSelection.error ? <>
+                      {!frameSelection.ready || frameSelection.error ? <div className="space-y-2" role={frameSelection.error ? "alert" : "status"}><p>{frameSelection.error ?? "Restoring your starting frame…"}</p>{frameSelection.error ? <><Button type="button" variant="outline" onClick={frameSelection.retry}>Retry</Button><Button type="button" variant="ghost" onClick={() => frameSelection.setFrame(null)}>Clear saved starting frame</Button></> : null}</div> : null}
+                      {startingFrame ? <StartingFrameAnimationReferences compact frame={startingFrame} model={generation.settings.model} photos={facePhotos} onPhotosChange={photos => { framePhotos.remember(photos); setFacePhotoSelection({ key: photoKey, photos }); setFaceError(null); }} ownerId={ownerId ?? undefined} preview={!generationEnabled} active={stepOpen.create || section === "create"} disabled={Boolean(run?.busy || !frameSelection.ready)} onPendingChange={setFacePending} onErrorChange={setFaceError}
+                        onSelectFrame={selectStartingFrame} onClearFrame={() => { frameSelection.setFrame(null); setFacePhotoSelection({ key: null, photos: [] }); setFaceError(null); }}
+                        onPrepareFrame={startingFrame.jobId ? () => { const reference = references.query.data?.find(item => item.id === startingFrame.referenceId); if (reference) setPreparation({ reference, draftId: startingFrame.draftId }); } : undefined} /> : null}
+                    </> : undefined} startingFrameSoundControl={startingFrame ? <button type="button" role="switch" aria-label="Generate sound" aria-checked={startingFrame.generateAudio} disabled={run?.busy} onClick={() => frameSelection.setFrame({ ...startingFrame, generateAudio: !startingFrame.generateAudio })} className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2 text-xs focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50", startingFrame.generateAudio ? "text-primary" : "text-muted")}>
+                      {startingFrame.generateAudio ? <Volume2 className="size-4" aria-hidden="true" /> : <VolumeX className="size-4" aria-hidden="true" />}Sound {startingFrame.generateAudio ? "on" : "off"}
+                    </button> : undefined} promptInvitation={promptInvitation ? { ...promptInvitation, disabled: Boolean(run?.busy || !frameSelection.ready) } : undefined} referenceInstructions={startingFrame ? { value: frameDirections ?? "", defaultValue: references.query.data?.find(item => item.id === startingFrame.referenceId)?.generationPrompt, onChange: changeFrameDirections } : references.selectedId ? { value: references.instructions, defaultValue: references.query.data?.find(item => item.id === references.selectedId)?.generationPrompt, onChange: references.changeInstructions } : undefined} instructions={instructions} spokenScriptMode={Boolean(startingFrame && scriptMode)} spokenScriptReview={startingFrame && scriptMode ? { reviewed: scriptReviewed && scriptMatchesSource, onChange: reviewScript } : undefined} onInstructionsChange={setInstructions} creator={creator} imageReferences={creator} videoReference={videoReference} generationSettings={generation.settings} onGenerationSettingsChange={patch => {
+                      if (startingFrame && patch.model) { generation.changeSettings({ ...patch, duration: hookStartingFrameDefaultDuration(patch.model) }); }
+                      else generation.changeSettings(patch);
+                    }} audioLabel="Talking head audio" audio={hookAudio} audioMode={audioMode} onAudioModeChange={setAudioMode} />
+                  )}
+                  {!autoReference && references.selectedId ? <p role="status" className="mt-2 text-xs leading-5 text-muted">Reference: {references.query.data?.find(item => item.id === references.selectedId)?.durationSeconds.toFixed(1) ?? "…"}s · Generation: {generation.settings.duration}s. The selected model’s supported durations apply.</p> : null}
+                  {!autoReference && references.selectedId && videoReference.error ? <div className="space-y-2"><p role="alert" className="text-xs text-destructive">{videoReference.error}</p><Button type="button" variant="outline" size="sm" onClick={references.retry}>Retry reference</Button><Button type="button" variant="ghost" size="sm" onClick={videoReference.remove}>Remove reference</Button></div> : null}
+                  {referenceReview ? <div className="mt-3 space-y-2"><p role="alert" className="text-xs leading-5 text-muted">Your generation references were local files. Choose them again, then confirm the current references. Your saved video remains available.</p><Button type="button" size="sm" variant="outline" disabled={creator.loading || videoReference.loading || hookAudio.loading} onClick={() => { setReferenceReview(false); updateSession(previous => ({ ...previous, localReferences: hasLocalReferences })); }}>{hasLocalReferences ? "Use current references" : "Continue without references"}</Button></div> : null}
+                </div>
+
+                <WorkflowFeedback
+                  id="hook-preview-limits"
+                  className={!createAction && activeGeneration?.error ? "space-y-1.5 rounded-xl border border-destructive/40 bg-destructive/5 p-3" : "sr-only"}
+                >
+                  <p role="status" className="sr-only">
+                    {createAction
+                      ? createAction.message
+                      : activeGeneration
+                        ? activeGeneration.message
+                        : <>Local preview · not saved or connected.<span className="sr-only"> Generation, music, subtitles and scheduling are not connected. Video rendering is also not connected.</span></>}
+                  </p>
+                  {!createAction && activeGeneration?.error ? (
+                    <div className="space-y-1.5">
+                      <p role="alert" className="m-0 text-xs leading-5 text-destructive">{activeGeneration.error}</p>
+                      <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={activeGeneration.refreshStatus}>Refresh status</Button>
+                    </div>
+                  ) : null}
+                </WorkflowFeedback>
+
+                {showTalkingHeadReview ? (
+                  <div className="mt-1 min-w-0 rounded-xl border border-border/75 bg-background/40" data-inline-generation-review>
+                    <TalkingHeadResultReview
+                      generation={generationView ?? undefined}
+                      onContinue={() => openAndJumpToStep("edit")}
+                      includesDemo={singleClipMode}
+                      onSchedule={() => openAndJumpToStep("schedule")}
+                    />
+                  </div>
+                ) : null}
+              </WorkflowStepCard>
+
+              <WorkflowStepCard
+                id="step-edit"
+                stepNumber={2}
+                title={singleClipMode ? "Edit, captions & music" : "Demo, captions & edit"}
+                subtitle={singleClipMode ? "Fine-tune trim, captions, background music, and pop-ups" : "Attach a demo clip, add captions, music, or pop-ups"}
+                summary={step2Summary}
+                done={Boolean(finish.output || hasDemoClip)}
+                open={stepOpen.edit}
+                active={section === "edit"}
+                onOpenChange={(open) => {
+                  setStepOpen((prev) => ({ ...prev, edit: open }));
+                  if (open) changeSection("edit");
+                }}
+                footer={step2Footer}
+              >
+                {editStepMounted || stepOpen.edit || section === "edit" || Boolean(clips.source || finish.output || hasDemoClip) ? (
+                  <div className={cn("grid min-w-0 grid-cols-1 items-start gap-6", isCutoutWorkflow && !clips.source && !finish.output && !sourcePreview ? "mx-auto w-full max-w-[560px]" : "lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]")}>
+                <div className={cn("min-w-0 lg:order-2", isCutoutWorkflow && !clips.source && !finish.output && !sourcePreview && "hidden")} style={{ containerName: "workflow-form", containerType: "inline-size" }}>
+                  <WorkflowCompositionPanel videoLabel="Talking head" singleClipMode={singleClipMode} alreadyHasBurnedCaptions={alreadyHasBurnedCaptions} hideDemoUploadCard hideSubtitles demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />} connected={generationEnabled} ownerId={ownerId} options={finish.options} onOptionsChange={finish.setOptions} backgroundMusic={finish.music} backgroundAudioSources={HOOK_BACKGROUND_AUDIO_SOURCES} captions={{ ...finish.captions,
+                    onOpen: () => workspaceRef.current?.querySelectorAll<HTMLMediaElement>("audio, video").forEach(player => player.pause()),
+                    preview: <WorkflowScheduleWorkspace captionReview rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} /> }}
+                    demoFramingEnabled={false} demoFraming={currentFraming} demoFramingError={framingError} onDemoFramingChange={frame => setDemoFraming(frame ? { frame, aspect: outputAspect } : null)} editingBusy={finish.edit?.busy}
+                    outputAspect={outputAspect} demoSourceTiles demoSoundDetails onChooseSavedDemo={() => setAssetTarget("demo")}
+                    demo={{ ...demo, choose: chooseDemo, remove: removeDemo }} demoAudio={{ ...demoAudio, remove: removeDemoAudio }} demoAudioPlayback={demoAudioPlayback} onDemoAudioPlaybackChange={setDemoAudioPlayback}
+                    imageOverlaysSection={<WorkflowImageOverlaysPanel ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy || !clips.source} durationMs={totalSequenceDurationMs} playheadMs={previewTimeMs} overlays={imageOverlays} assetsById={extraAssets.assetsById} selectedIndex={selectedOverlayIndex} onSelectIndex={setSelectedOverlayIndex} onSeek={requestPreviewSeek} onChange={changeImageOverlays} onRegisterAsset={extraAssets.registerAsset} />} />
+                </div>
+                <div className="min-w-0 rounded-xl border border-border/65 bg-background/40 lg:order-1">
+                  <WorkflowEditWorkspace
+                    kind="hook"
+                    rawComposition
+                    singleClipMode={singleClipMode} singleClipLabel={singleClipLabel}
+                    scheduleAction={<Button type="button" variant="neutral" className="h-11 px-5 font-semibold shadow-sm hover:shadow transition-shadow" disabled={!generationEnabled || (!clips.source && !finish.output) || finish.edit.busy || finish.edit.processing} onClick={triggerPrepareAndSchedule}>{finish.edit.busy || finish.edit.processing ? "Preparing video…" : "Schedule video"}</Button>}
+                    openingPreview={clips.openingPreview}
+                    demoSegmentPreview={clips.demoPreview}
+                    demo={{ ...demo, choose: chooseDemo, remove: removeDemo }}
+                    demoAudio={demoAudio}
+                    generatedVideo={clips.source}
+                    sourcePreview={clips.source ? { name: clips.source.title, url: clips.source.url, duration: clips.source.durationSeconds } : sourcePreview}
+                    onChangeSource={() => openAndJumpToStep("create")}
+                    sourceActions={<><WorkflowClipSourceActions tone="neutral" label="hook video" triggerLabel={sourcePreview ? "Change" : undefined} disabled={openingReplacementPending || selection.busy || finish.edit.busy || clips.busy || Boolean(run?.busy)} onUpload={replaceOpening} onChooseAssets={() => { setReplacementError(null); setAssetTarget("opening"); }} onGenerate={() => { videoSelection.setMode("generate"); setCreateView("references"); setRailTab("viral"); openAndJumpToStep("create"); }} />{replacementError ? <p role="alert" className="w-full text-xs text-destructive">{replacementError}</p> : null}</>}
+                    demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset || clips.demoSource ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />}
+                    finishedVideo={finish.output}
+                    demoFraming={clips.demoFraming}
+                    demoPreview={clips.demoSource ? { name: clips.demoSource.title, url: clips.demoSource.url, duration: clips.demoSource.durationSeconds } : undefined}
+                    onEditSource={clips.openOpening ? () => { changeSection("edit"); clips.openOpening?.(); } : undefined}
+                    onEditDemo={clips.openDemo ? () => { changeSection("edit"); void clips.openDemo?.(); } : undefined}
+                    editingBusy={finish.edit.busy || clips.busy}
+                    sequenceStrip={Boolean(clips.source) ? <WorkflowBlockStrip ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy} hasOpening={Boolean(clips.source)} hasDemo={hasDemoClip} openingTitle={clips.source?.title} openingDurationSeconds={openingDurationMs / 1000} demoTitle={clips.demoSource?.title ?? demo.asset?.name} demoDurationSeconds={hasDemoClip ? demoDurationMs / 1000 : null} blocks={effectiveTimelineBlocks} assetsById={extraAssets.assetsById} onChange={changeTimelineBlocks} onRegisterAsset={extraAssets.registerAsset} /> : undefined}
+                    compositionPreview={finish.options.backgroundMusic || finish.options.subtitles || demoAudio.asset || Boolean(effectiveTimelineBlocks?.length) || imageOverlays.length > 0 ? <WorkflowScheduleWorkspace editingPreview rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} selectedImageOverlayIndex={selectedOverlayIndex} onSelectImageOverlay={setSelectedOverlayIndex} onImageOverlayMove={handleImageOverlayMove} onTimeChange={setPreviewTimeMs} seekRequest={seekRequest} /> : null}
+                  />
+                </div>
+                  </div>
+                ) : null}
+              </WorkflowStepCard>
+
+              <WorkflowStepCard
+                id="step-schedule"
+                stepNumber={3}
+                title="Schedule & publish"
+                subtitle="Pick accounts, caption, and publish time"
+                summary={step3Summary}
+                done={Boolean(finish.schedule.completed)}
+                open={stepOpen.schedule}
+                active={section === "schedule"}
+                onOpenChange={(open) => {
+                  setStepOpen((prev) => ({ ...prev, schedule: open }));
+                  if (open) {
+                    changeSection("schedule");
+                  } else if (section === "schedule") {
+                    const fallback: WorkflowSection = stepOpen.edit ? "edit" : "create";
+                    workspaceRef.current?.querySelectorAll<HTMLMediaElement>("audio, video").forEach(player => player.pause());
+                    setSection(fallback);
+                    updateSession(previous => ({ ...previous, section: fallback }));
+                    const params = new URLSearchParams(window.location.search);
+                    params.set("section", fallback);
+                    window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
+                  }
+                }}
+                footer={<div ref={setScheduleActionsTarget} data-schedule-action-slot className="w-full" />}
+              >
+                {scheduleStepMounted || stepOpen.schedule || section === "schedule" || Boolean(finish.pendingComposition || finish.schedule.completed) ? (
+                <div data-section="schedule" className={cn(scheduleReview.panel, scheduleLayout.shell)}>
+                  <div className="min-w-0 space-y-3">
+                  {finish.pendingComposition && !finish.output && ownerId ? (
+                    <PendingExploreSchedulePanel
+                      owner={ownerId}
+                      actionsTarget={scheduleActionsTarget}
+                      scope={isCutoutWorkflow ? (draftId ? `cutout-explainer:${draftId}` : "cutout-explainer") : (draftId ? `talking-head-demo:${draftId}` : "talking-head-demo")}
+                      onScheduled={recovery.complete}
+                      composition={finish.pendingComposition}
+                      draft={scheduleDraft}
+                      onChange={setScheduleDraft}
+                      timezone={scheduleDraft.timezone ?? timezone ?? "UTC"}
+                      active={schedulePanelActive}
+                      onBackToEdit={() => openAndJumpToStep("edit")}
+                    />
+                  ) : (
+                    <div>
+                      <WorkflowSchedulingPanel
+                        ownerId={ownerId}
+                        captionEnabled={generationEnabled && schedulePanelActive}
+                        captionDefaultEnabled={generationEnabled && schedulePanelActive && !finish.schedule.busy && !finish.schedule.completed}
+                        captionScope={isCutoutWorkflow ? (draftId ? `cutout:${draftId}` : "cutout") : (draftId ?? "talking-head")}
+                        draft={scheduleDraft}
+                        onChange={setScheduleDraft}
+                        timezone={scheduleDraft.timezone ?? timezone}
+                        presentation="review"
+                        footerTarget={schedulePanelActive && !(finish.pendingComposition && !finish.output) ? scheduleActionsTarget : null}
+                        footer={
+                          <TalkingHeadScheduleActions
+                            action={finish.schedule}
+                            preparation={finish.output ? undefined : finish.edit}
+                            outputReady={Boolean(finish.output)}
+                            prepareDisabled={Boolean(scheduleAccountError) || !clips.source}
+                            enabled={generationEnabled}
+                            publishNow={scheduleDraft.publishMode === "now" || (!scheduleDraft.publishMode && !scheduleDraft.date && !scheduleDraft.time)}
+                            help={finish.output ? undefined : scheduleAccountError ?? (!clips.source ? (isCutoutWorkflow ? "Choose or generate a cutout video first." : "Choose or generate a talking-head video first.") : finish.edit.busy || finish.edit.processing ? "Preparing your final video. It will be scheduled when ready." : finish.edit.disabled ? finish.edit.message : "Choose your accounts and time, then click Post now.")}
+                            onBackToEdit={() => openAndJumpToStep("edit")}
+                          />
+                        }
+                        accountsControl={
+                          <WorkflowConnectedAccounts
+                            enabled={generationEnabled}
+                            active={schedulePanelActive}
+                            ownerId={ownerId}
+                            platforms={workflowSelectedPlatforms(scheduleDraft)}
+                            selectedIds={workflowSelectedAccountIds(scheduleDraft)}
+                            onSelect={(platform, id) => setScheduleDraft(current => selectWorkflowAccount(current, platform, id))}
+                          />
+                        }
+                      />
+                    </div>
+                  )}
+                  {!(finish.pendingComposition && !finish.output) ? <TalkingHeadScheduleSummary draft={scheduleDraft} timezone={scheduleDraft.timezone ?? timezone} /> : null}
+                  </div>
+                  {schedulePanelActive ? (
+                    <div className="min-w-0 rounded-xl border border-border/65 bg-background/40 lg:sticky lg:top-3">
+                      <WorkflowScheduleWorkspace
+                        rawComposition
+                        editTabLabel={editTabLabel}
+                        openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined}
+                        draft={scheduleDraft}
+                        finishedVideo={finish.output}
+                        source={clips.source}
+                        sourcePreview={sourcePreview}
+                        demoSource={clips.demoSource}
+                        demo={demo.asset}
+                        demoAudio={demoAudio.asset}
+                        demoAudioPlayback={demoAudioPlayback}
+                        openingPreview={clips.openingPreview}
+                        demoPreview={clips.demoPreview}
+                        demoFraming={clips.demoFraming}
+                        rawDemoFraming={currentFraming}
+                        options={finish.options}
+                        backgroundSource={finish.options.backgroundMusic ? finish.music.source : null}
+                        backgroundPlayback={finish.music.playback}
+                        captions={finish.captions.transcript}
+                        ownerId={ownerId}
+                        enabled={generationEnabled}
+                        previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError}
+                        previewWarning={clips.error}
+                        active={schedulePanelActive}
+                        blocks={effectiveTimelineBlocks}
+                        imageOverlays={activeImageOverlays}
+                        extraAssets={extraAssets.assetsById}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                ) : null}
+              </WorkflowStepCard>
+            </div>
+          </ExploreStudioShell>
+
+          {preparation ? <HookStartingFrameWorkspace reference={preparation.reference} ownerId={generationEnabled ? ownerId : null} draftId={preparation.draftId} preparationFormat="talking_head" presentation="recreation" initialSection={preparation.initialSection} onClose={() => setPreparation(null)} onUseStartingFrame={approveStartingFrame}
+            scriptSection={generationEnabled && ownerId && preparation.reference.sourceSha256 ? <TalkingHeadScriptSection key={`${ownerId}:${preparation.draftId}:${preparation.reference.id}`} ownerId={ownerId} referenceId={preparation.reference.id} sourceSha256={preparation.reference.sourceSha256} draftId={preparation.draftId} initialScript={instructions} preferInitialScript={scriptMode && canApplyPreparation && scriptMatchesSource} useSourceDraft={preparation.reference.durationSeconds > 4} targetDurationSeconds={preparationDuration} sceneDirections={canApplyPreparation ? frameDirections ?? preparation.reference.generationPrompt : preparation.reference.generationPrompt} onChange={onPreparationScriptChange} onApply={canApplyPreparation ? applyPreparation : undefined} /> : undefined} /> : null}
+          {historyOpen || historyPickerMounted ? (
+            <WorkflowVideoAssetPicker library="generation_history" workflow="talking_head" open={historyOpen} onOpenChange={setHistoryOpen} ownerId={ownerId} selectedId={source?.id} description={isCutoutWorkflow ? "Choose an earlier generated video. Your edits and script stay unchanged." : "Choose an earlier generated talking-head video. Your Demo and script stay unchanged."} onSelect={asset => { if (run?.busy || openingReplacementPending || selection.busy) return false; videoSelection.setMode("generate"); acceptAsset("source", asset, "generate"); setCreateView("videos"); setRailTab("results"); setShowGenerationResults(false); openAndJumpToStep("edit"); return true; }} />
+          ) : null}
+          {assetTarget || assetPickerMounted ? (
+            <WorkflowVideoAssetPicker library={assetTarget === "demo" ? "content" : assetTarget === "avatar_bg" ? "saved_demos" : "creative_assets"} maxDurationSeconds={assetTarget === "avatar_bg" ? 60 : undefined} open={Boolean(assetTarget)} onOpenChange={open => { if (!open) setAssetTarget(null); }} ownerId={ownerId} selectedId={assetTarget === "demo" ? recovery.assets.demo?.id : assetTarget === "avatar_bg" ? undefined : recovery.assets.source?.id} description={assetTarget === "avatar_bg" ? (isCutoutWorkflow ? "Choose a previously uploaded or edited demo video for your Cutout explainer." : "Choose a previously uploaded or edited demo video to weave into your Talking Head video.") : assetTarget === "demo" ? "Choose a previously uploaded video from the Demo screen." : "Choose your talking head video from Creative Assets."} onSelect={asset => { if (openingReplacementPending || selection.busy || demo.loading) return false; if (assetTarget === "avatar_bg") return chooseSavedAvatarBackground(asset); const accepted = assetTarget === "demo" ? chooseDemoAsset(asset) : selection.selectAsset(asset); if (accepted && assetTarget === "opening") { selection.setMode("assets"); openAndJumpToStep("edit"); } return accepted; }} />
+          ) : null}
         </div>
-
-      </div>
-    </Tabs.Root>
-    {preparation ? <HookStartingFrameWorkspace reference={preparation.reference} ownerId={generationEnabled ? ownerId : null} draftId={preparation.draftId} preparationFormat="talking_head" presentation="recreation" initialSection={preparation.initialSection} onClose={() => setPreparation(null)} onUseStartingFrame={approveStartingFrame}
-      scriptSection={generationEnabled && ownerId && preparation.reference.sourceSha256 ? <TalkingHeadScriptSection key={`${ownerId}:${preparation.draftId}:${preparation.reference.id}`} ownerId={ownerId} referenceId={preparation.reference.id} sourceSha256={preparation.reference.sourceSha256} draftId={preparation.draftId} initialScript={instructions} preferInitialScript={scriptMode && canApplyPreparation && scriptMatchesSource} useSourceDraft={preparation.reference.durationSeconds > 4} targetDurationSeconds={preparationDuration} sceneDirections={canApplyPreparation ? frameDirections ?? preparation.reference.generationPrompt : preparation.reference.generationPrompt} onChange={onPreparationScriptChange} onApply={canApplyPreparation ? applyPreparation : undefined} /> : undefined} /> : null}
-    <WorkflowVideoAssetPicker library="generation_history" workflow="talking_head" open={historyOpen} onOpenChange={setHistoryOpen} ownerId={ownerId} selectedId={source?.id} description={isCutoutWorkflow ? "Choose an earlier generated video. Your edits and script stay unchanged." : "Choose an earlier generated talking-head video. Your Demo and script stay unchanged."} onSelect={asset => { if (run?.busy || openingReplacementPending || selection.busy) return false; videoSelection.setMode("generate"); acceptAsset("source", asset, "generate"); setCreateView("videos"); setShowGenerationResults(false); return true; }} />
-    <WorkflowVideoAssetPicker library={assetTarget === "demo" ? "content" : assetTarget === "avatar_bg" ? "saved_demos" : "creative_assets"} maxDurationSeconds={assetTarget === "avatar_bg" ? 60 : undefined} open={Boolean(assetTarget)} onOpenChange={open => { if (!open) setAssetTarget(null); }} ownerId={ownerId} selectedId={assetTarget === "demo" ? recovery.assets.demo?.id : assetTarget === "avatar_bg" ? undefined : recovery.assets.source?.id} description={assetTarget === "avatar_bg" ? (isCutoutWorkflow ? "Choose a previously uploaded or edited demo video for your Cutout explainer." : "Choose a previously uploaded or edited demo video to weave into your Talking Head video.") : assetTarget === "demo" ? "Choose a previously uploaded video from the Demo screen." : "Choose your talking head video from Creative Assets."} onSelect={asset => { if (openingReplacementPending || selection.busy || demo.loading) return false; if (assetTarget === "avatar_bg") return chooseSavedAvatarBackground(asset); const accepted = assetTarget === "demo" ? chooseDemoAsset(asset) : selection.selectAsset(asset); if (accepted && assetTarget === "opening") selection.setMode("assets"); return accepted; }} />
-
-  </section>}</WorkflowFinishingBoundary>; }}</TalkingHeadClipEditing>;
+      );
+    }}</WorkflowFinishingBoundary>; }}</TalkingHeadClipEditing>;
   }}</WorkflowGenerationBoundary>;
 }

@@ -76,19 +76,38 @@ test("current paid management stays actionable and interval changes go through t
   assert.equal(action({ plan: growth, subscription: paid }).label, "Change plan");
 });
 
-test("held and failed subscribers recover payment without being presented as a current free plan", () => {
-  for (const status of ["on_hold", "failed"] as const) {
-    const subscription = { ...paid, isActive: false, status };
-    const result = action({ subscription });
-    assert.equal(result.label, "Update payment method");
-    assert.equal(result.badgeLabel, "Payment needed");
-    assert.equal(result.destination, "portal");
-    assert.equal(result.disabled, false);
-    const freeResult = action({ plan: free, subscription });
-    assert.equal(freeResult.badgeLabel, null);
-    assert.equal(freeResult.label, "Manage billing");
-    assert.equal(freeResult.disabled, false);
-  }
+test("held subscribers recover payment in portal while terminal failed checkouts can retry checkout", () => {
+  const heldSubscription = { ...paid, isActive: false, status: "on_hold" as const };
+  const heldResult = action({ subscription: heldSubscription });
+  assert.equal(heldResult.label, "Update payment method");
+  assert.equal(heldResult.badgeLabel, "Payment needed");
+  assert.equal(heldResult.destination, "portal");
+  assert.equal(heldResult.disabled, false);
+  const heldFreeResult = action({ plan: free, subscription: heldSubscription });
+  assert.equal(heldFreeResult.badgeLabel, null);
+  assert.equal(heldFreeResult.label, "Manage billing");
+  assert.equal(heldFreeResult.disabled, false);
+
+  const failedSubscription = { ...paid, isActive: false, isDodoManaged: false, status: "failed" as const };
+  const failedResult = action({ subscription: failedSubscription });
+  assert.equal(failedResult.destination, "checkout");
+  assert.equal(failedResult.disabled, false);
+  assert.equal(failedResult.label, "Get Starter");
+});
+
+test("unverified email users are directed to verify email instead of Billing unavailable", () => {
+  const result = resolvePricingPlanAction({
+    billingInterval: "monthly",
+    isEmailUnverified: true,
+    isSubscriptionError: true,
+    isSubscriptionLoading: false,
+    plan: starter,
+    signedIn: true,
+    subscription: null,
+  });
+  assert.equal(result.destination, "verify-email");
+  assert.equal(result.disabled, false);
+  assert.equal(result.label, "Verify email");
 });
 
 test("complimentary subscribers open their current workspace and can choose a paid tier", () => {

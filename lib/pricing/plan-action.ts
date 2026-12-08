@@ -10,7 +10,7 @@ export type PricingSubscription = SubscriptionForPricing;
 export type PricingPlanAction = {
   badgeLabel: string | null;
   badgeTone: "attention" | "neutral" | "success";
-  destination: "checkout" | "none" | "portal" | "sign-in" | "workspace";
+  destination: "checkout" | "none" | "portal" | "sign-in" | "verify-email" | "workspace";
   disabled: boolean;
   label: string;
 };
@@ -18,6 +18,7 @@ export type PricingPlanAction = {
 export function resolvePricingPlanAction(params: {
   authLoading?: boolean;
   billingInterval: BillingInterval;
+  isEmailUnverified?: boolean;
   isSubscriptionError?: boolean;
   isSubscriptionLoading: boolean;
   plan: Pick<PricingPlan, "name" | "slug">;
@@ -40,6 +41,15 @@ export function resolvePricingPlanAction(params: {
     };
   }
 
+  if (params.isEmailUnverified) {
+    return {
+      ...base,
+      destination: "verify-email",
+      disabled: false,
+      label: "Verify email",
+    };
+  }
+
   if (params.isSubscriptionError) {
     return { ...base, destination: "none", disabled: true, label: "Billing unavailable" };
   }
@@ -52,7 +62,7 @@ export function resolvePricingPlanAction(params: {
   const isCurrentPaidPlan = subscription.isActive && matchesPaidPlan;
 
   if (subscription.isDodoManaged) {
-    const needsPayment = subscription.status === "on_hold" || subscription.status === "failed";
+    const needsPayment = subscription.status === "on_hold";
     const paused = subscription.status === "paused";
     const intervalChanged = isCurrentPaidPlan &&
       subscription.billingInterval !== null &&

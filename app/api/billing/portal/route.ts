@@ -1,21 +1,19 @@
 import { NextResponse } from "next/server";
 
 import { createDodoCustomerPortalSession } from "@/lib/billing/dodo";
-import {
-  getBillingCustomerId,
-  getUserSubscription,
-} from "@/lib/billing/subscription-db";
+import { getBillingCheckoutAccount } from "@/lib/billing/subscription-db";
 import {
   FirebaseAuthRequestError,
   requireFirebaseUser,
 } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 export async function POST(request: Request) {
   try {
     const user = await requireFirebaseUser(request);
-    const subscription = await getUserSubscription(user.uid);
+    const subscription = await getBillingCheckoutAccount(user.uid);
 
     if (!subscription.isDodoManaged) {
       return NextResponse.json(
@@ -24,7 +22,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const customerId = await getBillingCustomerId(user.uid);
+    const customerId = subscription.customerId;
 
     if (!customerId) {
       return NextResponse.json(

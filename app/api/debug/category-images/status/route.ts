@@ -105,6 +105,10 @@ async function checkAssetUrls(assets: CategoryImageAssetSample[]) {
 }
 
 export async function GET(request: NextRequest) {
+  if (process.env.NODE_ENV !== "development") {
+    return jsonResponse({ ok: false, message: "Not found" }, 404);
+  }
+
   const missingRuntimeEnv = getMissingCarouselSupabaseEnvVars();
 
   if (missingRuntimeEnv.length > 0) {

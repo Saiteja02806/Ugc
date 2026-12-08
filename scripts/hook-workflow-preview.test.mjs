@@ -88,11 +88,11 @@ test("the workflow keeps user instructions authoritative and removes test-hook c
   assert.doesNotMatch(workspace, /Try with a hook video|Use this hook|Hook selected|Build your video/);
 });
 
-test("Talking Head uses the requested compact panel without heading, preview toggle or empty library", () => {
+test("Talking Head uses the unified single-canvas scrolling studio shell without legacy heading or preview toggles", () => {
   assert.match(workspace, /data-hook-first-screen/);
-  assert.match(workspace, /const previewVisible = true/);
+  assert.match(workspace, /<ExploreStudioShell/);
+  assert.match(workspace, /<WorkflowStepCard[\s\S]*?id="step-create"/);
   assert.doesNotMatch(workspace, /WorkflowSectionHeading|onTogglePreview|setPreviewOpen|LibrarySection|libraryShortcut|hook-reference-library/);
-  assert.match(workspace, /WorkflowSectionNavigation presentation="panel"/);
 });
 
 test("the creation form has visible labels and reflows without remounting settings", () => {
@@ -106,8 +106,8 @@ test("the creation form has visible labels and reflows without remounting settin
 });
 
 test("demo changes clear a historical separate voiceover through the saved media handlers", () => {
-  assert.match(workspace, /<WorkflowCreationPanel kind="hook"/);
-  assert.ok(workspace.indexOf("<HookWorkflowComposer") < workspace.indexOf('aria-label="Hook creation workspace"'));
+  assert.match(workspace, /<ExploreStudioShell/);
+  assert.ok(workspace.indexOf("<HookWorkflowComposer") < workspace.indexOf('id="step-edit"'));
   assert.doesNotMatch(workspace, /demoOpen|audioOpen|Dialog|Attached demo|Attach audio/);
   assert.doesNotMatch(workspace, /<WorkflowCompositionPanel[^>]*key=/);
   assert.match(workspace, /function removeDemo\(\) \{\s*demoRevision\.current\+\+;\s*setDemoFraming\(null\);\s*localDemo\.remove\(\);\s*recovery\.clearMedia\("demo"\)/);
@@ -124,7 +124,7 @@ test("local media is detached before cleanup and Creator selection adds no promp
 });
 
 test("Talking Head Your videos empty clip uploads use the quiet outline tone", () => {
-  const overview = workspace.slice(workspace.indexOf('id="hook-workflow-preview"'));
+  const overview = workspace.slice(workspace.indexOf("<WorkflowEditWorkspace"));
   assert.equal((overview.match(/<WorkflowClipSourceActions tone="neutral"/g) ?? []).length, 2);
   assert.match(overview, /<WorkflowClipSourceActions tone="neutral" label="hook video"/);
   assert.match(overview, /<WorkflowClipSourceActions tone="neutral" library="content" label="demo video"/);
@@ -142,6 +142,6 @@ test("browser reference state stays local while durable recovery is behind its s
 });
 
 test("Talking Head Schedule prepares from the Schedule tab when no final output exists", () => {
-  assert.match(workspace, /<TalkingHeadScheduleActions action=\{finish\.schedule\} preparation=\{finish\.output \? undefined : finish\.edit\} outputReady=\{Boolean\(finish\.output\)\} prepareDisabled=\{Boolean\(scheduleAccountError\) \|\| !clips\.source\}/);
+  assert.match(workspace, /<TalkingHeadScheduleActions[\s\S]*?action=\{finish\.schedule\}[\s\S]*?preparation=\{finish\.output \? undefined : finish\.edit\}[\s\S]*?outputReady=\{Boolean\(finish\.output\)\}[\s\S]*?prepareDisabled=\{Boolean\(scheduleAccountError\) \|\| !clips\.source\}/);
   assert.match(workspace, /const scheduleAccountError = workflowAccountSelectionError\(scheduleDraft\)/);
 });

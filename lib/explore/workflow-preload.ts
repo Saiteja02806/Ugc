@@ -7,6 +7,12 @@ import {
   fetchBusinessProfileGate,
   getBusinessProfileGateQueryKey,
 } from "@/lib/business-profiles/profile-gate-query";
+import {
+  AUDIO_BOOTSTRAP_GC_TIME_MS,
+  AUDIO_BOOTSTRAP_STALE_TIME_MS,
+  fetchTalkingHeadVoiceBootstrap,
+  getTalkingHeadVoiceBootstrapQueryKey,
+} from "@/lib/audio/bootstrap-query";
 import { fetchRecreateReferences } from "@/lib/explore/reference-catalog-client";
 import { fetchTalkingHeadReferences } from "@/lib/explore/talking-head-reference-client";
 
@@ -79,6 +85,13 @@ export async function preloadExploreWorkflow({
         queryFn: ({ signal }) => fetchTalkingHeadReferences(signal, ownerId),
         staleTime: 30 * 60_000,
         gcTime: 60 * 60_000,
+        retry: false,
+      }),
+      queryClient.prefetchQuery({
+        queryKey: getTalkingHeadVoiceBootstrapQueryKey(ownerId, 0),
+        queryFn: ({ signal }) => fetchTalkingHeadVoiceBootstrap(ownerId, { signal }),
+        staleTime: AUDIO_BOOTSTRAP_STALE_TIME_MS,
+        gcTime: AUDIO_BOOTSTRAP_GC_TIME_MS,
         retry: false,
       }),
     );

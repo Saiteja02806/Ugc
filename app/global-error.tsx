@@ -13,10 +13,12 @@ const globalErrorThemeScript = `(() => {
 
 export default function GlobalError({
   error,
-  unstable_retry,
+  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  reset?: () => void;
+  retry?: () => void;
 }) {
   useEffect(() => {
     console.error(error);
@@ -47,7 +49,11 @@ export default function GlobalError({
           <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
             <button
               type="button"
-              onClick={() => unstable_retry()}
+              onClick={() => {
+                if (typeof retry === "function") retry();
+                else if (typeof reset === "function") reset();
+                else window.location.reload();
+              }}
               className="inline-flex h-11 items-center justify-center rounded-control bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-card"
             >
               Try again

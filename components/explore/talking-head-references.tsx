@@ -37,13 +37,14 @@ import studio from "./workflow-studio.module.css";
 import { preloadHookStartingFrameWorkspace } from "./lazy-hook-starting-frame-workspace";
 import { useStartingFramePreload } from "./use-starting-frame-preload";
 
-export function TalkingHeadReferences({ items, loading, failed, disabled, selectedId, onChoose, onRetry, startingFrameEnabled = false, ownerId = null, workflowVariant = "talking_head", previewUnlimited = false }: {
+export function TalkingHeadReferences({ items, loading, failed, disabled, selectedId, onChoose, onRetry, startingFrameEnabled = false, ownerId = null, workflowVariant = "talking_head", previewUnlimited = false, layout = "gallery" }: {
   items: TalkingHeadReference[]; loading: boolean; failed: boolean; disabled: boolean;
   model: AIStudioVideoModel;
   startingFrameEnabled?: boolean;
   ownerId?: string | null;
   workflowVariant?: "talking_head" | "cutout";
   previewUnlimited?: boolean;
+  layout?: "gallery" | "rail";
   selectedId: string | null; onChoose: (id: string) => void; onRetry: () => void;
 }) {
   const access = useAIStudioAccess();
@@ -91,7 +92,7 @@ export function TalkingHeadReferences({ items, loading, failed, disabled, select
       visibleItems.some((item) => item.mediaLocked) ||
       activeItems.length > 0);
   const warmPreparation = () => { if (startingFrameEnabled && !disabled) void preloadHookStartingFrameWorkspace().catch(() => undefined); };
-  return <section className={styles.gallery} aria-label={isCutoutGallery ? "Cutout references" : "Talking-head references"}>
+  return <section className={styles.gallery} data-layout={layout === "rail" ? "rail" : undefined} aria-label={isCutoutGallery ? "Cutout references" : "Talking-head references"}>
     {!loading && !checkingCutoutAccess && !failed && !isLockedCutoutGallery ? <div className="flex flex-wrap items-center justify-between gap-2">
       {availableFormatTags.length > 1 ? (
         <div
@@ -149,7 +150,7 @@ export function TalkingHeadReferences({ items, loading, failed, disabled, select
       <ReferenceCard reference={item} compact hideCaption overlayActions formatBadge={getTalkingHeadReferenceFormatBadge(item.workflowRecipe, item.silentDemo, item.script?.blueprint?.cutoutStyle)} canOpenSource={access !== "locked"} paidSourceVerified={feedAccess.unlimited} isSelected={selectedId === item.id} onPreview={() => { if (!item.mediaLocked) setPreview(item); }} onRecreate={() => { if (!disabled && !unavailable && !item.mediaLocked) onChoose(item.id); }} hideRecreate />
       <button type="button" className={studio.referenceRecreateButton} data-reference-recreate data-reference-recreate-overlay data-selected={selectedId === item.id || undefined} disabled={disabled || Boolean(item.mediaLocked)} onPointerEnter={() => { warmPreparation(); if (startingFrameEnabled && !disabled && !unavailable && !item.fromUnifiedLibrary && !item.mediaLocked) preloadFrame(item); }} onFocus={() => { warmPreparation(); if (startingFrameEnabled && !disabled && !unavailable && !item.fromUnifiedLibrary && !item.mediaLocked) preloadFrame(item); }} onPointerDown={() => { if (startingFrameEnabled && !disabled && !unavailable && !item.fromUnifiedLibrary && !item.mediaLocked) preloadFrame(item); }} title={unavailable ?? "Recreate this reference"} aria-describedby={unavailable ? `${item.id}-limit` : undefined} aria-label={unavailable ? `Preview ${item.title}` : `Recreate ${item.title}`} onClick={() => { if (item.mediaLocked) return; if (startingFrameEnabled && !disabled && !unavailable && !item.fromUnifiedLibrary) preloadFrame(item); if (unavailable) setPreview(item); else onChoose(item.id); }}><RotateCcw aria-hidden="true" /><span>{unavailable ? "Preview only" : "Recreate"}</span></button>
       {unavailable ? <span id={`${item.id}-limit`} className="sr-only">{unavailable}</span> : null}
-    </article>; })}</div> : activeItems.length ? <div role="status"><p>No references match these filters.</p><button type="button" className="mt-2 underline" onClick={clearFiltersToAll}>Clear filters</button></div> : <p role="status">{isCutoutGallery ? "Cutout references are being added — use the composer on the left to create your cutout explainer right now." : "Talking-head references are being prepared. You can generate from your instructions or upload your own video."}</p>}
+    </article>; })}</div> : activeItems.length ? <div role="status"><p>No references match these filters.</p><button type="button" className="mt-2 underline" onClick={clearFiltersToAll}>Clear filters</button></div> : <p role="status">{isCutoutGallery ? "Cutout references are being added — use the composer to create your cutout explainer right now." : "Talking-head references are being prepared. You can generate from your instructions or upload your own video."}</p>}
     {!loading && !checkingCutoutAccess && !failed && !isUnlimited && !isLockedCutoutGallery && (isReferenceFeedLocked(ownerId, workflowVariant) || activeItems.length > FREE_VIDEO_REFERENCE_LIMIT) ? <ReferenceFeedUpgrade {...feedAccess} /> : null}
     <ReferencePreviewDialog key={preview?.id} open={Boolean(preview)} reference={preview} onOpenChange={open => { if (!open) setPreview(null); }} />
   </section>;

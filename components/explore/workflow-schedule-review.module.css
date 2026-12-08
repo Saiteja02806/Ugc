@@ -1,20 +1,20 @@
 .panel { display: grid; width: 100%; max-width: 760px; min-width: 0; gap: 14px; margin-inline: auto; }
 .panel[hidden], .actions[hidden] { display: none; }
-.form { container: workflow-schedule / inline-size; display: flex; flex-direction: column; gap: 20px; width: 100%; min-width: 0; padding: 28px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.form { container: workflow-schedule / inline-size; display: flex; flex-direction: column; gap: 14px; width: 100%; min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
 .contentField { width: 100%; max-width: 640px; }
-.form > h2 { margin: 0; color: var(--foreground-strong); font-size: 25px; font-weight: 650; line-height: 1.3; letter-spacing: -.025em; }
-.form > h2 + p { margin-top: -12px; }
+.form > h2 { margin: 0; color: var(--foreground-strong); font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -.025em; }
+.form > h2 + p { margin-top: -8px; }
 .form label, .form > div > span:first-child { color: var(--foreground); }
-.form textarea[name="postCaption"] { min-height: 96px; height: 96px; padding: 12px 14px; resize: vertical; background: var(--background); font-size: 14px; line-height: 1.6; }
+.form textarea[name="postCaption"] { min-height: 72px; height: 72px; padding: 10px 12px; resize: vertical; background: var(--background); font-size: 13px; line-height: 1.5; }
 .form [aria-label="Posting platforms"] { width: 100%; max-width: 640px; gap: 10px; }
-.form [data-platform] { display: flex; min-height: 76px; height: 76px; flex-direction: column; gap: 8px; padding: 10px 6px; text-align: center; }
-.form [data-platform] > svg:first-child { width: 22px; height: 22px; }
+.form [data-platform] { display: flex; min-height: 56px; height: 56px; flex-direction: column; gap: 4px; padding: 6px; text-align: center; font-size: 12px; }
+.form [data-platform] > svg:first-child { width: 20px; height: 20px; }
 .form [data-platform] > span { max-width: 100%; white-space: nowrap; }
 .form [data-platform] > svg:last-child:not(:first-child) { width: 14px; height: 14px; }
-.form [data-schedule-date-time] { width: 100%; max-width: 480px; gap: 14px; }
-.form [data-schedule-date-time] input { height: 44px; padding-inline: 12px; background: var(--background); font-size: 14px; font-variant-numeric: tabular-nums; }
-.form > p:last-child { margin-top: -12px; }
-.summary { position: relative; display: grid; gap: 5px; min-width: 0; padding: 16px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.form [data-schedule-date-time] { width: 100%; max-width: 480px; gap: 12px; }
+.form [data-schedule-date-time] input { height: 38px; padding-inline: 12px; background: var(--background); font-size: 13px; font-variant-numeric: tabular-nums; }
+.form > p:last-child { margin-top: -8px; }
+.summary { position: relative; display: grid; gap: 4px; min-width: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
 .summary h3 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 500; }
 .summary p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 .summary p.summaryDestination { color: var(--foreground); font-size: 14px; font-weight: 550; }
@@ -36,7 +36,7 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  min-height: 44px;
+  min-height: 40px;
   height: auto;
   gap: 6px;
   padding-inline: 14px;
@@ -63,7 +63,7 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  min-height: 44px;
+  min-height: 40px;
   height: auto;
   gap: 8px;
   padding-inline: 16px;

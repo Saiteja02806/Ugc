@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireAIStudioProUser, requirePaidExploreRemixUser } from "@/lib/ai-studio/server-access";
 import { isPaidBillingPlan } from "@/lib/billing/policy";
+import { getRequestUserSubscription } from "@/lib/billing/request-subscription-cache";
 import { getUserSubscription } from "@/lib/billing/subscription-db";
 import { FirebaseAuthRequestError, requireFirebaseUser } from "@/lib/firebase/server-auth";
 import { getBusinessProfileForUser } from "@/lib/business-profiles/db";
@@ -327,28 +328,49 @@ export async function handleTalkingHeadScriptGet(request: Request) {
     }
 
     const enabled = process.env.EXPLORE_TEXT_REMIX_ENABLED === "true" && Boolean(process.env.OPENAI_API_KEY?.trim());
-    const subscription = await getUserSubscription(user.uid, { strict: false }).catch(() => null);
-    const requiresUpgrade =
-      !subscription || !(subscription.isActive && isPaidBillingPlan(subscription.planKey));
+    const cachedSubscription = getRequestUserSubscription(user);
+    const subscriptionPromise = cachedSubscription
+      ? Promise.resolve(cachedSubscription)
+      : getUserSubscription(user.uid, {
+          strict: false,
+          refreshCredits: false,
+          initializeFreeCredits: false,
+          includeTrial: false,
+        }).catch(() => null);
     const referenceId = url.searchParams.get("referenceId") ?? "";
     const sectionsModeRequested = url.searchParams.get("mode") === "sections";
 
     if (!referenceId && sectionsModeRequested) {
-      const profile = await getBusinessProfileForUser(user.uid);
+      const [subscription, profile] = await Promise.all([
+        subscriptionPromise,
+        getBusinessProfileForUser(user.uid),
+      ]);
+      const requiresUpgrade =
+        !subscription || !(subscription.isActive && isPaidBillingPlan(subscription.planKey));
       return reply({ ok: true, source: null, enabled, requiresUpgrade, business: buildBusinessSummary(profile) });
     }
 
     let source;
+    let subscriptionResolved = cachedSubscription;
+    let prefetchedProfile: Awaited<ReturnType<typeof getBusinessProfileForUser>> | undefined;
     try {
       source = getTalkingHeadScript(referenceId);
     } catch (legacyError) {
       // Fallback for unified DB references (public.explore_references) with optional script_json.
       if (/^[a-z0-9][a-z0-9_-]{1,79}$/.test(referenceId)) {
         try {
-          const { getUnifiedExploreReferenceById } = await import("./unified-references-db");
-          const dbRef = await getUnifiedExploreReferenceById(referenceId);
+          const [subscription, dbRef, profile] = await Promise.all([
+            subscriptionPromise,
+            import("./unified-references-db").then(({ getUnifiedExploreReferenceById }) =>
+              getUnifiedExploreReferenceById(referenceId),
+            ),
+            getBusinessProfileForUser(user.uid),
+          ]);
+          subscriptionResolved = subscription;
+          prefetchedProfile = profile;
+          const requiresUpgrade =
+            !subscription || !(subscription.isActive && isPaidBillingPlan(subscription.planKey));
           if (dbRef && dbRef.format === "talking_head" && dbRef.status === "published") {
-            const profile = await getBusinessProfileForUser(user.uid);
             if (dbRef.workflow_recipe === "cutout_avatar" && requiresUpgrade) {
               return reply({
                 ok: true,
@@ -412,13 +434,25 @@ export async function handleTalkingHeadScriptGet(request: Request) {
         }
       }
       if (sectionsModeRequested) {
-        const profile = await getBusinessProfileForUser(user.uid);
+        const [subscription, profile] = await Promise.all([
+          subscriptionResolved ? Promise.resolve(subscriptionResolved) : subscriptionPromise,
+          prefetchedProfile !== undefined
+            ? Promise.resolve(prefetchedProfile)
+            : getBusinessProfileForUser(user.uid),
+        ]);
+        const requiresUpgrade =
+          !subscription || !(subscription.isActive && isPaidBillingPlan(subscription.planKey));
         return reply({ ok: true, source: null, enabled, requiresUpgrade, business: buildBusinessSummary(profile) });
       }
       return reply({ ok: false, message: (legacyError as Error).message }, 409);
     }
     const { referenceId: refId, sourceSha256, transcriptSha256, selectionSha256, hookText, hookEndMs } = source;
-    const profile = await getBusinessProfileForUser(user.uid);
+    const [subscription, profile] = await Promise.all([
+      subscriptionPromise,
+      getBusinessProfileForUser(user.uid),
+    ]);
+    const requiresUpgrade =
+      !subscription || !(subscription.isActive && isPaidBillingPlan(subscription.planKey));
     const staticFormat = sectionsModeRequested ? getStaticTalkingHeadFormat(refId) : null;
     const hasStaticSections = Boolean(
       staticFormat?.script?.hook || staticFormat?.script?.demo || staticFormat?.script?.outro,

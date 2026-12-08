@@ -65,6 +65,10 @@ function getMissingRuntimeEnv() {
 }
 
 export async function POST(request: Request) {
+  if (process.env.NODE_ENV !== "development") {
+    return NextResponse.json({ error: "Not found", ok: false }, { status: 404 });
+  }
+
   try {
     const user = await requireAIStudioProUser(request);
     const body = (await request.json().catch(() => null)) as

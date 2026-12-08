@@ -19,13 +19,18 @@ const ACTIVATION_WAIT_MS = 60_000;
 
 export function BillingActivationStatus() {
   const [timedOut, setTimedOut] = useState(false);
-  useCheckoutSubscriptionActivation({ activationPolling: !timedOut });
+  const activationQuery = useCheckoutSubscriptionActivation({
+    activationPolling: !timedOut,
+  });
   const subscriptionQuery = useBillingSubscription({
     activationPolling: !timedOut,
   });
-  const activationFailure = getSubscriptionActivationFailure(
-    subscriptionQuery.data?.status,
-  );
+  const activationFailure =
+    activationQuery.data?.status === "failed"
+      ? getSubscriptionActivationFailure("failed")
+      : activationQuery.data?.status === "pending"
+        ? null
+        : getSubscriptionActivationFailure(subscriptionQuery.data?.status);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setTimedOut(true), ACTIVATION_WAIT_MS);
@@ -89,10 +94,16 @@ export function BillingActivationStatus() {
 
   return (
     <div className="flex flex-col items-center text-center">
-      <Spinner
-        className=" text-primary"
-        aria-hidden="true"
-      />
+      {timedOut ? (
+        <span className="flex size-12 items-center justify-center rounded-full bg-card-muted text-muted">
+          <AlertCircle aria-hidden="true" />
+        </span>
+      ) : (
+        <Spinner
+          className=" text-primary"
+          aria-hidden="true"
+        />
+      )}
       <h1 className="mt-5 text-2xl font-bold text-foreground-strong">
         Confirming your subscription
       </h1>

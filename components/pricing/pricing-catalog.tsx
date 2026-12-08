@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
 import { PricingCard } from "@/components/pricing/pricing-card";
@@ -55,8 +56,9 @@ export function PricingCatalog({
     () => null,
   );
   const subscription = subscriptionQuery.data ?? cachedPlan;
-  const isSubscriptionError = subscriptionQuery.isError && !subscription;
-  const isSubscriptionLoading = !subscription;
+  const isEmailUnverified = Boolean(user && user.emailVerified === false);
+  const isSubscriptionError = !isEmailUnverified && subscriptionQuery.isError && !subscription;
+  const isSubscriptionLoading = !isEmailUnverified && !subscription;
 
   function updateBillingInterval(nextInterval: BillingInterval) {
     const url = new URL(window.location.href);
@@ -147,7 +149,20 @@ export function PricingCatalog({
         </div>
       </div>
 
-      {isSubscriptionError ? (
+      {isEmailUnverified ? (
+        <div
+          role="alert"
+          className="mx-auto mt-5 flex max-w-xl flex-wrap items-center justify-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+        >
+          <p>Verify your email address before starting a subscription.</p>
+          <Link
+            href="/verify-email"
+            className="rounded-lg border border-border bg-card px-3 py-1.5 font-semibold text-foreground-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            Verify email
+          </Link>
+        </div>
+      ) : isSubscriptionError ? (
         <div
           role="alert"
           className="mx-auto mt-5 flex max-w-xl flex-wrap items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm"
@@ -175,6 +190,7 @@ export function PricingCatalog({
             key={plan.slug}
             allowanceView={allowanceView}
             billingInterval={billingInterval}
+            isEmailUnverified={isEmailUnverified}
             isSubscriptionError={isSubscriptionError}
             isSubscriptionLoading={isSubscriptionLoading}
             plan={plan}

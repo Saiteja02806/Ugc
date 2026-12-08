@@ -6,10 +6,23 @@ import { useAuth } from "@/contexts/auth-context";
 import { preloadExploreWorkflow, type PreloadComposerWorkflow } from "@/lib/explore/workflow-preload";
 
 function loadComposer(workflow: PreloadComposerWorkflow) {
-  if (workflow === "slideshow") return import("@/components/workspace/ugc-chat-workspace");
-  if (workflow === "talking_head") return import("@/components/explore/hook-workflow-preview");
+  if (workflow === "slideshow") {
+    return Promise.all([
+      import("@/components/workspace/ugc-chat-workspace"),
+      import("@/components/explore/format-workspace"),
+    ]);
+  }
+  if (workflow === "talking_head") {
+    return Promise.all([
+      import("@/components/explore/hook-workflow-preview"),
+      import("@/components/explore/talking-head-auto-composer"),
+    ]);
+  }
   if (workflow === "character") return import("@/components/characters/character-workspace");
-  return import("@/components/video/video-generation-workspace");
+  return Promise.all([
+    import("@/components/video/video-generation-workspace"),
+    import("@/components/explore/format-workspace"),
+  ]);
 }
 
 export function useExploreWorkflowPreload(destination: string | null, localPreview = false) {

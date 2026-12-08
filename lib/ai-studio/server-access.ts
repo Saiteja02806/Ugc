@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isPaidBillingPlan } from "@/lib/billing/policy";
+import { rememberRequestUserSubscription } from "@/lib/billing/request-subscription-cache";
 import { getUserSubscription } from "@/lib/billing/subscription-db";
 import {
   FirebaseAuthRequestError,
@@ -14,7 +15,13 @@ const PAID_REMIX_ACCESS_MESSAGE =
   "Upgrade to a paid plan to remix scripts and copy for your business.";
 
 export async function isAIStudioProUser(user: VerifiedFirebaseUser) {
-  const subscription = await getUserSubscription(user.uid, { strict: true });
+  const subscription = await getUserSubscription(user.uid, {
+    strict: true,
+    refreshCredits: false,
+    initializeFreeCredits: false,
+    includeTrial: false,
+  });
+  rememberRequestUserSubscription(user, subscription);
 
   // "isPro" is the existing client capability flag for Explore and AI Studio
   // routes. A free account can open those routes, and generation still requires

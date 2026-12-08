@@ -15,6 +15,7 @@ import {
 } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 const checkoutInputSchema = z.object({
   billingInterval: z.enum(["monthly", "yearly"]).default("monthly"),

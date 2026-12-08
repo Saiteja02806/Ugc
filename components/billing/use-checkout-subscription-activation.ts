@@ -8,10 +8,11 @@ import {
   type BillingSubscription,
 } from "@/components/billing/use-billing-subscription";
 import { useAuth } from "@/contexts/auth-context";
+import { writeSubscriptionSnapshot } from "@/lib/billing/subscription-snapshot";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 
 type CheckoutActivationResponse = {
-  status: "active" | "pending" | "unavailable";
+  status: "active" | "failed" | "pending" | "unavailable";
   subscription: BillingSubscription;
 };
 
@@ -59,9 +60,22 @@ export function useCheckoutSubscriptionActivation(options?: {
         return;
       }
 
-      queryClient.setQueryData(subscriptionQueryKey, currentSubscription);
+      const existingSubscription =
+        queryClient.getQueryData<BillingSubscription>(subscriptionQueryKey);
+      if (currentSubscription.isActive || !existingSubscription?.isActive) {
+        queryClient.setQueryData(subscriptionQueryKey, currentSubscription);
+      }
 
       if (currentSubscription.isActive) {
+        writeSubscriptionSnapshot(currentSubscription.userId, {
+          accessSource: currentSubscription.accessSource,
+          billingInterval: currentSubscription.billingInterval,
+          isActive: currentSubscription.isActive,
+          isDodoManaged: currentSubscription.isDodoManaged,
+          planKey: currentSubscription.planKey,
+          status: currentSubscription.status,
+          trial: { status: currentSubscription.trial?.status ?? "unavailable" },
+        });
         void queryClient.invalidateQueries({
           queryKey: ["ai-studio-access", currentUser.uid],
         });
@@ -104,6 +118,7 @@ async function confirmCheckoutActivation(): Promise<CheckoutActivationResponse> 
     !response.ok ||
     !data?.subscription ||
     (data.status !== "active" &&
+      data.status !== "failed" &&
       data.status !== "pending" &&
       data.status !== "unavailable")
   ) {

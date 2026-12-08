@@ -11,9 +11,13 @@ export function FormatSlideshowTextTools({ design, disabled, onChange }: {
 }) {
   const id = useId();
   return <section aria-label="Slide text tools" className={styles.textTools}>
-    <div className={styles.field}><label htmlFor={`${id}-heading`}>Heading</label><textarea id={`${id}-heading`} rows={2} value={design.heading} maxLength={180} disabled={disabled} placeholder="Add a heading…" onChange={event => onChange({ heading: event.target.value })} /></div>
-    <div className={styles.field}><label htmlFor={`${id}-body`}>Body text</label><textarea id={`${id}-body`} rows={3} value={design.body} maxLength={600} disabled={disabled} placeholder="Add your message…" onChange={event => onChange({ body: event.target.value })} /></div>
-    <details className={styles.disclosure} open>
+    <div className={styles.textCopyCard}>
+      <div className={styles.cardHeader}><h3>Slide text</h3><span>This slide only</span></div>
+      <div className={styles.field}><label htmlFor={`${id}-heading`}>Heading</label><textarea id={`${id}-heading`} rows={2} value={design.heading} maxLength={180} disabled={disabled} placeholder="Add a heading…" onChange={event => onChange({ heading: event.target.value })} /></div>
+      <div className={styles.field}><label htmlFor={`${id}-body`}>Body text</label><textarea id={`${id}-body`} rows={3} value={design.body} maxLength={600} disabled={disabled} placeholder="Add your message…" onChange={event => onChange({ body: event.target.value })} /></div>
+      <div className={styles.textFooter}><p>Text changes apply to this slide only.</p><Button type="button" variant="ghost" size="sm" disabled={disabled || !design.heading.trim() && !design.body.trim()} onClick={() => onChange(EMPTY_SLIDE_TEXT)}>Clear added text</Button></div>
+    </div>
+    <details className={`${styles.disclosure} ${styles.textAppearanceCard}`} open>
       <summary>Text appearance<span>{design.font === "sans" ? "Sans serif" : design.font === "serif" ? "Serif" : "Monospace"} · {design.position}</span></summary>
     <div className={styles.settings}>
       <div className={styles.field}><label htmlFor={`${id}-font`}>Font</label><select id={`${id}-font`} value={design.font} disabled={disabled} onChange={event => onChange({ font: event.target.value as SlideTextDesign["font"] })}><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></div>
@@ -25,6 +29,5 @@ export function FormatSlideshowTextTools({ design, disabled, onChange }: {
       {design.background !== "none" ? <><div className={styles.field}><label htmlFor={`${id}-background-color`}>Background color</label><input id={`${id}-background-color`} type="color" value={design.backgroundColor} disabled={disabled} onChange={event => onChange({ backgroundColor: event.target.value })} /></div><div className={styles.field}><label htmlFor={`${id}-opacity`}>Opacity · {Math.round(design.opacity * 100)}%</label><input id={`${id}-opacity`} type="range" min={0} max={100} value={Math.round(design.opacity * 100)} disabled={disabled} onChange={event => onChange({ opacity: Number(event.target.value) / 100 })} /></div></> : null}
     </div>
     </details>
-    <div className={styles.textFooter}><p>Text changes apply to this slide only.</p><Button type="button" variant="ghost" size="sm" disabled={disabled || !design.heading.trim() && !design.body.trim()} onClick={() => onChange(EMPTY_SLIDE_TEXT)}>Clear added text</Button></div>
   </section>;
 }

@@ -44,7 +44,7 @@ export async function consumeAuthEmailLimit(
       max_requests: kind === "verification" ? 5 : 3, cooldown_seconds: 60 },
     { key: hash(`${kind}:ip:${ip}`), window_seconds: 3600,
       max_requests: kind === "verification" ? 20 : 10, cooldown_seconds: 0 },
-    { key: hash("all:global"), window_seconds: 3600, max_requests: 200, cooldown_seconds: 0 },
+    { key: hash(`${kind}:global`), window_seconds: 3600, max_requests: 200, cooldown_seconds: 0 },
   ];
   const { data, error } = await getLimitClient(url, key).rpc("consume_auth_email_limits", { p_buckets: buckets });
   if (error || !data || typeof data.allowed !== "boolean") {

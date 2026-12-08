@@ -45,7 +45,7 @@ import {
   talkingHeadSectionsRemixPayload,
 } from "./talking-head-script-remix.ts";
 import { createWorkflowSession, parseWorkflowSession } from "./workflow-session.ts";
-import { TALKING_HEAD_AUTO_SCENE_PROFILES as WORKER_SCENE_PROFILES } from "../../worker/dist/lib/talking-head-auto-prompt.js";
+import { TALKING_HEAD_AUTO_SCENE_PROFILES as WORKER_SCENE_PROFILES } from "../../worker/src/lib/talking-head-auto-prompt.ts";
 import { visibleTalkingHeadReferences } from "./talking-head-reference.ts";
 import catalog from "./talking-head-reference-catalog.json" with { type: "json" };
 

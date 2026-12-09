@@ -495,3 +495,30 @@ test("UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: desktop Talking Head Step 2 is a rig
   const editWorkspace = readFileSync(new URL("../components/explore/workflow-edit-workspace.tsx", import.meta.url), "utf8");
   assert.match(editWorkspace, /: "Clips"\}<\/h2>/);
 });
+
+test("UGC-UI-20261209-TH-CLIP-EDITOR-STEP1-LEAK: desktop full-focus clip editor hides the (still mounted) Step 1 Compose card", () => {
+  const shellCss = readFileSync(new URL("../components/explore/explore-studio-shell.module.css", import.meta.url), "utf8");
+  const preview = readFileSync(new URL("../components/explore/hook-workflow-preview.tsx", import.meta.url), "utf8");
+
+  // The steps stack stays mounted (Compose state, uploads, polling) but is hidden by attribute while a clip editor is open.
+  const stack = preview.match(/data-workflow-steps-stack\s+data-cutout-combined-edit-schedule=[^\n]*\n\s*hidden=\{clips\.editing \|\| undefined\}\s*\n\s*className=\{\s*clips\.editing\s*\?\s*"hidden"/);
+  assert.ok(stack, "steps stack carries hidden={clips.editing || undefined} and the hidden class while editing");
+  // The editor itself is the only thing revealed in full focus.
+  assert.match(preview, /fullFocus=\{clips\.editing\}/);
+  assert.match(preview, /data-focused-clip-editor\s+className=\{\s*clips\.editing\s*\?/);
+  // Step 1 is forced open on the desktop Edit tab, so nothing but the stack's hidden state may hide it in full focus.
+  assert.match(preview, /open=\{stepOpen\.create \|\| deskEditTab\}/);
+
+  // The undocked desktop display:flex rule (unlayered, beats Tailwind's layered `hidden`) must skip a hidden stack.
+  const undockedDisplay = shellCss.match(/\.shell\[data-desktop-docked="false"\] \.ingredientsColumn > \[data-workflow-steps-stack\]:not\(\[data-cutout-combined-edit-schedule\]\)([^,{]*)[,{][\s\S]*?\{\s*display: flex;/);
+  assert.ok(undockedDisplay, "undocked steps-stack display rule present");
+  assert.match(undockedDisplay[1], /:not\(\[hidden\]\)/);
+  // No other module rule forces the steps stack to display while hidden.
+  for (const rule of shellCss.matchAll(/([^{}]*\[data-workflow-steps-stack\][^{}]*)\{([^}]*)\}/g)) {
+    if (!/display\s*:/.test(rule[2])) continue;
+    for (const selector of rule[1].split(",").filter((part) => part.includes("[data-workflow-steps-stack]"))) {
+      const docked = /data-desktop-docked="true"/.test(selector);
+      assert.ok(docked || /:not\(\[hidden\]\)/.test(selector), `steps-stack display rule must not override hidden: ${selector.trim()}`);
+    }
+  }
+});

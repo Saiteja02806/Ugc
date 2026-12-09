@@ -18,7 +18,8 @@ import { useAuth } from "@/contexts/auth-context";
 import { getCurrentUserIdToken } from "@/lib/firebase/auth";
 import { getBusinessProfileGateQueryKey } from "@/lib/business-profiles/profile-gate-query";
 import { isStoreProductUrl, type StoreProductMetadata } from "@/lib/business-profiles/store-product-metadata";
-import { getOnboardingAnalysisLabel, getStreamlinedSavedBusinessName, isOnboardingJobFailed, type OnboardingAnalysisState, type OnboardingDraft, type OnboardingSession } from "@/lib/business-profiles/onboarding-draft-contract";
+import { getOnboardingAnalysisLabel, getOnboardingJobWaitKey, getStreamlinedSavedBusinessName, isOnboardingJobFailed, isOnboardingJobOverdue, ONBOARDING_JOB_DELAYED_MESSAGE, type OnboardingAnalysisState, type OnboardingDraft, type OnboardingSession } from "@/lib/business-profiles/onboarding-draft-contract";
+import type { PublicBackgroundJob } from "@/lib/jobs/background-job-contract";
 import type { PrimaryGoal } from "@/lib/business-profiles/schema";
 import { BusinessProfileOnboarding as LegacyOnboarding, BusinessInformationStep, BusinessIdentityStep,
   PrimaryGoalStep, OnboardingFrame, uploadLogo, aiIdePrompt } from "./business-profile-onboarding";
@@ -67,6 +68,32 @@ async function requestSession(userId: string, payload?: Record<string, unknown>,
   const data = await response.json();
   if (!response.ok || !data.ok) throw new Error(data.message || "Could not save your setup. Please try again.");
   return data;
+}
+
+/**
+ * Turns an onboarding job that never starts or never finishes into a
+ * recoverable delay instead of an endless spinner. Polling continues, so the
+ * screen recovers on its own if the job completes later.
+ */
+function useOnboardingJobDelay(job: PublicBackgroundJob | null) {
+  const key = getOnboardingJobWaitKey(job);
+  const jobRef = useRef(job);
+  const [wait, setWait] = useState<{ key: string | null; since: number; overdueKey: string | null }>({ key: null, since: 0, overdueKey: null });
+  useEffect(() => { jobRef.current = job; });
+  useEffect(() => {
+    if (!key) return;
+    const check = () => setWait(previous => {
+      const now = Date.now();
+      const current = previous.key === key ? previous : { key, since: now, overdueKey: null };
+      const overdueKey = isOnboardingJobOverdue(jobRef.current, current.since, now) ? key : null;
+      return current === previous && previous.overdueKey === overdueKey ? previous : { ...current, overdueKey };
+    });
+    const first = window.setTimeout(check, 0);
+    const timer = window.setInterval(check, 5_000);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+  }, [key]);
+  const restart = useCallback(() => setWait(previous => ({ ...previous, since: Date.now(), overdueKey: null })), []);
+  return { delayed: !!key && wait.overdueKey === key, restart };
 }
 
 export function BackgroundBusinessOnboarding() {
@@ -227,6 +254,17 @@ function DraftOnboarding({ session, statusUnavailable, userId }: { session: Onbo
     void finishStreamlinedSetup();
   }, [draft?.analysisJob, draft?.analysisReady, draft?.completed, draft?.id, draft?.revision, draft?.sourceRevision, draft?.submitted, finishStreamlinedSetup, isStreamlined, streamlinedSavedName]);
 
+  // Classic drafts have no "workspace ready" Continue screen: a completed
+  // classic draft must open Explore itself (UGC-ONBOARD-20261209), or the user
+  // stays on "Finishing your setup" forever and sees it again on every visit.
+  const classicCompleted = !isStreamlined && draft?.completed === true;
+  useEffect(() => {
+    if (!classicCompleted) return;
+    cache.setQueryData(getBusinessProfileGateQueryKey(userId), { onboardingComplete: true });
+    router.replace("/explore");
+    router.refresh();
+  }, [cache, classicCompleted, router, userId]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     await run(async () => {
@@ -330,7 +368,16 @@ function DraftOnboarding({ session, statusUnavailable, userId }: { session: Onbo
   }
 
   const failedJob = draft && (draft.analysisReady ? draft.finalizationJob : draft.analysisJob);
-  const failed = !!failedJob && isOnboardingJobFailed(failedJob);
+  const { delayed, restart: restartDelay } = useOnboardingJobDelay(draft && !draft.completed ? failedJob ?? null : null);
+  const failed = !!failedJob && (isOnboardingJobFailed(failedJob) || delayed);
+  const retrySetup = () => void run(async () => {
+    await cache.cancelQueries({ queryKey });
+    const result = await requestSession(userId, { action: "retry", draftId: draft!.id });
+    await cache.cancelQueries({ queryKey });
+    if (unmounted.current) return;
+    accept(result);
+    restartDelay();
+  });
   if (isStreamlined) {
     return <OnboardingFrame minimal>
       {streamlinedScreen === 1 ? <StreamlinedSourceStep
@@ -347,7 +394,7 @@ function DraftOnboarding({ session, statusUnavailable, userId }: { session: Onbo
         onWebsiteUrlChange={setWebsiteUrl}
       /> : draft ? <StreamlinedProgressStep
         draft={draft}
-        error={error}
+        error={error ?? (delayed ? ONBOARDING_JOB_DELAYED_MESSAGE : null)}
         isSaving={busy}
         statusUnavailable={statusUnavailable}
         onChangeSource={() => void run(async () => {
@@ -359,12 +406,7 @@ function DraftOnboarding({ session, statusUnavailable, userId }: { session: Onbo
           router.replace("/explore");
           router.refresh();
         }}
-        onRetry={failedJob?.error?.retryable ? () => void run(async () => {
-          await cache.cancelQueries({ queryKey });
-          const result = await requestSession(userId, { action: "retry", draftId: draft.id });
-          await cache.cancelQueries({ queryKey });
-          if (!unmounted.current) accept(result);
-        }) : error && draft.analysisReady && !draft.submitted ? () => void finishStreamlinedSetup() : undefined}
+        onRetry={failedJob?.error?.retryable || delayed ? retrySetup : error && draft.analysisReady && !draft.submitted ? () => void finishStreamlinedSetup() : undefined}
       /> : null}
     </OnboardingFrame>;
   }
@@ -372,12 +414,8 @@ function DraftOnboarding({ session, statusUnavailable, userId }: { session: Onbo
   return <OnboardingFrame compact={step !== 3}>
     {draft && <OnboardingAnalysisStatus draft={draft} unavailable={statusUnavailable} />}
     {failed && <div className="mb-4 flex flex-wrap gap-3">
-      {failedJob?.error?.retryable && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
-        await cache.cancelQueries({ queryKey });
-        const result = await requestSession(userId, { action: "retry", draftId: draft!.id });
-        await cache.cancelQueries({ queryKey });
-        if (!unmounted.current) cache.setQueryData(queryKey, result);
-      })}>Retry setup</Button>}
+      {delayed && <p className="w-full text-sm text-muted" role="alert">{ONBOARDING_JOB_DELAYED_MESSAGE}. Your answers are saved.</p>}
+      {(failedJob?.error?.retryable || delayed) && <Button variant="outline" disabled={busy} onClick={retrySetup}>Retry setup</Button>}
       {!draft?.analysisReady && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
         if (submitted) await mutate("edit"); setIntakeType("manual"); move(1);
       })}>Enter details manually</Button>}
@@ -746,7 +784,7 @@ function StreamlinedSetupTimeline({
 }) {
   const failed = Boolean(error) || analysisFailed || finalizationFailed || statusUnavailable;
   const activeIndex = completed ? -1 : analysisReady ? 2 : 0;
-  const failedIndex = analysisFailed ? 0 : 2;
+  const failedIndex = analysisFailed || !analysisReady ? 0 : 2;
   const firstStep = contentSetupTimeline[0];
   const steps = [
     {

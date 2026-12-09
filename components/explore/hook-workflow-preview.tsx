@@ -3230,6 +3230,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             <div
               data-workflow-steps-stack
               data-cutout-combined-edit-schedule={cutoutCombinedOpen ? "true" : undefined}
+              hidden={clips.editing || undefined}
               className={
                 clips.editing
                   ? "hidden"

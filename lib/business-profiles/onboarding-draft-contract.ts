@@ -61,3 +61,35 @@ export function getOnboardingAnalysisLabel(draft: OnboardingAnalysisState, unava
 export function isOnboardingJobFailed(job: Pick<PublicBackgroundJob, "status"> | null) {
   return job?.status === "failed" || job?.status === "stalled" || job?.status === "cancelled";
 }
+
+/** A healthy onboarding job starts within seconds and finishes in under a minute. */
+export const ONBOARDING_JOB_START_DEADLINE_MS = 2 * 60_000;
+export const ONBOARDING_JOB_RUN_DEADLINE_MS = 5 * 60_000;
+export const ONBOARDING_JOB_DELAYED_MESSAGE = "Setup is taking longer than expected";
+
+/**
+ * Identifies the wait the browser is observing. It changes only when the job
+ * really progresses (new job, new status, or a start), so queue redeliveries
+ * that merely touch updated_at do not extend the deadline. Returns null when
+ * there is nothing to wait for.
+ */
+export function getOnboardingJobWaitKey(
+  job: Pick<PublicBackgroundJob, "id" | "status" | "startedAt"> | null,
+) {
+  if (!job || job.status === "completed" || isOnboardingJobFailed(job)) return null;
+  return `${job.id}:${job.status}:${job.startedAt ?? ""}`;
+}
+
+/**
+ * Deadlines are measured on the browser's own clock from when it first saw the
+ * current wait, so a skewed device clock cannot fail a healthy job early.
+ */
+export function isOnboardingJobOverdue(
+  job: Pick<PublicBackgroundJob, "id" | "status" | "startedAt"> | null,
+  waitingSinceMs: number,
+  nowMs: number,
+) {
+  if (!getOnboardingJobWaitKey(job) || !Number.isFinite(waitingSinceMs) || !Number.isFinite(nowMs)) return false;
+  const notStarted = job!.status === "queued" || job!.status === "created";
+  return nowMs - waitingSinceMs > (notStarted ? ONBOARDING_JOB_START_DEADLINE_MS : ONBOARDING_JOB_RUN_DEADLINE_MS);
+}

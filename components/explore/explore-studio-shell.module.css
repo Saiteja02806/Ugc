@@ -1197,9 +1197,12 @@
     align-self: stretch;
   }
 
-  /* Cutout's stack is its own side-by-side Edit + Schedule grid: it may grow, never re-flow. */
+  /* Cutout's stack is its own side-by-side Edit + Schedule grid: it may grow, never re-flow.
+     UGC-UI-20261209-TH-CLIP-EDITOR-STEP1-LEAK: a stack hidden while a full-focus clip editor is
+     open (Talking Head / Cutout) must stay hidden; this unlayered display rule would otherwise
+     beat Tailwind's layered `hidden` utility and show the Step 1 Compose card under the editor. */
   .shell[data-desktop-docked="false"] .ingredientsColumn,
-  .shell[data-desktop-docked="false"] .ingredientsColumn > [data-workflow-steps-stack]:not([data-cutout-combined-edit-schedule]),
+  .shell[data-desktop-docked="false"] .ingredientsColumn > [data-workflow-steps-stack]:not([data-cutout-combined-edit-schedule]):not([hidden]),
   .shell[data-desktop-docked="false"] .phasePane[data-open="true"],
   .shell[data-desktop-docked="false"] .phasePane[data-open="true"] > .phaseBody {
     display: flex;

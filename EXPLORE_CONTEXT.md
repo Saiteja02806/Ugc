@@ -8,10 +8,18 @@
 - `talking-studywithsab` card plays a hook-only preview (`previews/talking-studywithsab-hook.mp4`, 0–44.5s, demo removed per owner); its full source stays as `videoUrl`.
 - Static Talking Head discovery is now 16 cards (talking_head 2, silent_demo 4, voice_demo 10). The tests were updated to match.
 
-## Talking Head desktop Step 2 is a right-panel tab (UGC-UI-20261209-TH-EDIT-TAB-AND-MORE, 2026-12-09)
+## Desktop Step 2 is a right-panel tab (UGC-UI-20261209-TH-EDIT-TAB-AND-MORE, 2026-12-09; all workflows 2026-12-10)
 
 - Desktop (≥1024px) Talking Head: no step pills; Compose stays on the left; the right panel tabs are Viral library, Edit and schedule, More (Your videos, My photos, Saved clips). The Step 2 card is portaled into the Edit pane — one card, never duplicated, state kept.
-- Phones and Cutout keep the step layout. Hook, Text on screen and Slideshow are unchanged until the user approves rolling this out.
+- Phones keep the step layout (1. Compose / 2. Edit pills, inline cards) in every workflow.
+- 2026-12-10 (`UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT`, user approved "Yes, do Cutout" then "all workflows"): the desktop Edit tab now covers every Explore workflow.
+  - Cutout (`hook-workflow-preview.tsx`): its Edit card and inline Schedule card are portaled together into the Edit pane. They sit side by side once the pane is at least 44rem wide (1280px+ laptops; Schedule 320–400px), and stack below that. Its schedule copy no longer says "on the right".
+  - Hook, Text on screen, Slideshows (`format-workspace.tsx`): the Step 2 card is portaled into the Edit pane; Schedule stays in its sidebar. Exception: the Hook clip editor uses full focus, which hides the right panel, so while it is open the card renders full width in the steps stack and returns to the pane afterwards.
+  - Do not call `scrollIntoView` on a card inside the Edit pane: it also scrolls the overflow-hidden shell body and pushes the tab bar off screen. On desktop, scroll the pane itself.
+  - `format-workspace.tsx` reads the viewport with `useState` + `useEffect` (not `useSyncExternalStore`), because its render tests mock React with a fixed hook set.
+  - The Edit pane is the `studio-library` container. Wide Step 2 layouts written for `studio-workflow` do not apply there, so each workflow has `@container studio-library` rules: preview left, controls right, main action pinned.
+  - Acceptance sizes are 1280x590 and 1366x635 (14-inch) and 1536x730 (15.6-inch), plus 1024 (stacked) and 390 (phone).
+- Why it recurred: users were on the latest deploy, but the Edit-tab layout had only been built for Talking Head, so the other workflows still showed the older layout. When a layout change is approved for one workflow, state which workflows stay on the old layout.
 
 ## 2026-12-09 — Step 2 editor layout for Hook and Talking Head (`UGC-UI-20261209-STEP2-EDITOR-LAYOUT`, option A, local)
 

@@ -152,3 +152,10 @@
   .dragHandle, .deleteSlide { width: 28px; height: 28px; }
   .dragHandle svg, .deleteSlide svg { width: 14px; height: 14px; }
 }
+
+/* UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT: inside the desktop "Edit and schedule" pane (studio-library
+   container) on 14-inch laptops, keep the empty stage short and the save/review actions in view. */
+@container studio-library (min-width: 1px) {
+  .emptyStage { max-width: min(300px, calc((100dvh - 340px) * 4 / 5)); min-height: 0; }
+  .previewActions { position: sticky; bottom: -18px; z-index: 2; padding-bottom: 18px; background: var(--card); }
+}

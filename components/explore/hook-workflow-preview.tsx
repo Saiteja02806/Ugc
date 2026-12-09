@@ -288,7 +288,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
   );
   const [railTab, setRailTab] = useState<ExploreLibraryTabId>(initialHasVideoView ? "results" : "viral");
   const isDesktopViewport = useSyncExternalStore(subscribeDesktopViewport, readDesktopViewport, readServerDesktopViewport);
-  const deskEditTab = !isCutoutWorkflow && isDesktopViewport;
+  // UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT: Cutout uses the same desktop "Edit and schedule" tab as Talking Head.
+  const deskEditTab = isDesktopViewport;
   const [editPaneSlot, setEditPaneSlot] = useState<HTMLDivElement | null>(null);
   const [scheduleDraft, setLocalScheduleDraft] = useState(recovery.session.scheduleDraft);
   const scheduleAccountError = workflowAccountSelectionError(scheduleDraft);
@@ -3229,12 +3230,12 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             {/* 3 permanently mounted numbered step cards so scripts, uploads, polling, and drafts never reset. */}
             <div
               data-workflow-steps-stack
-              data-cutout-combined-edit-schedule={cutoutCombinedOpen ? "true" : undefined}
+              data-cutout-combined-edit-schedule={cutoutCombinedOpen && !deskEditTab ? "true" : undefined}
               hidden={clips.editing || undefined}
               className={
                 clips.editing
                   ? "hidden"
-                  : cutoutCombinedOpen
+                  : cutoutCombinedOpen && !deskEditTab
                     ? "grid min-w-0 grid-cols-1 items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(430px,500px)]"
                     : "flex min-w-0 flex-col gap-3.5"
               }
@@ -3495,12 +3496,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 })() : null}
               </WorkflowStepCard>
                 );
-                // UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: same card (same React owner, state kept), shown in the
-                // right panel's "Edit and schedule" tab on desktop Talking Head; phones keep it inline.
-                return deskEditTab && editPaneSlot ? createPortal(editCard, editPaneSlot) : editCard;
-              })()}
-
-              {(() => {
+                // UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: the edit card (same React owner, state kept) is portaled
+                // below into the right panel's "Edit and schedule" tab on desktop; phones keep it inline.
                 const scheduleCard = (
               <WorkflowStepCard
                 id="step-schedule"
@@ -3627,14 +3624,33 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 ) : null}
               </WorkflowStepCard>
                 );
-                return isCutoutWorkflow ? scheduleCard : (
-                  <ExploreScheduleSidebar
-                    open={schedulePanelActive}
-                    onOpenChange={(open) => { if (!open) closeScheduleSidebar(); }}
-                    title="Schedule video"
-                  >
-                    {scheduleCard}
-                  </ExploreScheduleSidebar>
+                // UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT: desktop Cutout moves its Edit + Schedule pair
+                // (same cards, same state) into the right panel's Edit tab: side by side when the pane is
+                // at least 44rem wide (1280px+ laptops), stacked below that. Phones keep the inline layout.
+                if (isCutoutWorkflow && deskEditTab && editPaneSlot) {
+                  return createPortal(
+                    <div data-cutout-edit-tab-pane className="@container min-w-0">
+                      <div data-combined-edit-schedule="true" className="grid min-w-0 grid-cols-1 items-stretch gap-5 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
+                        {editCard}
+                        {scheduleCard}
+                      </div>
+                    </div>,
+                    editPaneSlot,
+                  );
+                }
+                return (
+                  <>
+                    {deskEditTab && editPaneSlot ? createPortal(editCard, editPaneSlot) : editCard}
+                    {isCutoutWorkflow ? scheduleCard : (
+                      <ExploreScheduleSidebar
+                        open={schedulePanelActive}
+                        onOpenChange={(open) => { if (!open) closeScheduleSidebar(); }}
+                        title="Schedule video"
+                      >
+                        {scheduleCard}
+                      </ExploreScheduleSidebar>
+                    )}
+                  </>
                 );
               })()}
             </div>

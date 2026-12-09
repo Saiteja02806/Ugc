@@ -464,13 +464,18 @@ test("UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: desktop Talking Head Step 2 is a rig
   // Shell stays docked on every step only when asked.
   assert.match(shell, /dockAllSteps \|\| !activeStepId/);
 
-  // Talking Head only, desktop only; Cutout and phones keep the step layout.
-  assert.match(preview, /const deskEditTab = !isCutoutWorkflow && isDesktopViewport;/);
+  // Desktop only (Talking Head and, since UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT, Cutout); phones keep the step layout.
+  assert.match(preview, /const deskEditTab = isDesktopViewport;/);
   assert.match(preview, /DESKTOP_VIEWPORT_QUERY = "\(min-width: 1024px\)"/);
   assert.match(preview, /steps=\{deskEditTab \? undefined : studioSteps\}/);
   assert.match(preview, /open=\{stepOpen\.create \|\| deskEditTab\}/);
   // Same Step 2 card is portaled (state kept), never duplicated.
   assert.match(preview, /deskEditTab && editPaneSlot \? createPortal\(editCard, editPaneSlot\) : editCard/);
+  // Cutout moves its Edit + Schedule pair together (same cards), side by side only when the pane is wide.
+  assert.match(preview, /if \(isCutoutWorkflow && deskEditTab && editPaneSlot\) \{\s*return createPortal\(\s*<div data-cutout-edit-tab-pane className="@container min-w-0">\s*<div data-combined-edit-schedule="true" className="[^"]*@min-\[44rem\]:grid-cols-\[minmax\(0,1fr\)_minmax\(320px,400px\)\]">\s*\{editCard\}\s*\{scheduleCard\}/);
+  assert.equal((preview.match(/id="step-schedule"/g) || []).length, 1);
+  // The left stack no longer turns into the 2-column Cutout grid on desktop (the pair lives in the pane).
+  assert.match(preview, /data-cutout-combined-edit-schedule=\{cutoutCombinedOpen && !deskEditTab \? "true" : undefined\}/);
   assert.equal((preview.match(/id="step-edit"/g) || []).length, 1);
   // Picking a library section from the Edit tab returns to Compose.
   assert.match(preview, /if \(deskEditTab && section !== "create"\) changeSection\("create"\);/);
@@ -521,4 +526,48 @@ test("UGC-UI-20261209-TH-CLIP-EDITOR-STEP1-LEAK: desktop full-focus clip editor 
       assert.ok(docked || /:not\(\[hidden\]\)/.test(selector), `steps-stack display rule must not override hidden: ${selector.trim()}`);
     }
   }
+});
+
+test("UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT: Hook, Text on screen and Slideshows use the desktop Edit tab", () => {
+  const workspace = readFileSync("components/explore/format-workspace.tsx", "utf8");
+  // Desktop only; phones keep the 1. Compose / 2. Edit switcher.
+  assert.match(workspace, /const deskEditTab = useFormatDesktopViewport\(\);/);
+  assert.match(workspace, /typeof window\.matchMedia !== "function"\) return;/);
+  assert.match(workspace, /const FORMAT_DESKTOP_VIEWPORT_QUERY = "\(min-width: 1024px\)";/);
+  assert.match(workspace, /steps=\{deskEditTab \? undefined : studioSteps\}\s*dockAllSteps=\{deskEditTab\}/);
+  assert.match(workspace, /collapseSecondaryTabs=\{deskEditTab\}\s*editTab=\{deskEditTab \? \{\s*label: "Edit and schedule",\s*active: activeStepId === "step-edit",\s*onSelect: \(\) => handleJumpToStep\("step-edit"\),\s*attachPane: setEditPaneSlot,/);
+  // Step 2 moves into the right pane, except the Hook clip editor, whose full focus hides that pane.
+  assert.match(workspace, /const editInPane = deskEditTab && !\(format === "hook" && editExpanded\);/);
+  assert.match(workspace, /return editInPane && editPaneSlot \? createPortal\(editCard, editPaneSlot\) : editCard;/);
+  assert.match(workspace, /open=\{stepOpen\.create \|\| editInPane\}/);
+  assert.match(workspace, /open=\{editExpanded \|\| stepOpen\.edit \|\| editInPane\}/);
+  // Choosing a library tab leaves the Edit tab.
+  assert.match(workspace, /if \(deskEditTab && activeStepId === "step-edit"\) \{\s*setEditExpanded\(false\);\s*setStep\("create"\);/);
+  // scrollIntoView on a card inside the pane scrolled the overflow-hidden shell and hid the tab bar.
+  assert.match(workspace, /if \(deskEditTab\) \{\s*if \(targetId === "step-edit"\) editPaneSlot\?\.scrollTo\?\.\(\{ top: 0, behavior: "smooth" \}\);\s*return;\s*\}/);
+  // Schedule stays in its sidebar.
+  assert.equal((workspace.match(/id="step-schedule"/g) || []).length, 1);
+  assert.match(workspace, /<ExploreScheduleSidebar\s*open=\{scheduleSidebarOpen\}/);
+});
+
+test("UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT: Edit pane fits 14-inch laptops (1280x590, 1366x635)", () => {
+  const formatCss = readFileSync("components/explore/format-workspace.module.css", "utf8");
+  const slideCss = readFileSync("components/explore/slideshow-editor.module.css", "utf8");
+  const shellCss = readFileSync("components/explore/explore-studio-shell.module.css", "utf8");
+  const workspace = readFileSync("components/explore/format-workspace.tsx", "utf8");
+  // The pane is the studio-library container, so Step 2 needs its own side-by-side rules there.
+  assert.match(formatCss, /@container studio-library \(min-width: 640px\) \{\s*\.hookEditWorkspace\[data-editing="false"\] \{\s*grid-template-columns: auto minmax\(320px, 520px\);/);
+  assert.match(formatCss, /--step2-preview-height: clamp\(240px, 100dvh - 230px, 640px\);/);
+  assert.match(formatCss, /\.wallEditBody \{\s*grid-template-columns: minmax\(0, 0\.8fr\) minmax\(340px, 1fr\);/);
+  assert.match(formatCss, /@container studio-library \(min-width: 720px\) \{\s*\.slideshowEditLayout \{/);
+  // Narrow pane: the stacked Hook preview must not pin itself over the controls.
+  assert.match(formatCss, /@container studio-library \(max-width: 639px\) \{[\s\S]*?\[data-step2-final-preview\] \{\s*position: static;/);
+  // Main actions stay in view: `overflow: clip` (not hidden) lets the footers stick.
+  assert.match(formatCss, /\.wallInspectorSheet,\s*\.hookInspectorCol \{\s*overflow: clip;/);
+  assert.match(formatCss, /\.wallInspectorFooter \{\s*position: sticky;\s*bottom: -18px;/);
+  assert.match(workspace, /data-inspector-schedule-footer className=\{styles\.hookInspectorFooter\}/);
+  assert.match(slideCss, /@container studio-library \(min-width: 1px\) \{\s*\.emptyStage \{ max-width: min\(300px, calc\(\(100dvh - 340px\) \* 4 \/ 5\)\); min-height: 0; \}\s*\.previewActions \{ position: sticky; bottom: -18px;/);
+  // Cutout only (Talking Head keeps its approved sizing).
+  assert.match(shellCss, /\.libraryEditPane \[data-cutout-edit-tab-pane\] \[data-workflow-sequence\]\[data-kind="hook"\] \{\s*--segment-preview-height: clamp\(190px, 100dvh - 400px, 540px\);/);
+  assert.match(shellCss, /\.libraryEditPane \[data-cutout-edit-tab-pane\] \[data-schedule-action-slot\] \{\s*position: sticky;/);
 });

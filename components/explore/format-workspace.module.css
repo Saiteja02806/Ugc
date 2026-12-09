@@ -1728,3 +1728,102 @@
     min-height: 40px;
   }
 }
+
+/* UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT: on desktop, Step 2 is portaled into the right-panel
+   "Edit and schedule" tab, whose container is studio-library, not studio-workflow, so the wide rules
+   above never apply there. These rules match the Talking Head pane on 14-inch laptops (about
+   1280x590 to 1366x650 of browser viewport): preview on the left, controls on the right, and the
+   main action kept in view while the pane scrolls. */
+@container studio-library (min-width: 640px) {
+  .hookEditWorkspace[data-editing="false"] {
+    grid-template-columns: auto minmax(320px, 520px);
+    grid-template-areas: "preview clips" "preview inspector" "preview rest";
+    grid-template-rows: auto auto 1fr;
+    justify-content: center;
+    align-items: start;
+    column-gap: 20px;
+  }
+
+  .hookEditWorkspace[data-editing="false"] > .step2PreviewSlot {
+    grid-area: preview;
+    align-self: start;
+    position: sticky;
+    top: 0;
+    width: calc(clamp(240px, 100dvh - 230px, 640px) * 9 / 16);
+    margin-bottom: 0;
+  }
+
+  .hookEditWorkspace[data-editing="false"] > .clipStage {
+    grid-area: clips;
+  }
+
+  .hookEditWorkspace[data-editing="false"] > .hookInspectorCol {
+    grid-area: inspector;
+  }
+
+  .hookEditWorkspace[data-editing="false"] .step2Preview {
+    --step2-preview-height: clamp(240px, 100dvh - 230px, 640px);
+  }
+
+  .hookEditWorkspace[data-editing="false"] .step2PreviewEmpty {
+    height: var(--step2-preview-height);
+  }
+
+  .wallEditBody {
+    grid-template-columns: minmax(0, 0.8fr) minmax(340px, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .wallEditPreview {
+    position: sticky;
+    top: 0;
+    align-self: start;
+  }
+
+  .wallEditPreview [data-clip-media] {
+    max-width: min(100%, 340px, calc(clamp(220px, 100dvh - 290px, 560px) * var(--clip-aspect)));
+  }
+}
+
+@container studio-library (min-width: 720px) {
+  .slideshowEditLayout {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+    gap: 20px;
+  }
+
+  .slideshowEditLayout > .slideshowEditPreview {
+    position: sticky;
+    top: 0;
+  }
+}
+
+/* Narrow pane (1024px-wide windows): stacked, so the preview must not pin itself over the controls. */
+@container studio-library (max-width: 639px) {
+  .hookEditWorkspace[data-editing="false"] .step2Preview {
+    --step2-preview-height: clamp(220px, 100dvh - 420px, 420px);
+  }
+
+  .hookEditWorkspace[data-editing="false"] [data-step2-final-preview] {
+    position: static;
+  }
+}
+
+/* Keep the Hook and Text on screen actions in view while the pane scrolls (`clip`, unlike `hidden`, allows sticky). */
+@container studio-library (min-width: 1px) {
+  .wallInspectorSheet,
+  .hookInspectorCol {
+    overflow: clip;
+  }
+
+  .hookEditWorkspace[data-editing="false"] > .hookInspectorCol > .hookInspectorFooter {
+    padding-bottom: 34px;
+  }
+
+  .wallInspectorFooter {
+    position: sticky;
+    bottom: -18px;
+    z-index: 2;
+    padding-bottom: 32px;
+  }
+}

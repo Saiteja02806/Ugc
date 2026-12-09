@@ -1580,3 +1580,49 @@ Local: same tests with and without the fixes gave 0 new failures out of 1,822, a
 Production code check, VERIFIED: served `/explore` CSS contains the `:not([hidden])` selector. The served onboarding bundle has the new classic-completed effect (`setQueryData(...{onboardingComplete:!0}), replace("/explore")`): 4 calls against 3 in the previous deploy.
 
 NOT VERIFIED: an end-to-end run with a real classic-draft account, and opening the clip editor signed in. Both need a matching account/state; no test account was used.
+
+### UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT (recurrence of UGC-UI-20261209-OLD-UI-FOR-RETURNING-USERS) — 10 December 2026 IST — OPEN (fix deployed; signed-in production check pending)
+
+USER REPORTED with screenshot (Cutout explainer, desktop, signed in): "the new changes haven't been shown in the real UI… not deployed to the old users", and the restored videos are not shown; asked why this keeps repeating.
+
+Evidence:
+- `/explore/create-hook` (Talking Head) and `/explore/cutout` both serve the latest production deployment `dpl_9T9cjXkgisFLGgsZmstpszQiLVnm`, and their bundles contain the "Edit and schedule" tab code.
+- `components/explore/hook-workflow-preview.tsx:291` gates it: `const deskEditTab = !isCutoutWorkflow && isDesktopViewport;`. The 9 December release (UGC-UI-20261209-TH-EDIT-TAB-AND-MORE) was scoped "Talking Head only; Hook, Text on screen, Slideshow and Cutout unchanged until approved".
+- The screenshot matches the current Cutout layout exactly: Viral library / Your videos / My photos / Saved clips tabs, and "2. Edit & Schedule".
+
+VERIFIED CAUSE: scope, not a failed or stale deploy. Users are on the latest build, and Cutout and the other workflows were never given the new layout. It recurs because each non-Talking-Head workflow still shows the pre-release layout.
+
+The restored videos are Talking Head references (`/explore/create-hook` → Viral library), not Cutout. The signed-in production API returned all five on 9 December. The Cutout library shows its 6 cutout references as intended.
+
+Secondary, not proven for this report: tabs left open since before a release keep their old code until reloaded.
+
+Next: owner decision on extending the Edit-tab layout to Cutout (and Hook / Text on screen / Slideshows).
+
+- Update 2026-12-10 — FIXED LOCALLY (not committed, not deployed). Owner decision: "Yes, do Cutout", then "all workflows".
+  - Cutout: Edit + Schedule are portaled into the desktop Edit tab, side by side at 1280px+ and stacked at 1024px.
+  - Hook, Text on screen, Slideshows: Step 2 is portaled into the desktop Edit tab, and Schedule stays in its sidebar.
+  - Phones are unchanged.
+  - Local evidence (dev fixture `/e2e/explore-format-preview`, `legacy=cutout` added for Cutout):
+    - 1024, 1280, 1366 and 1920 px: no horizontal overflow, More menu works, library ↔ Edit switching works, and the Hook clip editor opens full width and returns to the pane.
+    - 390 px: step pills and inline cards are unchanged.
+    - Regression tests: `scripts/studio-fixes-20261208.test.mjs` (17/17). The wide Explore set has the same 200 failures as the committed baseline, with 0 new.
+  - Production acceptance: NOT VERIFIED.
+- Update 2026-12-10 — 14-inch laptop check (user: "really check… 14-inch… 15.6-inch… if it's really good, then only deploy").
+  - Problem found (local) at 1280x590 (14-inch, 1080p at 150% scaling, after the browser bar and taskbar):
+    - The Hook/Text on screen/Slideshow side-by-side rules use the studio-workflow container, so they never applied in the pane (studio-library). Everything stacked.
+    - Hook's 396px sticky "Final video" box covered a 446px pane; clips, audio and Schedule were off screen.
+    - Text on screen's Save/Schedule were about 440px below the fold.
+    - Cutout's "Edit video" was about 85px and "Post now" about 260px below.
+  - Fix:
+    - Pane rules (`@container studio-library`) put the preview on the left and the controls on the right.
+    - The Hook/Text on screen/Slideshow/Cutout main actions are pinned, using `overflow: clip` so they can stick.
+    - The empty slideshow stage is shorter.
+    - The Cutout preview box is shorter on short screens (Cutout only; Talking Head is unchanged).
+  - Local evidence: all five workflows at 1280x590, 1366x635, 1536x730 and 1920x950 have no overflow, the main buttons are on screen, and the page doesn't scroll. At 1024x640 the layout stacks, so Schedule needs a scroll. At 390x844 it is unchanged. Tests: studio-fixes 18/18; wide Explore set at the 200 baseline with 0 new failures.
+  - Deploy record:
+    - An interrupted retry deployed the pre-fix build `dpl_…8h2kd7lpy` to production for about 15 minutes.
+    - The fixed build replaced it: `dpl_fobosT2rrmM12pLYhZH6VsNAMSk9` (ugc-oq409nxob), aliased to vidmake.io, www.vidmake.io and www.getugcpilot.com.
+    - The first attempt, ugc-luuih5e97, failed on the known onnxruntime/nuget.org ETIMEDOUT.
+    - Served bundles on vidmake.io contain the Cutout pane, the format desktop query and the new pane CSS.
+  - Production signed-in visual acceptance: NOT VERIFIED (the browser pane is signed out).
+

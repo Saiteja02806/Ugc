@@ -6358,3 +6358,20 @@ UGC-UI-20261209-OLDER-ACCOUNT-ONBOARDING-VIEW — OPEN. User reports old UI for 
 - Production acceptance: NOT VERIFIED.
 
 - Update 2026-12-09 (deploy): UGC-ONBOARD-20261209-CLASSIC-DRAFT-NO-REDIRECT and UGC-UI-20261209-TH-CLIP-EDITOR-STEP1-LEAK deployed in `dpl_9T9cjXkgisFLGgsZmstpszQiLVnm`. Served bundles were checked on vidmake.io and contain both fixes. A signed-in end-to-end repro was NOT VERIFIED. Recurring build risk: the worker `onnxruntime-node` install downloads from api.nuget.org during Vercel `npm ci`, and a timeout there fails the whole website build; retry or cache before suspecting code.
+
+## UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT — OPEN (fixed locally), recurrence of UGC-UI-20261209-OLD-UI-FOR-RETURNING-USERS
+- Reported: Cutout still shows the old layout "for old users" after deploy; restored videos are not visible there.
+- Verified cause: scope, not deploy. `deskEditTab` was gated to Talking Head, and `format-workspace.tsx` (Hook / Text on screen / Slideshows) never had the Edit tab. The restored videos are Talking Head references, so they appear under `/explore/create-hook`, not in Cutout.
+- Fix: the desktop Edit tab is extended to Cutout (Edit + Schedule pair) and to `format-workspace.tsx` (Step 2 card; Schedule stays in its sidebar).
+- Found while fixing:
+  - `scrollIntoView` on a card inside the Edit pane scrolled the overflow-hidden shell body and hid the tab bar. The fix scrolls the pane on desktop.
+  - `useSyncExternalStore` broke 82 render tests whose React mock lacks it. The fix uses `useState` + `useEffect`.
+- Recurring-mistake note: a layout change approved for one workflow leaves the others on the old layout. Say which workflows stay on the old layout when releasing.
+- Regression test: `scripts/studio-fixes-20261208.test.mjs` (Cutout assertions and the format-workspace test).
+- Production acceptance: NOT VERIFIED (not deployed).
+- Update 2026-12-10 — 14-inch laptops:
+  - Second recurring mistake: portaling a card into the Edit pane moves it out of the `studio-workflow` container, so its wide layout rules stop applying. Add `@container studio-library` equivalents and check 1280x590.
+  - `overflow: hidden` on a column stops its footer from sticking; use `clip`.
+  - Deployed in `dpl_fobosT2rrmM12pLYhZH6VsNAMSk9`. An interrupted `vercel deploy --prod` still completes and goes live: check `vercel ls` after any interruption.
+  - Signed-in production check: NOT VERIFIED.
+

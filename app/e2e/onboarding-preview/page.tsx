@@ -7,7 +7,7 @@ import {
   StreamlinedSourceStep,
 } from "@/components/business-profiles/background-business-onboarding";
 import { OnboardingFrame } from "@/components/business-profiles/business-profile-onboarding";
-import type { OnboardingDraft } from "@/lib/business-profiles/onboarding-draft-contract";
+import { ONBOARDING_JOB_DELAYED_MESSAGE, type OnboardingDraft } from "@/lib/business-profiles/onboarding-draft-contract";
 import type { PublicBackgroundJob } from "@/lib/jobs/background-job-contract";
 
 function previewJob(status: PublicBackgroundJob["status"]): PublicBackgroundJob {
@@ -37,7 +37,7 @@ function OnboardingPreviewInner() {
   const searchParams = useSearchParams();
   const step = searchParams.get("step") || "1";
   const [source, setSource] = useState<"manual" | "website">(
-    step === "1-manual-error" ? "manual" : "website",
+    step === "1-manual-error" || step === "2-delayed" ? "manual" : "website",
   );
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [businessName, setBusinessName] = useState("");
@@ -95,7 +95,7 @@ function OnboardingPreviewInner() {
       ) : (
         <StreamlinedProgressStep
           draft={draft}
-          error={null}
+          error={step === "2-delayed" ? ONBOARDING_JOB_DELAYED_MESSAGE : null}
           isSaving={false}
           statusUnavailable={false}
           onChangeSource={() => {}}

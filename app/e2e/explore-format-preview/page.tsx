@@ -13,6 +13,8 @@ import { MusicChoicePreview } from "./music-choice-preview";
 export default async function ExploreFormatPreview({ searchParams }: { searchParams: Promise<{ format?: string; sources?: string; legacy?: string; generated?: string; refId?: string; ratio?: string; finished?: string; music?: string }> }) {
   if (process.env.NODE_ENV !== "development") notFound();
   const query = await searchParams;
+  // Dev-only: desktop Cutout Edit-tab review (UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT).
+  if (query.legacy === "cutout") return <AppShell activeKey="explore" focusNavigation><HookWorkflowPreview workflowVariant="cutout" /></AppShell>;
   if (query.legacy === "hook" || query.legacy === "phone") {
     const talkingHeadPreview = query.legacy === "hook" ? getTalkingHeadReferences() : undefined;
     return <AppShell activeKey="explore" focusNavigation={query.legacy === "hook"}>{query.legacy === "hook" ? <HookWorkflowPreview previewReferences={talkingHeadPreview} /> : <PhoneWorkflowPreview />}</AppShell>;

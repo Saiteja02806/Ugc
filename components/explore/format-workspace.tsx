@@ -98,6 +98,23 @@ type FormatWorkspaceProps = {
   previewSlideshow?: { referenceId: string; images: AIStudioImageResult[] };
   videoEditorLayout?: "controls" | "preview";
 };
+
+// UGC-UI-20261210-OLD-LAYOUT-STILL-ON-CUTOUT: desktop (>=1024px) Hook, Text on screen and Slideshows
+// show Step 2 as the right-panel "Edit and schedule" tab, the same as Talking Head and Cutout.
+const FORMAT_DESKTOP_VIEWPORT_QUERY = "(min-width: 1024px)";
+function useFormatDesktopViewport() {
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(FORMAT_DESKTOP_VIEWPORT_QUERY);
+    const sync = () => setDesktop(media.matches);
+    sync();
+    media.addEventListener?.("change", sync);
+    return () => media.removeEventListener?.("change", sync);
+  }, []);
+  return desktop;
+}
+
 export function FormatWorkspace(props: FormatWorkspaceProps) {
   const { user } = useAuth();
   return <OwnedFormatWorkspace key={user?.uid ?? "signed-out"} {...props} />;
@@ -164,6 +181,10 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [view, setView] = useState<"references" | "results">(() => searchParams.get(`explore-${format}Job`) || format !== "slideshow" && (localPreview && previewVideo || isExploreUuid(editVideoId)) ? "results" : "references");
   const [libraryTab, setLibraryTab] = useState<ExploreLibraryTabId>(() => (view === "results" ? "results" : "viral"));
+  const deskEditTab = useFormatDesktopViewport();
+  const [editPaneSlot, setEditPaneSlot] = useState<HTMLDivElement | null>(null);
+  // The Hook clip editor uses full focus, which hides the right panel, so it stays in the steps stack.
+  const editInPane = deskEditTab && !(format === "hook" && editExpanded);
   const [syncedView, setSyncedView] = useState(view);
   if (syncedView !== view) {
     setSyncedView(view);
@@ -243,9 +264,15 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     if (typeof document === "undefined") return;
     const targetId = step === "create" ? "step-create" : step === "schedule" ? "step-schedule" : "step-edit";
     requestAnimationFrame(() => {
+      // Desktop Edit tab: Step 1 stays on screen and Step 2 lives in the right pane. scrollIntoView
+      // would also scroll the overflow-hidden shell and push the tab bar off screen.
+      if (deskEditTab) {
+        if (targetId === "step-edit") editPaneSlot?.scrollTo?.({ top: 0, behavior: "smooth" });
+        return;
+      }
       document.getElementById(targetId)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     });
-  }, [step]);
+  }, [step, deskEditTab, editPaneSlot]);
   const [slideIndex, setSlideIndex] = useState(() => { const value = Number(searchParams.get("slide")); return Number.isInteger(value) && value >= 1 && value <= 14 ? value - 1 : 0; });
   const [slideSelection, setSlideSelection] = useState<{ referenceId: string; ids: string[] } | null>(null);
   const [faceSwapOpen, setFaceSwapOpen] = useState(false);
@@ -835,6 +862,11 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   }
 
   function handleLibraryTabChange(nextTab: ExploreLibraryTabId) {
+    if (deskEditTab && activeStepId === "step-edit") {
+      setEditExpanded(false);
+      setStep("create");
+      setStepOpen({ create: true, edit: false, schedule: false });
+    }
     setLibraryTab(nextTab);
     if (nextTab === "viral") {
       setEditExpanded(false);
@@ -976,6 +1008,13 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
       hidePhotosTab
       hideVideosTab={format === "slideshow"}
       hideAudioTab
+      collapseSecondaryTabs={deskEditTab}
+      editTab={deskEditTab ? {
+        label: "Edit and schedule",
+        active: activeStepId === "step-edit",
+        onSelect: () => handleJumpToStep("step-edit"),
+        attachPane: setEditPaneSlot,
+      } : undefined}
     />
   );
 
@@ -1103,7 +1142,8 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
         backLabel={(format === "hook" && editExpanded) ? "Back to videos overview" : `Back to ${workflowHomeName}`}
         fullFocus={format === "hook" && editExpanded}
         topBarActions={topBarActions}
-        steps={studioSteps}
+        steps={deskEditTab ? undefined : studioSteps}
+        dockAllSteps={deskEditTab}
         activeStepId={activeStepId}
         onJumpToStep={handleJumpToStep}
         stage={step === "create" && hasStagePreviewContent ? livingStage : undefined}
@@ -1142,7 +1182,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
           subtitle={format === "slideshow" ? "Pick a viral style or describe your slides" : format === "wall_text" ? "Generate an AI background, upload a clip, or reuse from Library" : "Recreate a viral hook, or upload your own clip"}
           summary={selectedVideo ? selectedVideo.title : reference ? reference.title : undefined}
           done={Boolean(selectedVideo || (format === "slideshow" && scheduleOutput))}
-          open={stepOpen.create}
+          open={stepOpen.create || editInPane}
           active={step === "create"}
           onOpenChange={handleCreateStepOpenChange}
           footer={<div ref={setCreateActionsTarget} data-step-action-slot className={styles.stepActionSlot} hidden={format !== "slideshow" && source.mode !== "generate"} />}
@@ -1163,6 +1203,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
           </div>
         </WorkflowStepCard>
 
+        {(() => { const editCard = (
         <WorkflowStepCard
           id="step-edit"
           stepNumber={2}
@@ -1170,7 +1211,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
           subtitle={format === "slideshow" ? "Arrange slides, edit on-slide text, and style captions" : format === "hook" ? "Attach an app demo, edit either clip, and set background audio" : "Remix or customize on-screen text, trim, and adjust audio"}
           summary={format === "hook" ? (demoSelected ? "Hook + demo" : selectedVideo ? "Hook ready" : undefined) : format === "wall_text" ? (selectedVideo ? "Clip loaded" : undefined) : scheduleOutput ? "Slideshow saved" : undefined}
           done={Boolean(scheduleOutput || demoSelected)}
-          open={editExpanded || stepOpen.edit}
+          open={editExpanded || stepOpen.edit || editInPane}
           active={step === "demo" || step === "edit"}
           onOpenChange={handleEditStepOpenChange}
           footer={
@@ -1221,7 +1262,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
                   <p className="mt-0.5 text-xs text-muted">Background audio and demo sound balance</p>
                 </div>
                 <div ref={setDemoControlsTarget} className={styles.hookInspectorBody} />
-                <div hidden={!clipStageVisible} className={styles.hookInspectorFooter}>
+                <div hidden={!clipStageVisible} data-inspector-schedule-footer className={styles.hookInspectorFooter}>
                   <div ref={setOverviewScheduleTarget} className="flex w-full flex-wrap items-center justify-end gap-2 [&>button]:flex-1" />
                 </div>
               </aside>
@@ -1256,6 +1297,8 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
             </div>
           )}
         </WorkflowStepCard>
+        );
+        return editInPane && editPaneSlot ? createPortal(editCard, editPaneSlot) : editCard; })()}
 
         <ExploreScheduleSidebar
           open={scheduleSidebarOpen}

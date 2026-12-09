@@ -212,6 +212,23 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
   },
   "talking-websites-explainer": {
     workflowRecipe: "talking_head_demo",
+    // Restored 2026-12-09: 2.7s on-camera hook verified frame by frame; the rest is the user's demo.
+    scenePrompt:
+      "Close indoor handheld selfie in warm room light; long blonde hair, one raised index finger beside the face on the opening words, then an open flat hand at chest height, wide-eyed insider-secret expression, direct eye contact.",
+    cutMarkers: [
+      { label: "Hook", startSeconds: 0, endSeconds: 2.7 },
+      { label: "Demo", startSeconds: 2.7, endSeconds: 27.0 },
+    ],
+    blueprint: {
+      hookFormula:
+        "Forbidden-list hook ('Top 3 [things] nobody wants you to know about') in under 3 seconds -> rapid voiceover listicle walking through each item on screen -> one-word comment CTA.",
+      demoCoachingTip:
+        "Cut to your screen within 3 seconds and show one clear feature per list item, changing the screen every 5–8 seconds.",
+      voiceSpeed: 1.08,
+      deliveryStyle: "Hushed, conspiratorial insider-tip energy with a raised-finger beat",
+      avoidCopying:
+        "Do not copy Doolo, ron.ai, free streaming, piracy or 'government doesn't want you to know' claims; adapt the listicle to the user's real product.",
+    },
     script: {
       hook: "Top 3 websites the government doesn't want you knowing about.",
       demo: "The first one is called Doolo. It'll give you access to streaming services for free, including the new Spider-Man movie and the Odyssey. Go to ron.ai, click on App Builder, paste in your app idea, and click build. Give it a couple minutes, and just like that, you can build unlimited apps using ron.ai. Go to this website. It'll give you access to every single premium version of any AI that's out there. Comment app for the full breakdown.",
@@ -244,25 +261,23 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
   "talking-studyfetchlauren": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
     productFit: "mobile_app",
     scenePrompt:
-      "Seated indoors at a warm desk with a plain tablet resting against the chest; steady low desk framing, upbeat proud creator energy, direct eye contact, returning to camera with the tablet for the warm sign-off.",
+      "Seated indoors at a warm desk with a plain tablet resting against the chest; steady low desk framing, upbeat proud creator energy, direct eye contact.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 11.2 },
-      { label: "Demo", startSeconds: 11.2, endSeconds: 53.3 },
-      { label: "CTA", startSeconds: 53.3, endSeconds: 61.9 },
+      { label: "Demo", startSeconds: 11.2, endSeconds: 61.9 },
     ],
     script: {
       hook: "I studied for one day and I got a 92 on my exam, and this is not just like a regular smegular GE. This is genetics. Let me show you.",
-      demo: "You want to go into StudyFetch, and then you just want to go into YouTube and look up whatever your subject is. You want to copy this YouTube video, load the material set. You can get either really detailed notes or summarized notes, flashcard sets, or practice tests. All of my classmates spent so much time manually creating these genetics flashcards, and there we go — they transcribed the entire video and gave me high-level overviews of each section. Okay, so here they generated my practice quiz. Best part is they have a live lecture function as well, so you can actually have the AI take notes for you and you can pay attention in class instead of focus on writing things down.",
-      outro: "If you guys give it a try, let me know what you guys think. Good night, I'm actually going to get some sleep now.",
+      demo: "You want to go into StudyFetch, and then you just want to go into YouTube and look up whatever your subject is. You want to copy this YouTube video, load the material set. You can get either really detailed notes or summarized notes, flashcard sets, or practice tests. All of my classmates spent so much time manually creating these genetics flashcards, and there we go — they transcribed the entire video and gave me high-level overviews of each section. Okay, so here they generated my practice quiz. Best part is they have a live lecture function as well, so you can actually have the AI take notes for you and you can pay attention in class instead of focus on writing things down. If you guys give it a try, let me know what you guys think. Good night, I'm actually going to get some sleep now.",
     },
     blueprint: {
       hookFormula:
-        "Specific surprising result/time-saved hook (8–11s) ending with 'Let me show you' -> step-by-step screen walkthrough hitting 3 clear features -> casual friendly back-on-camera CTA and relaxed sign-off.",
+        "Specific surprising result/time-saved hook (8–11s) ending with 'Let me show you' -> step-by-step screen walkthrough hitting 3 clear features -> casual friendly voiceover CTA and relaxed sign-off.",
       demoCoachingTip:
-        "Show 2–3 clear steps on screen (input → magic output → favorite feature) and keep each screen moving every 4–6s, then cut back on camera for a warm personal sign-off.",
+        "Show 2–3 clear steps on screen (input → magic output → favorite feature) and keep each screen moving every 4–6s, then close with a warm personal sign-off line in the voiceover.",
       voiceSpeed: 1.05,
       deliveryStyle: "Proud, upbeat peer walkthrough with relaxed conversational pauses",
       avoidCopying:
@@ -317,11 +332,29 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
   "talking-sophia-designsthings": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
+    // Restored 2026-12-09 as 2-part Talk + Voice Demo (sandwich stays hidden): on camera 0–17.3s (speech to
+    // 16.7s, all in `hook`), laptop demo 17.3–32.9s, on-camera sign-off 32.9–40.4s merged into the demo voiceover
+    // (scene cuts verified frame by frame; the quick cuts inside the hook are same-room jump cuts).
+    scenePrompt:
+      "Dim warm indoor bedroom in evening light; close handheld selfie, long wavy brown hair, light grey lettered T-shirt, animated open-hand and finger-counting gestures near the face, quick same-spot jump cuts.",
+    cutMarkers: [
+      { label: "Hook", startSeconds: 0, endSeconds: 17.3 },
+      { label: "Demo", startSeconds: 17.3, endSeconds: 40.4 },
+    ],
+    blueprint: {
+      hookFormula:
+        "Provocative 'side hustle even a beginner can do' hook with a 'let me show you' promise -> step-by-step screen walkthrough of the tool -> payoff line and comment/follow CTA over the demo.",
+      demoCoachingTip:
+        "Show the 3 core steps on screen in order (idea -> build -> result) and keep each screen up for 4–6 seconds, ending on the payoff screen.",
+      voiceSpeed: 1.08,
+      deliveryStyle: "Fast, playful big-sister explainer with animated hand counting",
+      avoidCopying:
+        "Do not copy natively.dev, ChatGPT app ideas, App Store paywall income claims or '13 year olds' framing unless relevant to the user's product.",
+    },
     script: {
-      hook: "I just found a side hustle that 13 year olds are doing and printing. Even if you're a complete idiot, you can do this. Let me show you how they're doing it because it's ridiculously easy.",
-      demo: "First, make sure you save this video because I know you're not going to remember. Basically, you're going to make an app. And I know that sounds complicated, but there's an AI that will do it for you. So you just have to have the idea and that you can get from ChatGPT. So go to ChatGPT, get it to give you a list of app ideas. Pick the one that you like the best. Go to natively.dev. Just describe the app idea that you got from ChatGPT. Literally just wait like five minutes and it makes the entire app for you. You can test it and you can even put it on your phone with the QR code to actually use it for real. And then you can publish it to the App Store.",
-      outro: "Then if you add a paywall, you'll be able to make money every time someone downloads your app and then you're done. If you want me to show you how to add the paywall, comment, follow. And I'll do that in the next one.",
+      hook: "I just found a side hustle that 13 year olds are doing and printing. Even if you're a complete idiot, you can do this. Let me show you how they're doing it because it's ridiculously easy. First, make sure you save this video because I know you're not going to remember. Basically, you're going to make an app. And I know that sounds complicated, but there's an AI that will do it for you. So you just have to have the idea and that you can get from ChatGPT.",
+      demo: "So go to ChatGPT, get it to give you a list of app ideas. Pick the one that you like the best. Go to natively.dev. Just describe the app idea that you got from ChatGPT. Literally just wait like five minutes and it makes the entire app for you. You can test it and you can even put it on your phone with the QR code to actually use it for real. And then you can publish it to the App Store. Then if you add a paywall, you'll be able to make money every time someone downloads your app and then you're done. If you want me to show you how to add the paywall, comment, follow. And I'll do that in the next one.",
     },
   },
   "talking-emmgr4c3": {
@@ -349,22 +382,20 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
     },
   },
   "talking-katiemeidt8": {
-    workflowRecipe: "talking_head_sandwich",
+    workflowRecipe: "talking_head_demo",
     scenePrompt:
       "Seated at an indoor desk with a clear water cup and blue flavor squeeze bottle resting on the desk; steady desk-height framing, candid hot-take explainer energy with natural chest-height open-palm gestures.",
     cutMarkers: [
       { label: "Hook", startSeconds: 0, endSeconds: 26.3 },
-      { label: "Demo", startSeconds: 26.3, endSeconds: 61.8 },
-      { label: "CTA", startSeconds: 61.8, endSeconds: 65.5 },
+      { label: "Demo", startSeconds: 26.3, endSeconds: 65.5 },
     ],
     script: {
       hook: "Hot take, but kids are only using ChatGPT because the system has made school more about getting grades than actually learning. And that's why the education system is fricked. So if you're interested in learning, please ditch ChatGPT and switch it for something that doesn't actually give you brain rot. One that professors actually support because it builds your critical thinking instead of replacing it. So let me show you.",
-      demo: "Just go to this website and you're just going to upload your lecture slides right here. And this website is going to create beautiful organized notes for you to read. It has so many ways to test your knowledge. My personal favorite being multiple choice because if you get an answer wrong, you can go down here to correct answer explain and it explains to you the correct answer. If you're still having trouble, you can go up here to live chat box and put in any further questions that you have. Up here, it tells you what you don't know to what you do know. Tutor lessons is also great because when you go through it, basically just gives you a more in-depth explanation and asks you like to apply your knowledge.",
-      outro: "So save this video for later and follow me for more study tips.",
+      demo: "Just go to this website and you're just going to upload your lecture slides right here. And this website is going to create beautiful organized notes for you to read. It has so many ways to test your knowledge. My personal favorite being multiple choice because if you get an answer wrong, you can go down here to correct answer explain and it explains to you the correct answer. If you're still having trouble, you can go up here to live chat box and put in any further questions that you have. Up here, it tells you what you don't know to what you do know. Tutor lessons is also great because when you go through it, basically just gives you a more in-depth explanation and asks you like to apply your knowledge. So save this video for later and follow me for more study tips.",
     },
     blueprint: {
       hookFormula:
-        "Contrarian 'Hot take, but...' opinion contrasting the broken old way vs. the smarter alternative -> 'So let me show you' -> thorough guided demo tour pointing out 3–4 favorite screens -> crisp 4s save/follow CTA on camera.",
+        "Contrarian 'Hot take, but...' opinion contrasting the broken old way vs. the smarter alternative -> 'So let me show you' -> thorough guided demo tour pointing out 3–4 favorite screens -> crisp 4s save/follow CTA line in the voiceover.",
       demoCoachingTip:
         "Walk the viewer smoothly through 3–4 standout features in order — show each screen as you name it so a 25–35s demo stays engaging.",
       voiceSpeed: 1.04,
@@ -394,6 +425,32 @@ export const STATIC_TALKING_HEAD_FORMATS: Readonly<
       deliveryStyle: "Casual, urgent creator news-update delivery with expressive brows",
       avoidCopying:
         "Do not copy GPTZero, college AI-detection claims, ChatGPT cheating, or Writing Report UI unless relevant to the user's product.",
+    },
+  },
+  "talking-studywithsab": {
+    workflowRecipe: "talking_head_demo",
+    // Restored 2026-12-09 (was hidden with no replacement): kitchen-table talk 0–44.6s, then the
+    // demo voiceover from the selfie line through the tablet walkthrough to 60.8s. Script from the
+    // cross-checked whisper transcript in talking-head-transcripts.json.
+    scenePrompt:
+      "Seated at a kitchen table in bright indoor light with a low fixed tabletop phone angle; casual sweatshirt, hands working on a cutting board below the face, earnest motivational delivery to the lens.",
+    cutMarkers: [
+      { label: "Hook", startSeconds: 0, endSeconds: 44.6 },
+      { label: "Demo", startSeconds: 44.6, endSeconds: 60.8 },
+    ],
+    script: {
+      hook: "Aw, you're too tired to study? That's okay, totally fine. Just imagine in the future your ops become your boss. Imagine your kids looking at the menu prices in the restaurant. Just imagine the we regret to inform you email from your dream school. Imagine staying in your hometown forever because you couldn't afford to leave. Imagine wanting to buy something nice for your parents and never being able to, or even worse, your parents working every single day for the rest of their lives. Imagine all the countries you want to visit that you'll never be able to see in person. Imagine your kids showing up empty handed to their friend's birthday party just because you couldn't afford to buy a gift. Imagine all the people who supported you, believed in you, invested in you, watch you give up. If you don't want to lock in, that's fine, but you know who is? The ops. The ops are locking in. I get it, studying is difficult and time consuming, but you do not want to have regrets later in life. We're all going to be successful, so here's how I study in the most efficient way.",
+      demo: "Whenever I have an exam coming up, I go to this app, and then I just upload all my content that I need. It makes a study guide with whatever you upload, but I like to practice with active recall using the quizzes. And I basically just spam them until I've learned everything. You can customize the quizzes by topic or also by the way you're going to be tested. If you make it big one day, just remember this video.",
+    },
+    blueprint: {
+      hookFormula:
+        "Tough-love 'imagine if you don't' motivational montage (a run of vivid regret scenarios) while doing a simple everyday task -> 'so here's how I do it' pivot -> fast voiceover app walkthrough and a memorable sign-off line.",
+      demoCoachingTip:
+        "Start the demo on the upload or input step, then show the single feature you would use every day; keep the demo to about 15 seconds.",
+      voiceSpeed: 1.06,
+      deliveryStyle: "Earnest tough-love motivator, steady and direct while busy with a task",
+      avoidCopying:
+        "Do not copy the exam/'ops' regret lines, dream-school rejection or poverty scenarios word for word, or any study-app branding; adapt the motivational pattern to the user's audience.",
     },
   },
   "talking-mumtipswithginny": {

@@ -114,7 +114,6 @@
     },
     {
       "id": "talking-sophia-designsthings",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-sophia-designsthings.mp4",
       "title": "Indoor side-hustle story",
       "videoUrl": "/explore/talking-head-references/v1/talking-sophia-designsthings.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-sophia-designsthings.jpg",
@@ -142,7 +141,6 @@
     },
     {
       "id": "talking-websites-explainer",
-      "hookPreviewVideoUrl": "/explore/talking-head-references/v1/previews/hook-only/talking-websites-explainer.mp4",
       "title": "Three-websites explainer",
       "videoUrl": "/explore/talking-head-references/v1/talking-websites-explainer.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-websites-explainer.jpg",
@@ -184,6 +182,7 @@
       "id": "talking-studywithsab",
       "title": "Kitchen study explainer",
       "videoUrl": "/explore/talking-head-references/v1/talking-studywithsab.mp4",
+      "previewVideoUrl": "/explore/talking-head-references/v1/previews/talking-studywithsab-hook.mp4",
       "posterUrl": "/explore/talking-head-references/v1/talking-studywithsab.jpg",
       "durationSeconds": 60.767,
       "generationPrompt": "Keep the low tabletop view fixed. Begin from the apple and knife pose. Raise the knife slightly for the early beat, then set the blade onto the apple. The screen-right hand cuts down while the screen-left fingers steady and reposition the apple on the board. Continue small cuts with pauses to look back up at the lens. Gather the pieces low, then steady another wedge and resume short cuts. Near the last phrase look down at the blade, then tip the head and return to the lens. Finish with the knife low beside the wedge and the mouth slightly open in a focused explanation. Speak this line out loud: \"Aw, you're too tired to study? That's okay, totally fine. Just imagine in the future your ops become your boss. Imagine your kids looking at the menu prices in the restaurant. Just imagine the we regret to inform you email from your dream school. Imagine staying in your hometown forever because you couldn't afford to leave. Imagine wanting to buy something nice for your parents and never being able to, or even worse, your parents working every single day for the rest of their lives. Imagine all the countries you want to visit that you'll never be able to see in person. Imagine your kids showing up empty handed to their friend's birthday party just because you couldn't afford to buy a gift. Imagine all the people who supported you, believed in you, invested in you, watch you give up. If you don't want to lock in, that's fine, but you know who is? The ops. The ops are locking in. I get it, studying is difficult and time consuming, but you do not want to have regrets later in life. We're all going to be successful, so here's how I study in the most efficient way.\". Follow the user's own spoken message when they replace this line. If appearance images are attached, use them for the person's appearance. Keep this clip talking-head only: do not add the source's phone demonstration, app screens, captions, logos or watermarks.",

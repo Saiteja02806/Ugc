@@ -1,6 +1,13 @@
 # Explore context and UI decision record
 
 
+## 2026-12-09 — Five hidden Talking Head references restored (`UGC-LIB-20261209-TH-RESTORE-FIVE`, owner decision, deployed `dpl_4YH2c4xtEydP3uHceAQtbUJx4pPb`)
+
+- Owner reversed the November discovery removals for `talking-sophia-designsthings`, `talking-websites-explainer`, `talking-katiemeidt8`, `talking-studyfetchlauren` and the replacement-less `talking-studywithsab` after a frame review: the on-camera parts are recreatable and the screen parts are the user's own demo. `talking-mumtipswithginny`, `talking-sidghst`, `talking-car-story-full` stay hidden (intercut, phone-in-hand, or archived).
+- All five are 2-part **Talk + Voice Demo** (`talking_head_demo`) because `sandwich` / Demo + CTA stays hidden (see 2026-12-01): sophia, katie and lauren had their on-camera sign-off merged into the `demo` script, and their cut markers collapsed to `[Hook, Demo]`. New `talking-studywithsab` profile (scenes cut at 44.6s; script from the cross-checked whisper transcript). Sophia and websites now play the full video (the hook-only `hookPreviewVideoUrl` entries were removed from the catalog JSON; the hook-only files stay on disk).
+- `talking-studywithsab` card plays a hook-only preview (`previews/talking-studywithsab-hook.mp4`, 0–44.5s, demo removed per owner); its full source stays as `videoUrl`.
+- Static Talking Head discovery is now 16 cards (talking_head 2, silent_demo 4, voice_demo 10). The tests were updated to match.
+
 ## Talking Head desktop Step 2 is a right-panel tab (UGC-UI-20261209-TH-EDIT-TAB-AND-MORE, 2026-12-09)
 
 - Desktop (≥1024px) Talking Head: no step pills; Compose stays on the left; the right panel tabs are Viral library, Edit and schedule, More (Your videos, My photos, Saved clips). The Step 2 card is portaled into the Edit pane — one card, never duplicated, state kept.

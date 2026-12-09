@@ -27,10 +27,10 @@ import {
 } from "../worker/dist/lib/talking-head-auto-prompt.js";
 import { inferElevenLabsStabilityFromDeliveryStyle } from "../worker/dist/lib/talking-head-avatar-job.js";
 
-test("all 11 visible static Talking Head cards carry complete Viral Blueprints, cutMarkers, and clean visual-only scenePrompt", () => {
+test("all 16 visible static Talking Head cards carry complete Viral Blueprints, cutMarkers, and clean visual-only scenePrompt", () => {
   const allStatic = getTalkingHeadReferences();
   const visible = visibleTalkingHeadReferences(allStatic);
-  assert.equal(visible.length, 11);
+  assert.equal(visible.length, 16);
 
   for (const item of visible) {
     const profile = STATIC_TALKING_HEAD_FORMATS[item.id];

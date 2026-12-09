@@ -1518,3 +1518,32 @@ Audited all 171 local migrations in `supabase/migrations/` against live Supabase
 ### UGC-MCP-20261209-CLAUDE-CODEX-CONNECT-URL — 9 December 2026 IST — FIXED LOCALLY / CUTOVER OPEN
 
 USER REPORTED: no working connect path for Claude or Codex like `https://hooktrack.app/api/mcp`. CODE + LIVE CONFIRMED: `/connect-ai` copied `https://vidmake.io/mcp`, which returns 404 in production (website has no MCP_* env; `proxy.ts` also rewrites GET /mcp to the marketing page). The OAuth MCP at `https://mcp.getugcpilot.com/mcp` is live (health 200, 401 + `WWW-Authenticate` resource_metadata, protected-resource + AS metadata 200, DCR 201). Change: connect panel now uses `NEXT_PUBLIC_MCP_CONNECT_URL` falling back to the live legacy URL, Claude Code/Codex commands derive from it, Codex `~/.codex/config.toml` snippet added; new `/api/mcp` alias (+ `/.well-known/oauth-protected-resource/api/mcp`) that avoids the /mcp marketing collision, gated by the same `MCP_PROTOCOL_ON_WEBSITE` routing as /mcp. Verified locally: routing tests 3/3, eslint clean, `/api/mcp` 401 with WWW-Authenticate, discovery 200. NOT VERIFIED: full local OAuth sign-in and tools/list (needs a user sign-in); nothing deployed. Cutover to `https://vidmake.io/api/mcp` needs user-authorized Vercel env (MCP_PROTOCOL_ON_WEBSITE=true, MCP_PUBLIC_URL=https://vidmake.io/api/mcp, MCP_OAUTH_ISSUER=https://vidmake.io, NEXT_PUBLIC_MCP_CONNECT_URL) plus a website deploy. Blog pages still mention vidmake.io/mcp.
+
+### UGC-LIB-20261209-TH-RESTORE-FIVE — 9 December 2026 IST — DEPLOYED & VERIFIED ON PRODUCTION
+
+The user asked to restore five hidden Talking Head references: Indoor side-hustle story, Three-websites explainer, Kitchen study explainer, Warm desk story and Desk study explainer. Done in `lib/explore/talking-head-reference.ts` (hide lists), `lib/explore/talking-head-static-formats.ts` (2-part Talk + Voice Demo profiles, cut markers, blueprints, new studywithsab profile) and `lib/explore/talking-head-reference-catalog.json` (full-video playback for sophia and websites). Local: the talking-head test set is 55 pass / 3 fail, and the same 3 tests fail on the untouched baseline (16, 17 at the car-story-full check, 48). tsc and eslint are clean. NOT VERIFIED on www.getugcpilot.com / vidmake.io until deployed.
+
+Same request: for notbeen2 `New folder (10)` (`explore-paired-hook-457f2c213909e385e7ca9463`) the user asked to trim the demo and re-upload. The live GCS video and preview are already 3.97s (the hook only; the demo starts at 3.97s in the 12.37s original). No upload was made. Waiting for the user to confirm what should change.
+
+Update (9 December 2026): the user decided the Kitchen study explainer (`talking-studywithsab`) should show only its talking hook. Added `public/explore/talking-head-references/v1/previews/talking-studywithsab-hook.mp4`, which keeps 0–44.5s (ends on "here's how I study in the most efficient way") and removes the tablet demo; frames were checked. It is set as `previewVideoUrl`, and the full source stays as `videoUrl` for recreation. The user also confirmed that `New folder (10)` should be hook only; the live GCS copy is already 3.97s, so nothing was uploaded.
+
+Re-check (9 December 2026, user asked to look for broken parts). Corrected:
+- Sophia's hook script now holds everything said on camera before the 17.3s cut. Her speech runs to 16.7s ("…you can get from ChatGPT"); before this, those lines sat in the demo script.
+- Scene descriptions fixed against frames: Sophia has wavy brown hair and a grey lettered T-shirt; Websites opens with a raised finger beside the face, then an open hand; Kitchen study is in indoor light.
+- Removed the leftover "back on camera" sign-off guidance from Sophia, Lauren and Katie, which are now 2-part.
+- Kitchen study hook clip re-cut: the fade now starts after the last word (44.38s), and the bitrate matches the source (5.1 MB). 44.5s, plays in the browser.
+
+Checks:
+- Cut points re-measured by scene detection: Websites 2.73s, Sophia 17.27s, Lauren 11.5s, Katie 26.6s.
+- 202 Explore/reference test files (1,714 tests) give the same 162 failures with and without this change, so it adds no new failures.
+- Full tsc and eslint are clean.
+- Local public API serves the restored cards; all five media URLs respond.
+
+Known and accepted: talking-studywithsab has no specific auto-scene profile (website or worker), so it uses the generic profile that matches the starting photo.
+
+Release folder `.tmp/vidmake-release-20261209-th-restore/website` = live source dpl_Am8inozSam8Dh4CqEsebHGGEZ2cQ plus these 4 files only. Production deploy waits for user approval.
+
+Deploy (9 December 2026; user said "deploy"): `vercel deploy --prod` from `.tmp/vidmake-release-20261209-th-restore/website`. That folder was the previous live source (`dpl_Am8inozSam8Dh4CqEsebHGGEZ2cQ`, the onboarding-only release) plus these 4 files. Result: `dpl_4YH2c4xtEydP3uHceAQtbUJx4pPb` (`ugc-52q2xt3bu-ugcpilot.vercel.app`), Ready, serving vidmake.io. Website project only; no MCP build, no worker change, no migration. Not included (no approval yet): the classic-onboarding redirect fix and the clip-editor Step 1 leak fix.
+
+Signed-in production check on vidmake.io: `/api/explore/talking-head-references` returned 200 and all five cards, each `talking_head_demo`, no outro, cut markers as committed, Sophia's hook ending "…you can get from ChatGPT." All five playback URLs return 206. The Kitchen study card plays `previews/talking-studywithsab-hook.mp4`, which loads in the browser at 44.5s. VERIFIED.
+

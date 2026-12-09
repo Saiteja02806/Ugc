@@ -6,19 +6,20 @@ import { MOVED_TALKING_HEAD_TO_HOOK_IDS } from "./hook-vocal-reaction-references
 
 export type TalkingHeadReference = RecreateReference & { durationSeconds: number; generationPrompt: string; sourceSha256?: string };
 
-/** Discovery only: keep the packaged sources and saved-reference recovery intact. */
+/**
+ * Discovery only: keep the packaged sources and saved-reference recovery intact.
+ * 2026-12-09: owner restored talking-sophia-designsthings, talking-websites-explainer,
+ * talking-katiemeidt8 and talking-studyfetchlauren after a frame review found their
+ * on-camera sections recreatable (the screen sections are the user's own demo).
+ */
 export const REMOVED_TALKING_HEAD_DISCOVERY_IDS = new Set([
   "talking-mumtipswithginny",
   "talking-sidghst",
   "talking-car-story-full",
-  "talking-sophia-designsthings",
-  "talking-websites-explainer",
-  "talking-katiemeidt8",
-  "talking-studyfetchlauren",
 ]);
 
 export function visibleTalkingHeadReferences<T extends { id: string }>(items: T[]): T[] {
-  const replaced = new Set(["talking-discovery-full", "talking-bittenbyaturtle", "talking-carla-eatsss", "talking-taliameals", "talking-studywithsab"]);
+  const replaced = new Set(["talking-discovery-full", "talking-bittenbyaturtle", "talking-carla-eatsss", "talking-taliameals"]);
   return items.filter(item => !replaced.has(item.id) && !REMOVED_TALKING_HEAD_DISCOVERY_IDS.has(item.id) && !MOVED_TALKING_HEAD_TO_HOOK_IDS.has(item.id) && item.id !== "talking-outdoor-discovery" && item.id !== "talking-outdoor-reaction" && item.id !== "talking-car-story" && item.id !== "talking-room-explainer" && item.id !== "talking-discovery" && item.id !== "talking-surprised-story");
 }
 

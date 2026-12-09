@@ -9,9 +9,10 @@ const frames = JSON.parse(readFileSync("lib/explore/talking-head-frames.json", "
 const full = [["talking-car-story",48.5],["talking-room-explainer",42.027],["talking-discovery",43.838]];
 test("full Talking Head sources preserve duration, source links and archival recovery", () => {
   const visible = visibleTalkingHeadReferences(catalogue.items);
-  assert.equal(visible.length,18);
+  assert.equal(visible.length,16);
   assert.ok(catalogue.items.some(item => item.id === "talking-studywithsab"));
-  assert.ok(!visible.some(item => item.id === "talking-studywithsab"));
+  // 2026-12-09 (UGC-LIB-20261209 owner restore): restored as Talk + Voice Demo; it had no replacement.
+  assert.ok(visible.some(item => item.id === "talking-studywithsab"));
   for (const [id,duration] of full) {
     const original = catalogue.items.find(item => item.id === id);
     const replacement = catalogue.items.find(item => item.id === id+"-full");

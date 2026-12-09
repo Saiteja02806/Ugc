@@ -72,18 +72,15 @@ function buildTaggedVisibleItems() {
   });
 }
 
-test("all 11 visible static Talking Head references carry exact frame-verified format tags, scripts, and full-video playback", () => {
+test("all 16 visible static Talking Head references carry exact frame-verified format tags, scripts, and full-video playback", () => {
   const visible = visibleTalkingHeadReferences(catalogue.items);
-  assert.equal(visible.length, 11);
+  // 2026-12-09 (UGC-LIB-20261209 owner restore): 5 cards restored as 2-part Talk + Voice Demo.
+  assert.equal(visible.length, 16);
 
   const removedIds = [
     "talking-mumtipswithginny",
     "talking-sidghst",
     "talking-car-story-full",
-    "talking-sophia-designsthings",
-    "talking-websites-explainer",
-    "talking-katiemeidt8",
-    "talking-studyfetchlauren",
   ];
   for (const id of removedIds) {
     assert.equal(visible.some((item) => item.id === id), false, `${id} must stay hidden from Talking Head discovery`);
@@ -138,7 +135,7 @@ test("all 11 visible static Talking Head references carry exact frame-verified f
   assert.deepEqual(counts, {
     talking_head: 2,
     silent_demo: 4,
-    voice_demo: 5,
+    voice_demo: 10,
     demo_cta: 0,
     cutout: 0,
   });
@@ -184,7 +181,7 @@ test("all 11 visible static Talking Head references carry exact frame-verified f
   );
 });
 
-test("TalkingHeadReferences renders active format filter pills (hiding Talk + Demo + CTA), accurate card badges, and unlocks Recreate on all 11 tagged videos", () => {
+test("TalkingHeadReferences renders active format filter pills (hiding Talk + Demo + CTA), accurate card badges, and unlocks Recreate on all 16 tagged videos", () => {
   const jsx = (type, props) => ({ type, props });
   const { TalkingHeadReferences } = load("components/explore/talking-head-references.tsx", {
     react: { useState: (value) => [value, () => {}], useEffect: () => {} },
@@ -259,10 +256,10 @@ test("TalkingHeadReferences renders active format filter pills (hiding Talk + De
   const recreateButtons = allNodes.filter(
     (n) => n.type === "button" && n.props?.["data-reference-recreate"] !== undefined,
   );
-  assert.equal(recreateButtons.length, 11);
+  assert.equal(recreateButtons.length, 16);
   assert.ok(
     recreateButtons.every((btn) => btn.props.children[1]?.props.children === "Recreate"),
-    "All 11 tagged Talking Head videos should offer Recreate instead of Preview only",
+    "All 16 tagged Talking Head videos should offer Recreate instead of Preview only",
   );
 
   // Even if a historical talking_head_sandwich row is passed, demo_cta filter pill stays hidden.

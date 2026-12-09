@@ -50,7 +50,9 @@ test("retired Talking Head cards are hidden in both modes while archived saved r
   const retired = ["talking-outdoor-discovery", "talking-outdoor-reaction", "talking-surprised-story"];
   const expected = ["talking-warm-story", "talking-room-explainer-full", "talking-car-explainer", "talking-discovery-full", "talking-mug-story", "talking-emmgr4c3", "talking-tessam-bible", "talking-studywithsab", "talking-bittenbyaturtle", "talking-studywithsawyer", "talking-carla-eatsss", "talking-taliameals"];
   const replaced = new Set(["talking-discovery-full", "talking-bittenbyaturtle", "talking-carla-eatsss", "talking-taliameals", "talking-studywithsab"]);
-  const currentExpected = expected.filter(id => !replaced.has(id)).concat(["talking-discovery-hook-v2", "talking-bittenbyaturtle-hook-v2", "talking-kamile-kitchen-discovery", "talking-nicki-kitchen-reaction"]);
+  // 2026-12-09 (UGC-LIB-20261209 owner restore): sophia, websites, katie, lauren and studywithsab are visible again in catalogue order.
+  const currentExpected = ["talking-warm-story", "talking-room-explainer-full", "talking-car-explainer", "talking-mug-story", "talking-sophia-designsthings", "talking-emmgr4c3", "talking-tessam-bible", "talking-websites-explainer", "talking-katiemeidt8", "talking-studyfetchlauren", "talking-studywithsab", "talking-studywithsawyer", "talking-discovery-hook-v2", "talking-bittenbyaturtle-hook-v2", "talking-kamile-kitchen-discovery", "talking-nicki-kitchen-reaction"];
+  void expected; void replaced;
   const jsx = (type, props) => ({ type, props });
   let warmed = 0, chosen = 0;
   const { TalkingHeadReferences } = load("components/explore/talking-head-references.tsx", {
@@ -116,6 +118,10 @@ test("catalogue preserves archival clips and supplied additions, including full-
     if (item.id === "talking-mug-story") {
       assert.equal(item.previewVideoUrl, "/explore/talking-head-references/v1/previews/talking-mug-story-full.mp4");
       assert.ok(existsSync("public" + item.previewVideoUrl));
+    } else if (item.id === "talking-studywithsab") {
+      // 2026-12-09 owner decision: card shows only the 0–44.5s talking hook; the app demo is trimmed off.
+      assert.equal(item.previewVideoUrl, "/explore/talking-head-references/v1/previews/talking-studywithsab-hook.mp4");
+      assert.ok(statSync("public" + item.previewVideoUrl).size < statSync(sourcePath).size);
     } else if (existsSync(sourcePath) && statSync(sourcePath).size > 10 * 1024 ** 2) {
       assert.match(item.previewVideoUrl ?? "", /^\/explore\/talking-head-references\/v1\/previews\/talking-[a-z0-9-]+\.mp4$/);
       const previewPath = "public"+item.previewVideoUrl;
@@ -129,7 +135,7 @@ test("catalogue preserves archival clips and supplied additions, including full-
 
 test("all visible Talking Head discovery cards play without hook-only preview trims", () => {
   const long = visibleTalkingHeadReferences(catalogue.items).filter(item => item.durationSeconds > 4);
-  assert.equal(long.length, 8);
+  assert.equal(long.length, 13);
   for (const item of long) {
     const playback = recreateTypes.referencePlayback(item);
     assert.equal(item.hookPreviewVideoUrl, undefined, `${item.id} must play without hook-only trim`);

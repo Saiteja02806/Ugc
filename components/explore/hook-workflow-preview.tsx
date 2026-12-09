@@ -53,6 +53,7 @@ import type { HookStartingFrameSelection } from "@/lib/explore/hook-keyframe-cli
 import type { StartingFrameSelection } from "@/lib/explore/uploaded-starting-frame";
 import { hookStartingFrameSourceDuration, hookStartingFrameDefaultDuration, hookStartingFrameVideoDurations, isHookStartingFrameVideoModel } from "@/worker/src/lib/hook-starting-frame-video";
 import { ExploreStudioShell, WorkflowStepCard } from "@/components/explore/explore-studio-shell";
+import { ExploreScheduleSidebar } from "@/components/explore/explore-schedule-sidebar";
 import { ExploreLibraryRail, type ExploreLibraryTabId } from "@/components/explore/explore-library-rail";
 import { ExploreStagePreview } from "@/components/explore/explore-stage-preview";
 import { WorkflowFeedback } from "@/components/explore/workflow-feedback";
@@ -61,7 +62,8 @@ import { Button } from "@/components/ui/button";
 import { History, Volume2, VolumeX } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useAccountTimeZone } from "@/components/providers/account-timezone-provider";
 import { useWorkflowSession } from "@/components/explore/use-workflow-session";
 import { createWorkflowGenerationSettings, normalizeWorkflowGenerationSettings, type WorkflowGenerationSettings } from "@/lib/explore/workflow-generation-settings";
@@ -102,6 +104,37 @@ const WorkflowSchedulingPanel = dynamic(
 const WorkflowConnectedAccounts = dynamic(
   () => import("@/components/explore/workflow-connected-accounts").then((mod) => mod.WorkflowConnectedAccounts),
 );
+
+let editChunksPrefetched = false;
+let scheduleChunksPrefetched = false;
+
+// UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: desktop (≥1024px) Talking Head shows Step 2 as a right-panel tab.
+const DESKTOP_VIEWPORT_QUERY = "(min-width: 1024px)";
+function subscribeDesktopViewport(onChange: () => void) {
+  const media = window.matchMedia(DESKTOP_VIEWPORT_QUERY);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+const readDesktopViewport = () => window.matchMedia(DESKTOP_VIEWPORT_QUERY).matches;
+const readServerDesktopViewport = () => false;
+
+function prefetchEditStepChunks() {
+  if (editChunksPrefetched) return;
+  editChunksPrefetched = true;
+  void import("@/components/explore/workflow-edit-workspace").catch(() => { editChunksPrefetched = false; });
+  void import("@/components/explore/workflow-composition-panel").catch(() => undefined);
+  void import("@/components/explore/workflow-image-overlays-panel").catch(() => undefined);
+  void import("./workflow-block-strip").catch(() => undefined);
+}
+
+function prefetchScheduleStepChunks() {
+  if (scheduleChunksPrefetched) return;
+  scheduleChunksPrefetched = true;
+  void import("@/components/explore/workflow-scheduling-panel").catch(() => { scheduleChunksPrefetched = false; });
+  void import("@/components/explore/workflow-connected-accounts").catch(() => undefined);
+  void import("./pending-schedule-panel").catch(() => undefined);
+  void import("@/components/explore/workflow-edit-workspace").catch(() => undefined);
+}
 import { resolveWorkflowScheduleDraft, selectWorkflowAccount, workflowAccountSelectionError, workflowSelectedAccountIds, workflowSelectedPlatforms } from "@/lib/explore/workflow-scheduling-draft";
 const TalkingHeadResultReview = dynamic(
   () => import("@/components/explore/talking-head-result-review").then((mod) => mod.TalkingHeadResultReview),
@@ -120,7 +153,6 @@ import { WorkflowFinishingBoundary } from "@/components/explore/workflow-finishi
 import { TalkingHeadClipEditing } from "@/components/explore/talking-head-clip-editing";
 import { TalkingHeadScheduleActions, TalkingHeadScheduleSummary } from "@/components/explore/talking-head-schedule-review";
 import scheduleReview from "@/components/explore/workflow-schedule-review.module.css";
-import scheduleLayout from "@/components/explore/talking-head-schedule-preview.module.css";
 import studio from "@/components/explore/workflow-studio.module.css";
 import creation from "@/components/explore/workflow-creation.module.css";
 import { cn } from "@/lib/utils";
@@ -225,6 +257,28 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
     },
     [],
   );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      prefetchEditStepChunks();
+      prefetchScheduleStepChunks();
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warm, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(warm, 900);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const initialHasVideoView = Boolean(
     recovery.session.sourceAssetId ||
@@ -233,6 +287,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
       searchParams.get("hookJob"),
   );
   const [railTab, setRailTab] = useState<ExploreLibraryTabId>(initialHasVideoView ? "results" : "viral");
+  const isDesktopViewport = useSyncExternalStore(subscribeDesktopViewport, readDesktopViewport, readServerDesktopViewport);
+  const deskEditTab = !isCutoutWorkflow && isDesktopViewport;
+  const [editPaneSlot, setEditPaneSlot] = useState<HTMLDivElement | null>(null);
   const [scheduleDraft, setLocalScheduleDraft] = useState(recovery.session.scheduleDraft);
   const scheduleAccountError = workflowAccountSelectionError(scheduleDraft);
   const scheduleDraftRef = useRef(scheduleDraft);
@@ -2065,24 +2122,36 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
 
   function openAndJumpToStep(target: WorkflowSection) {
     changeSection(target);
-    setStepOpen({
-      create: target === "create",
-      edit: target === "edit",
-      schedule: target === "schedule",
-    });
+    if (target === "schedule" && !isCutoutWorkflow) {
+      setStepOpen(prev => ({
+        create: prev.create && !prev.edit,
+        edit: prev.edit || !prev.create,
+        schedule: true,
+      }));
+    } else {
+      setStepOpen({
+        create: target === "create",
+        edit: target === "edit",
+        schedule: target === "schedule",
+      });
+    }
     setDrawerOpen(false);
+  }
+
+  function closeScheduleSidebar() {
+    const fallback: WorkflowSection = stepOpen.edit || !stepOpen.create ? "edit" : "create";
+    changeSection(fallback);
+    setStepOpen({
+      create: fallback === "create",
+      edit: fallback === "edit",
+      schedule: false,
+    });
   }
 
   function handleJumpToStep(stepId: string) {
     const target: WorkflowSection =
       stepId === "step-schedule" ? "schedule" : stepId === "step-edit" ? "edit" : "create";
-    changeSection(target);
-    setStepOpen({
-      create: target === "create",
-      edit: target === "edit",
-      schedule: target === "schedule",
-    });
-    setDrawerOpen(false);
+    openAndJumpToStep(target);
   }
 
   function openHistoryPicker() {
@@ -2527,12 +2596,18 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         ? "Scheduled"
         : selectedPlatformLabels || undefined;
 
-      const activeStepId = section === "create" ? "step-create" : section === "edit" ? "step-edit" : "step-schedule";
-      const studioSteps = [
-        { id: "step-create", number: 1, label: "Compose", done: Boolean(clips.source) },
-        { id: "step-edit", number: 2, label: editTabLabel, done: Boolean(finish.output || hasDemoClip) },
-        { id: "step-schedule", number: 3, label: "Schedule", done: Boolean(finish.schedule.completed) },
-      ] as const;
+      const activeStepId = isCutoutWorkflow
+        ? (section === "create" ? "step-create" : "step-edit")
+        : (section === "create" || (section === "schedule" && stepOpen.create && !stepOpen.edit) ? "step-create" : "step-edit");
+      const studioSteps = isCutoutWorkflow
+        ? ([
+            { id: "step-create", number: 1, label: "Compose", done: Boolean(clips.source) },
+            { id: "step-edit", number: 2, label: "Edit & Schedule", done: Boolean(finish.schedule.completed) },
+          ] as const)
+        : ([
+            { id: "step-create", number: 1, label: "Compose", done: Boolean(clips.source) },
+            { id: "step-edit", number: 2, label: editTabLabel, done: Boolean(finish.output || hasDemoClip) },
+          ] as const);
 
       const triggerPrepareAndSchedule = () => {
         if (!backgroundScheduling && !finish.output && !finish.edit.disabled && !finish.edit.busy && !finish.edit.processing) {
@@ -2541,6 +2616,20 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
         openAndJumpToStep("schedule");
       };
 
+      // One guard/handler for the Talking Head Schedule video entry. Desktop shows it in the
+      // inspector footer (matching Hook video); below lg it stays beside the Your videos title.
+      // UGC-UI-20261209-TH-EDIT-TAB-AND-MORE fix 3: a disabled Schedule button says why.
+      const talkingHeadScheduleBlockedReason = !generationEnabled
+        ? "Sign in to schedule this video."
+        : !clips.source && !finish.output
+          ? "Add your hook video to schedule."
+          : null;
+      const renderTalkingHeadScheduleButton = (sizing: string) => (
+        <Button type="button" variant="neutral" className={cn(sizing, "font-semibold shadow-sm hover:shadow transition-shadow")} disabled={!generationEnabled || (!clips.source && !finish.output) || finish.edit.busy || finish.edit.processing} onClick={triggerPrepareAndSchedule}>{finish.edit.busy || finish.edit.processing ? "Preparing video…" : "Schedule video"}</Button>
+      );
+
+      // UGC-UI-20261209-TH-EDIT-TAB-AND-MORE fix 2: on the desktop Edit tab the left panel has no competing primary button.
+      const editTabOpen = deskEditTab && activeStepId === "step-edit";
       const step1Footer = (
         <div data-workflow-action className="flex w-full flex-col gap-2">
           {generateHint ? (
@@ -2549,7 +2638,11 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             </p>
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {createAction ? (
+            {createAction && editTabOpen ? (
+              <p data-edit-tab-compose-note className="m-0 w-full text-center text-xs leading-5 text-muted">
+                Editing on the right. Change your video here anytime.
+              </p>
+            ) : createAction ? (
               <Button
                 type="button"
                 disabled={createAction.disabled}
@@ -2582,6 +2675,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 aria-label={resolvedGenerateLabel}
                 aria-describedby="hook-preview-limits"
                 data-studio-cta="true"
+                variant={editTabOpen ? "outline" : undefined}
                 className={creation.primaryAction}
                 onClick={activeGeneration.onGenerate}
               >
@@ -2600,7 +2694,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 Generate video
               </Button>
             )}
-            {selection.mode === "generate" && source && !showTalkingHeadReview ? (
+            {selection.mode === "generate" && source && !showTalkingHeadReview && !editTabOpen ? (
               <Button
                 type="button"
                 variant="outline"
@@ -2740,7 +2834,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           </div>
         );
 
-      const schedulePanelActive = stepOpen.schedule || section === "schedule";
+      const cutoutCombinedOpen = isCutoutWorkflow && (stepOpen.edit || stepOpen.schedule || section === "edit" || section === "schedule");
+      const schedulePanelActive = isCutoutWorkflow ? cutoutCombinedOpen : (stepOpen.schedule || section === "schedule");
 
       const isAvatarBackgroundMode =
         isCutoutWorkflow || activeAvatarMode === "talk_demo" || activeAvatarMode === "sandwich";
@@ -2753,7 +2848,19 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
           drawerMode="all"
           viralLabel="Viral library"
           hideAudioTab
+          collapseSecondaryTabs={deskEditTab}
+          editTab={
+            deskEditTab
+              ? {
+                  label: "Edit and schedule",
+                  active: activeStepId === "step-edit",
+                  onSelect: () => handleJumpToStep("step-edit"),
+                  attachPane: setEditPaneSlot,
+                }
+              : undefined
+          }
           onTabChange={(next) => {
+            if (deskEditTab && section !== "create") changeSection("create");
             setRailTab(next);
             if (next === "viral") {
               setCreateView("references");
@@ -2798,6 +2905,17 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 }
               }}
               onRetry={() => { void references.query.refetch(); }}
+              onStartCutout={isCutoutWorkflow ? () => {
+                setDrawerOpen(false);
+                openAndJumpToStep("create");
+                // Bring the demo upload (or, once a demo is added, the script) into view and focus it;
+                // the file picker itself still opens only on the user's own click.
+                window.requestAnimationFrame(() => {
+                  const target = document.querySelector<HTMLElement>("[data-cutout-demo-upload]") ?? document.querySelector<HTMLElement>('textarea[name="talkingHeadSpokenScript"]');
+                  target?.scrollIntoView({ block: "center", behavior: "smooth" });
+                  target?.focus({ preventScroll: true });
+                });
+              } : undefined}
             />
           }
           resultsContent={railResultsContent}
@@ -3018,9 +3136,18 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             backLabel={clips.editing ? "Back to videos overview" : "Back to Explore"}
             fullFocus={clips.editing}
             topBarActions={topBarActions}
-            steps={studioSteps}
+            steps={deskEditTab ? undefined : studioSteps}
+            dockAllSteps={deskEditTab}
             activeStepId={activeStepId}
             onJumpToStep={handleJumpToStep}
+            onPrefetchStep={(stepId) => {
+              if (stepId === "step-edit") {
+                prefetchEditStepChunks();
+                if (isCutoutWorkflow) prefetchScheduleStepChunks();
+              } else if (stepId === "step-schedule") {
+                prefetchScheduleStepChunks();
+              }
+            }}
             stage={section === "create" && hasStagePreviewContent ? livingStage : undefined}
             compactStage={section === "create" && hasStagePreviewContent ? compactLivingStage : undefined}
             stageControls={section === "create" && hasStagePreviewContent ? livingStageControls : undefined}
@@ -3029,15 +3156,27 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             activeDrawerSection={railTab === "viral" ? "viral" : "library"}
             hasViralDrawer
             onOpenViralDrawer={() => {
+              if (!isCutoutWorkflow && schedulePanelActive) closeScheduleSidebar();
               setRailTab("viral");
               setCreateView("references");
               setShowGenerationResults(false);
             }}
             onOpenLibraryDrawer={() => {
+              if (!isCutoutWorkflow && schedulePanelActive) closeScheduleSidebar();
               if (railTab === "viral") {
                 setRailTab(run?.results.length || clips.source ? "results" : ownerId && !startingFrame ? "photos" : "videos");
               }
             }}
+            scheduleSidebarOpen={!isCutoutWorkflow && schedulePanelActive}
+            onToggleScheduleSidebar={
+              isCutoutWorkflow
+                ? undefined
+                : () => {
+                    if (schedulePanelActive) closeScheduleSidebar();
+                    else openAndJumpToStep("schedule");
+                  }
+            }
+            onPrefetchScheduleSidebar={isCutoutWorkflow ? undefined : prefetchScheduleStepChunks}
             library={libraryRail}
             libraryLabel={railTab === "viral" ? "Viral library" : "Your library"}
           >
@@ -3070,14 +3209,14 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
               data-focused-clip-editor
               className={
                 clips.editing
-                  ? "grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]"
+                  ? "grid min-w-0 grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(280px,360px)_minmax(0,1fr)]"
                   : "hidden"
               }
             >
-              <div className="min-w-0 rounded-2xl border border-border/75 bg-card">
+              <div className="min-w-0">
                 {clips.preview}
               </div>
-              <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/75 bg-card p-4">
+              <div data-inspector-sheet="true" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/80 bg-card p-5">
                 <div data-workflow-edit-actions className="flex flex-wrap items-center justify-end gap-2 pb-1">
                   {clips.actions}
                 </div>
@@ -3088,7 +3227,17 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
             </div>
 
             {/* 3 permanently mounted numbered step cards so scripts, uploads, polling, and drafts never reset. */}
-            <div className={clips.editing ? "hidden" : "flex min-w-0 flex-col gap-3.5"}>
+            <div
+              data-workflow-steps-stack
+              data-cutout-combined-edit-schedule={cutoutCombinedOpen ? "true" : undefined}
+              className={
+                clips.editing
+                  ? "hidden"
+                  : cutoutCombinedOpen
+                    ? "grid min-w-0 grid-cols-1 items-stretch gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(430px,500px)]"
+                    : "flex min-w-0 flex-col gap-3.5"
+              }
+            >
               <WorkflowStepCard
                 id="step-create"
                 stepNumber={1}
@@ -3096,7 +3245,7 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 subtitle={isCutoutWorkflow ? "Pick a cutout style, presenter, demo, and script" : "Choose a viral reference or build from scratch"}
                 summary={step1Summary}
                 done={Boolean(clips.source)}
-                open={stepOpen.create}
+                open={stepOpen.create || deskEditTab}
                 active={section === "create"}
                 onOpenChange={(open) => {
                   setStepOpen((prev) => ({ ...prev, create: open }));
@@ -3266,61 +3415,92 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 ) : null}
               </WorkflowStepCard>
 
+              {(() => {
+                const editCard = (
               <WorkflowStepCard
                 id="step-edit"
                 stepNumber={2}
-                title={singleClipMode ? "Edit, captions & music" : "Demo, captions & edit"}
-                subtitle={singleClipMode ? "Fine-tune trim, captions, background music, and pop-ups" : "Attach a demo clip, add captions, music, or pop-ups"}
+                title={isCutoutWorkflow ? "Edit & Schedule" : singleClipMode ? "Edit, captions & music" : "Demo, captions & edit"}
+                subtitle={isCutoutWorkflow ? "Review your cutout video, adjust optional music or pop-ups, and schedule right away" : singleClipMode ? "Fine-tune trim, captions, background music, and pop-ups" : "Attach a demo clip, add captions, music, or pop-ups"}
                 summary={step2Summary}
-                done={Boolean(finish.output || hasDemoClip)}
-                open={stepOpen.edit}
-                active={section === "edit"}
+                done={isCutoutWorkflow ? Boolean(finish.schedule.completed) : Boolean(finish.output || hasDemoClip)}
+                open={isCutoutWorkflow ? cutoutCombinedOpen : stepOpen.edit}
+                active={isCutoutWorkflow ? cutoutCombinedOpen : section === "edit"}
                 onOpenChange={(open) => {
                   setStepOpen((prev) => ({ ...prev, edit: open }));
                   if (open) changeSection("edit");
                 }}
                 footer={step2Footer}
               >
-                {editStepMounted || stepOpen.edit || section === "edit" || Boolean(clips.source || finish.output || hasDemoClip) ? (
-                  <div className={cn("grid min-w-0 grid-cols-1 items-start gap-6", isCutoutWorkflow && !clips.source && !finish.output && !sourcePreview ? "mx-auto w-full max-w-[560px]" : "lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]")}>
-                <div className={cn("min-w-0 lg:order-2", isCutoutWorkflow && !clips.source && !finish.output && !sourcePreview && "hidden")} style={{ containerName: "workflow-form", containerType: "inline-size" }}>
-                  <WorkflowCompositionPanel videoLabel="Talking head" singleClipMode={singleClipMode} alreadyHasBurnedCaptions={alreadyHasBurnedCaptions} hideDemoUploadCard hideSubtitles demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />} connected={generationEnabled} ownerId={ownerId} options={finish.options} onOptionsChange={finish.setOptions} backgroundMusic={finish.music} backgroundAudioSources={HOOK_BACKGROUND_AUDIO_SOURCES} captions={{ ...finish.captions,
+                {editStepMounted || stepOpen.edit || section === "edit" || cutoutCombinedOpen || Boolean(clips.source || finish.output || hasDemoClip) ? (() => {
+                  // UGC-UI-20261209-STEP2-EDITOR-LAYOUT (option A): Talking Head shows one final preview beside the
+                  // clip list, audio / pop-ups and Schedule. Cutout keeps its segment cards beside Schedule.
+                  const compositionPanel = <WorkflowCompositionPanel compactMusicWhenOff={deskEditTab} videoLabel="Talking head" singleClipMode={singleClipMode} alreadyHasBurnedCaptions={alreadyHasBurnedCaptions} hideDemoUploadCard hideSubtitles demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />} connected={generationEnabled} ownerId={ownerId} options={finish.options} onOptionsChange={finish.setOptions} backgroundMusic={finish.music} backgroundAudioSources={HOOK_BACKGROUND_AUDIO_SOURCES} captions={{ ...finish.captions,
                     onOpen: () => workspaceRef.current?.querySelectorAll<HTMLMediaElement>("audio, video").forEach(player => player.pause()),
                     preview: <WorkflowScheduleWorkspace captionReview rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} /> }}
                     demoFramingEnabled={false} demoFraming={currentFraming} demoFramingError={framingError} onDemoFramingChange={frame => setDemoFraming(frame ? { frame, aspect: outputAspect } : null)} editingBusy={finish.edit?.busy}
                     outputAspect={outputAspect} demoSourceTiles demoSoundDetails onChooseSavedDemo={() => setAssetTarget("demo")}
                     demo={{ ...demo, choose: chooseDemo, remove: removeDemo }} demoAudio={{ ...demoAudio, remove: removeDemoAudio }} demoAudioPlayback={demoAudioPlayback} onDemoAudioPlaybackChange={setDemoAudioPlayback}
-                    imageOverlaysSection={<WorkflowImageOverlaysPanel ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy || !clips.source} durationMs={totalSequenceDurationMs} playheadMs={previewTimeMs} overlays={imageOverlays} assetsById={extraAssets.assetsById} selectedIndex={selectedOverlayIndex} onSelectIndex={setSelectedOverlayIndex} onSeek={requestPreviewSeek} onChange={changeImageOverlays} onRegisterAsset={extraAssets.registerAsset} />} />
-                </div>
-                <div className="min-w-0 rounded-xl border border-border/65 bg-background/40 lg:order-1">
-                  <WorkflowEditWorkspace
-                    kind="hook"
-                    rawComposition
-                    singleClipMode={singleClipMode} singleClipLabel={singleClipLabel}
-                    scheduleAction={<Button type="button" variant="neutral" className="h-11 px-5 font-semibold shadow-sm hover:shadow transition-shadow" disabled={!generationEnabled || (!clips.source && !finish.output) || finish.edit.busy || finish.edit.processing} onClick={triggerPrepareAndSchedule}>{finish.edit.busy || finish.edit.processing ? "Preparing video…" : "Schedule video"}</Button>}
-                    openingPreview={clips.openingPreview}
-                    demoSegmentPreview={clips.demoPreview}
-                    demo={{ ...demo, choose: chooseDemo, remove: removeDemo }}
-                    demoAudio={demoAudio}
-                    generatedVideo={clips.source}
-                    sourcePreview={clips.source ? { name: clips.source.title, url: clips.source.url, duration: clips.source.durationSeconds } : sourcePreview}
-                    onChangeSource={() => openAndJumpToStep("create")}
-                    sourceActions={<><WorkflowClipSourceActions tone="neutral" label="hook video" triggerLabel={sourcePreview ? "Change" : undefined} disabled={openingReplacementPending || selection.busy || finish.edit.busy || clips.busy || Boolean(run?.busy)} onUpload={replaceOpening} onChooseAssets={() => { setReplacementError(null); setAssetTarget("opening"); }} onGenerate={() => { videoSelection.setMode("generate"); setCreateView("references"); setRailTab("viral"); openAndJumpToStep("create"); }} />{replacementError ? <p role="alert" className="w-full text-xs text-destructive">{replacementError}</p> : null}</>}
-                    demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset || clips.demoSource ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />}
-                    finishedVideo={finish.output}
-                    demoFraming={clips.demoFraming}
-                    demoPreview={clips.demoSource ? { name: clips.demoSource.title, url: clips.demoSource.url, duration: clips.demoSource.durationSeconds } : undefined}
-                    onEditSource={clips.openOpening ? () => { changeSection("edit"); clips.openOpening?.(); } : undefined}
-                    onEditDemo={clips.openDemo ? () => { changeSection("edit"); void clips.openDemo?.(); } : undefined}
-                    editingBusy={finish.edit.busy || clips.busy}
-                    sequenceStrip={Boolean(clips.source) ? <WorkflowBlockStrip ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy} hasOpening={Boolean(clips.source)} hasDemo={hasDemoClip} openingTitle={clips.source?.title} openingDurationSeconds={openingDurationMs / 1000} demoTitle={clips.demoSource?.title ?? demo.asset?.name} demoDurationSeconds={hasDemoClip ? demoDurationMs / 1000 : null} blocks={effectiveTimelineBlocks} assetsById={extraAssets.assetsById} onChange={changeTimelineBlocks} onRegisterAsset={extraAssets.registerAsset} /> : undefined}
-                    compositionPreview={finish.options.backgroundMusic || finish.options.subtitles || demoAudio.asset || Boolean(effectiveTimelineBlocks?.length) || imageOverlays.length > 0 ? <WorkflowScheduleWorkspace editingPreview rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} selectedImageOverlayIndex={selectedOverlayIndex} onSelectImageOverlay={setSelectedOverlayIndex} onImageOverlayMove={handleImageOverlayMove} onTimeChange={setPreviewTimeMs} seekRequest={seekRequest} /> : null}
-                  />
-                </div>
-                  </div>
-                ) : null}
+                    imageOverlaysSection={<WorkflowImageOverlaysPanel ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy || !clips.source} durationMs={totalSequenceDurationMs} playheadMs={previewTimeMs} overlays={imageOverlays} assetsById={extraAssets.assetsById} selectedIndex={selectedOverlayIndex} onSelectIndex={setSelectedOverlayIndex} onSeek={requestPreviewSeek} onChange={changeImageOverlays} onRegisterAsset={extraAssets.registerAsset} />} />;
+                  const editingComposition = <WorkflowScheduleWorkspace editingPreview rawComposition editTabLabel={editTabLabel} openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined} draft={scheduleDraft} source={clips.source} sourcePreview={sourcePreview} demoSource={clips.demoSource} demo={demo.asset} demoAudio={demoAudio.asset} demoAudioPlayback={demoAudioPlayback} openingPreview={clips.openingPreview} demoPreview={clips.demoPreview} demoFraming={clips.demoFraming} rawDemoFraming={currentFraming} options={finish.options} backgroundSource={finish.options.backgroundMusic ? finish.music.source : null} backgroundPlayback={finish.music.playback} captions={finish.captions.transcript} ownerId={ownerId} enabled={generationEnabled} previewDisabledReason={framingError ?? demoSelectionError ?? finish.music.selectionError} previewWarning={clips.error} blocks={effectiveTimelineBlocks} imageOverlays={activeImageOverlays} extraAssets={extraAssets.assetsById} selectedImageOverlayIndex={selectedOverlayIndex} onSelectImageOverlay={setSelectedOverlayIndex} onImageOverlayMove={handleImageOverlayMove} onTimeChange={setPreviewTimeMs} seekRequest={seekRequest} />;
+                  const hasCompositionExtras = finish.options.backgroundMusic || finish.options.subtitles || demoAudio.asset || Boolean(effectiveTimelineBlocks?.length) || imageOverlays.length > 0;
+                  const editWorkspace = (layout: { scheduleAction?: ReactNode; compositionPreview?: ReactNode; finalPreview?: ReactNode; editorPanel?: ReactNode }) => (
+                    <WorkflowEditWorkspace
+                      kind="hook"
+                      rawComposition
+                      singleClipMode={singleClipMode} singleClipLabel={singleClipLabel}
+                      hideScheduleAction={isCutoutWorkflow}
+                      {...layout}
+                      openingPreview={clips.openingPreview}
+                      demoSegmentPreview={clips.demoPreview}
+                      demo={{ ...demo, choose: chooseDemo, remove: removeDemo }}
+                      demoAudio={demoAudio}
+                      generatedVideo={clips.source}
+                      sourcePreview={clips.source ? { name: clips.source.title, url: clips.source.url, duration: clips.source.durationSeconds } : sourcePreview}
+                      onChangeSource={() => openAndJumpToStep("create")}
+                      sourceActions={<><WorkflowClipSourceActions tone="neutral" label="hook video" triggerLabel={sourcePreview ? "Change" : undefined} disabled={openingReplacementPending || selection.busy || finish.edit.busy || clips.busy || Boolean(run?.busy)} onUpload={replaceOpening} onChooseAssets={() => { setReplacementError(null); setAssetTarget("opening"); }} onGenerate={() => { videoSelection.setMode("generate"); setCreateView("references"); setRailTab("viral"); openAndJumpToStep("create"); }} />{replacementError ? <p role="alert" className="w-full text-xs text-destructive">{replacementError}</p> : null}</>}
+                      demoSourceActions={<WorkflowClipSourceActions tone="neutral" library="content" label="demo video" triggerLabel={demo.asset || clips.demoSource ? "Change" : undefined} disabled={finish.edit.busy || clips.busy} onUpload={chooseDemo} onChooseAssets={() => setAssetTarget("demo")} />}
+                      finishedVideo={finish.output}
+                      demoFraming={clips.demoFraming}
+                      demoPreview={clips.demoSource ? { name: clips.demoSource.title, url: clips.demoSource.url, duration: clips.demoSource.durationSeconds } : undefined}
+                      onEditSource={clips.openOpening ? () => { changeSection("edit"); clips.openOpening?.(); } : undefined}
+                      onEditDemo={clips.openDemo ? () => { changeSection("edit"); void clips.openDemo?.(); } : undefined}
+                      editingBusy={finish.edit.busy || clips.busy}
+                      sequenceStrip={Boolean(clips.source) ? <WorkflowBlockStrip ownerId={ownerId} connected={generationEnabled} disabled={finish.edit.busy || clips.busy} hasOpening={Boolean(clips.source)} hasDemo={hasDemoClip} openingTitle={clips.source?.title} openingDurationSeconds={openingDurationMs / 1000} demoTitle={clips.demoSource?.title ?? demo.asset?.name} demoDurationSeconds={hasDemoClip ? demoDurationMs / 1000 : null} blocks={effectiveTimelineBlocks} assetsById={extraAssets.assetsById} onChange={changeTimelineBlocks} onRegisterAsset={extraAssets.registerAsset} /> : undefined}
+                    />
+                  );
+                  if (!isCutoutWorkflow) return editWorkspace({
+                    finalPreview: clips.source || sourcePreview ? editingComposition : null,
+                    editorPanel: <div data-inspector-sheet="true" className="flex min-w-0 flex-col" style={{ containerName: "workflow-form", containerType: "inline-size" }}>
+                      <div className="px-5 pt-4"><h3 className="text-sm font-semibold text-foreground-strong">Audio &amp; pop-ups</h3></div>
+                      {compositionPanel}
+                      <div data-inspector-schedule-footer className="border-t border-border/60 px-5 py-4">{renderTalkingHeadScheduleButton("h-11 w-full")}{talkingHeadScheduleBlockedReason ? <p data-schedule-blocked-reason className="m-0 mt-2 text-center text-xs leading-4 text-muted">{talkingHeadScheduleBlockedReason}</p> : null}</div>
+                    </div>,
+                  });
+                  return (
+                    <div className="grid min-w-0 flex-1 grid-cols-1 items-stretch gap-5">
+                      <div data-inspector-sheet="true" className={cn("order-2 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card", !clips.source && !finish.output && !sourcePreview && "hidden")} style={{ containerName: "workflow-form", containerType: "inline-size" }}>
+                        <div className="border-b border-border/65 px-5 py-4">
+                          <h3 className="text-sm font-semibold text-foreground-strong">Audio &amp; pop-ups</h3>
+                          <p className="mt-0.5 text-xs text-muted">Optional background music and media overlays</p>
+                        </div>
+                        {compositionPanel}
+                      </div>
+                      <div className="flex min-w-0 flex-col">
+                        {editWorkspace({ scheduleAction: <div className="lg:hidden">{renderTalkingHeadScheduleButton("h-11 px-5")}</div>, compositionPreview: hasCompositionExtras ? editingComposition : null })}
+                      </div>
+                    </div>
+                  );
+                })() : null}
               </WorkflowStepCard>
+                );
+                // UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: same card (same React owner, state kept), shown in the
+                // right panel's "Edit and schedule" tab on desktop Talking Head; phones keep it inline.
+                return deskEditTab && editPaneSlot ? createPortal(editCard, editPaneSlot) : editCard;
+              })()}
 
+              {(() => {
+                const scheduleCard = (
               <WorkflowStepCard
                 id="step-schedule"
                 stepNumber={3}
@@ -3328,9 +3508,15 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 subtitle="Pick accounts, caption, and publish time"
                 summary={step3Summary}
                 done={Boolean(finish.schedule.completed)}
-                open={stepOpen.schedule}
-                active={section === "schedule"}
+                open={isCutoutWorkflow ? cutoutCombinedOpen : schedulePanelActive}
+                active={isCutoutWorkflow ? cutoutCombinedOpen : schedulePanelActive}
+                className={isCutoutWorkflow ? "flex flex-col" : undefined}
                 onOpenChange={(open) => {
+                  if (!isCutoutWorkflow) {
+                    if (open) openAndJumpToStep("schedule");
+                    else closeScheduleSidebar();
+                    return;
+                  }
                   setStepOpen((prev) => ({ ...prev, schedule: open }));
                   if (open) {
                     changeSection("schedule");
@@ -3344,11 +3530,10 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                     window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
                   }
                 }}
-                footer={<div ref={setScheduleActionsTarget} data-schedule-action-slot className="w-full" />}
               >
-                {scheduleStepMounted || stepOpen.schedule || section === "schedule" || Boolean(finish.pendingComposition || finish.schedule.completed) ? (
-                <div data-section="schedule" className={cn(scheduleReview.panel, scheduleLayout.shell)}>
-                  <div className="min-w-0 space-y-3">
+                {scheduleStepMounted || stepOpen.schedule || section === "schedule" || schedulePanelActive || Boolean(finish.pendingComposition || finish.schedule.completed) ? (
+                <div data-section="schedule" className={isCutoutWorkflow ? cn(scheduleReview.panel, "flex min-w-0 flex-1 flex-col") : cn(scheduleReview.panel, "flex min-w-0 flex-1 flex-col gap-4")}>
+                  <div data-cutout-schedule-sheet={isCutoutWorkflow ? "true" : undefined} className={isCutoutWorkflow ? "flex min-w-0 flex-1 flex-col space-y-2.5 rounded-2xl border border-border/80 bg-card px-5 py-4" : "flex min-w-0 flex-1 flex-col space-y-2.5"}>
                   {finish.pendingComposition && !finish.output && ownerId ? (
                     <PendingExploreSchedulePanel
                       owner={ownerId}
@@ -3360,7 +3545,8 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                       onChange={setScheduleDraft}
                       timezone={scheduleDraft.timezone ?? timezone ?? "UTC"}
                       active={schedulePanelActive}
-                      onBackToEdit={() => openAndJumpToStep("edit")}
+                      backLabel={isCutoutWorkflow ? "Back to Compose" : undefined}
+                      onBackToEdit={() => openAndJumpToStep(isCutoutWorkflow ? "create" : "edit")}
                     />
                   ) : (
                     <div>
@@ -3382,8 +3568,9 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                             prepareDisabled={Boolean(scheduleAccountError) || !clips.source}
                             enabled={generationEnabled}
                             publishNow={scheduleDraft.publishMode === "now" || (!scheduleDraft.publishMode && !scheduleDraft.date && !scheduleDraft.time)}
+                            backLabel={isCutoutWorkflow ? "Back to Compose" : undefined}
                             help={finish.output ? undefined : scheduleAccountError ?? (!clips.source ? (isCutoutWorkflow ? "Choose or generate a cutout video first." : "Choose or generate a talking-head video first.") : finish.edit.busy || finish.edit.processing ? "Preparing your final video. It will be scheduled when ready." : finish.edit.disabled ? finish.edit.message : "Choose your accounts and time, then click Post now.")}
-                            onBackToEdit={() => openAndJumpToStep("edit")}
+                            onBackToEdit={() => openAndJumpToStep(isCutoutWorkflow ? "create" : "edit")}
                           />
                         }
                         accountsControl={
@@ -3400,13 +3587,14 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                     </div>
                   )}
                   {!(finish.pendingComposition && !finish.output) ? <TalkingHeadScheduleSummary draft={scheduleDraft} timezone={scheduleDraft.timezone ?? timezone} /> : null}
+                  <div ref={setScheduleActionsTarget} data-schedule-action-slot className="w-full pt-2" />
                   </div>
-                  {schedulePanelActive ? (
-                    <div className="min-w-0 rounded-xl border border-border/65 bg-background/40 lg:sticky lg:top-3">
+                  {schedulePanelActive && !isCutoutWorkflow && Boolean(finish.output) ? (
+                    <div className="flex min-w-0 flex-col rounded-2xl border border-border/75 bg-card">
                       <WorkflowScheduleWorkspace
                         rawComposition
                         editTabLabel={editTabLabel}
-                        openingLabelOverride={isCutoutWorkflow ? "Cutout video" : undefined}
+                        openingLabelOverride={undefined}
                         draft={scheduleDraft}
                         finishedVideo={finish.output}
                         source={clips.source}
@@ -3437,6 +3625,17 @@ function RestoredHookWorkflowLayout({ workflowVariant, generationEnabled, ownerI
                 </div>
                 ) : null}
               </WorkflowStepCard>
+                );
+                return isCutoutWorkflow ? scheduleCard : (
+                  <ExploreScheduleSidebar
+                    open={schedulePanelActive}
+                    onOpenChange={(open) => { if (!open) closeScheduleSidebar(); }}
+                    title="Schedule video"
+                  >
+                    {scheduleCard}
+                  </ExploreScheduleSidebar>
+                );
+              })()}
             </div>
           </ExploreStudioShell>
 

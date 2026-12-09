@@ -38,14 +38,19 @@
   min-width: 0;
 }
 
+.stepActionSlot > div {
+  width: 100%;
+  min-width: 0;
+}
+
 .stepActionSlot :global(button[type="submit"]),
 .stepActionSlot :global([data-workflow-generate-action]) {
   width: 100%;
 }
 
 @media (min-width: 640px) {
-  .stepActionSlot :global(button[type="submit"]),
-  .stepActionSlot :global([data-workflow-generate-action]) {
+  .stepActionSlot:not([data-schedule-action-slot]) :global(button[type="submit"]),
+  .stepActionSlot:not([data-schedule-action-slot]) :global([data-workflow-generate-action]) {
     width: auto;
     min-width: 188px;
     padding-inline: 24px;
@@ -56,11 +61,15 @@
 .stepCreateBody {
   display: flex;
   flex-direction: column;
+  flex: 1 0 auto;
   gap: 12px;
   min-width: 0;
 }
 
 .stepCreateBody form[data-layout="workflow"] {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
   height: auto;
 }
 
@@ -69,9 +78,18 @@
   overflow: visible;
 }
 
-.stepCreateBody [data-workflow-design="classic"],
+.stepCreateBody [data-workflow-design="classic"] {
+  flex: 1 0 auto;
+}
+
 .stepCreateBody [data-workflow-design="classic"] > div {
   flex: none;
+}
+
+.stepCreateBody [data-workflow-design="classic"] > div:has([data-prompt-editor]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
 }
 
 .stepCreateBody [data-workflow-design="classic"] textarea::placeholder {
@@ -80,9 +98,10 @@
 }
 
 .stepCreateBody [data-workflow-design="classic"] textarea {
-  flex: none;
-  height: clamp(92px, calc(100dvh - 690px), 136px);
-  min-height: 92px;
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 152px;
+  max-height: 300px;
 }
 
 .stepCreateBody details:not([open]) {
@@ -95,7 +114,13 @@
   max-width: 480px;
 }
 
-.createControls,
+.createControls {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
 .editControls {
   min-width: 0;
 }
@@ -104,13 +129,65 @@
   padding: 0;
 }
 
-/* Step 2: Hook demo setup + clip overview + full-focus clip editor */
+/* Step 2: Hook demo setup + clip overview + full-focus clip editor (Option A Canvas + Single Inspector) */
+.hookEditWorkspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  min-width: 0;
+}
+
+@container studio-workflow (min-width: 960px) {
+  .hookEditWorkspace[data-editing="false"] {
+    grid-template-columns: minmax(0, 1.32fr) minmax(320px, 380px);
+    gap: 24px;
+    align-items: stretch;
+  }
+}
+
 .hookDemoSetup {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0;
   min-width: 0;
-  padding-bottom: 6px;
+  padding-bottom: 0;
+}
+
+.hookInspectorCol {
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 16px;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.hookInspectorHeader {
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.hookInspectorBody {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hookInspectorFooter {
+  margin-top: auto;
+  padding: 14px 20px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: var(--card);
+}
+
+.hookInspectorCol[hidden] {
+  display: none;
+}
+
+.hookInspectorCol .demoControls {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 16px 20px;
+  margin-top: 0;
 }
 
 .studioWorkspace[data-format="hook"][data-editing="true"] :global([data-step-card="step-create"]),
@@ -129,19 +206,21 @@
   display: none;
 }
 
-/* Step 2: Text on screen (wall_text) editor inside scrolling card */
+/* Step 2: Text on screen (wall_text) editor — Open Canvas stage + Single Inspector Sheet */
 .wallEditLayout {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  flex: 1 1 auto;
+  gap: 16px;
   min-width: 0;
 }
 
 .wallEditBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
+  gap: 20px;
+  align-items: stretch;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -149,55 +228,86 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
   min-width: 0;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: 12px;
-  background: var(--background);
+  padding: 4px 8px 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .wallEditPreview [data-clip-media] {
-  max-width: min(100%, 300px, calc(clamp(220px, 52dvh, 460px) * var(--clip-aspect)));
+  max-width: min(100%, 340px, calc(clamp(280px, 58dvh, 520px) * var(--clip-aspect)));
 }
 
-@container studio-workflow (min-width: 720px) {
+.wallInspectorSheet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 16px;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.wallInspectorControls {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wallInspectorFooter {
+  flex: none;
+  margin-top: auto;
+  padding: 14px 20px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: var(--card);
+}
+
+.wallInspectorFooter .clipActionContent {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.wallInspectorFooter .clipActionContent > p {
+  flex: none;
+  min-width: 0;
+  max-width: none;
+}
+
+@container studio-workflow (min-width: 820px) {
   .wallEditBody {
-    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.05fr) minmax(440px, 560px);
     gap: 28px;
   }
-
-  .wallEditPreview {
-    position: sticky;
-    top: 12px;
-    align-self: start;
-  }
 }
 
-/* Step 2: Slideshow editor — sticky stage + spacious 2-column inspector on 14"+ laptops */
+/* Step 2: Slideshow editor — Open Canvas stage + Single Inspector Sheet */
 .slideshowEditLayout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 20px;
   align-items: start;
+  flex: 1 1 auto;
   min-width: 0;
   width: 100%;
 }
 
 @container studio-workflow (min-width: 920px) {
   .slideshowEditLayout {
-    grid-template-columns: minmax(420px, 456px) minmax(0, 1fr);
-    gap: 24px;
-  }
-
-  .slideshowEditLayout > .slideshowEditPreview {
-    position: sticky;
-    top: 12px;
+    grid-template-columns: minmax(0, 1.08fr) minmax(410px, 490px);
+    gap: 28px;
   }
 }
 
 .slideshowEditLayout:has(> .slideshowEditInspector:empty) {
-  grid-template-columns: minmax(0, 560px);
-  justify-content: center;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 760px;
+  margin-inline: auto;
+  justify-content: stretch;
 }
 
 .slideshowEditInspector:empty {
@@ -210,10 +320,10 @@
   align-items: stretch;
   width: 100%;
   min-width: 0;
-  padding: 20px;
-  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  border-radius: 16px;
-  background: var(--card);
+  padding: 4px 8px 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .slideshowEditInspector {
@@ -223,17 +333,66 @@
   container: slideshow-inspector / inline-size;
 }
 
-/* Step 3: Schedule & publish (form + live final preview inside Step 3) */
+/* Reusable Schedule Sidebar inner body (single compact column, zero nested card box) */
+.scheduleSidebarBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+
+.scheduleSidebarForm {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.scheduleSidebarForm [aria-label="Post scheduling settings"] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.scheduleSidebarPreview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--card-muted) 35%, var(--card));
+  overflow: hidden;
+}
+
+.scheduleSidebarPreview:empty {
+  display: none;
+}
+
+/* Legacy fallback layout tokens retained for compatibility */
 .scheduleStepBody {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
+  gap: 20px;
+  align-items: stretch;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 1080px;
+  margin-inline: auto;
   min-width: 0;
 }
 
 .scheduleFormCol {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   min-width: 0;
+  padding: 16px 20px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 16px;
+  background: var(--card);
 }
 
 .scheduleFormCol [aria-label="Post scheduling settings"] {
@@ -244,11 +403,17 @@
 }
 
 .schedulePreviewCol {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  border-radius: 12px;
-  background: var(--background);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 16px;
+  background: var(--card);
   overflow: hidden;
+}
+
+.schedulePreviewCol > * {
+  flex: 1 1 auto;
 }
 
 .schedulePreviewCol:empty {
@@ -257,12 +422,8 @@
 
 @container studio-workflow (min-width: 720px) {
   .scheduleStepBody {
-    grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  }
-
-  .schedulePreviewCol {
-    position: sticky;
-    top: 12px;
+    grid-template-columns: minmax(420px, 490px) minmax(0, 1fr);
+    gap: 20px;
   }
 }
 
@@ -288,7 +449,7 @@
 .referenceGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 12px;
+  gap: 16px;
 }
 
 .referenceGrid > article {
@@ -439,10 +600,10 @@
 
 .clipStage[data-editing="true"] {
   gap: 14px;
-  padding: 16px;
-  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  border-radius: 14px;
-  background: var(--card);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .clipStage[data-editing="true"] .clipStageHeader {
@@ -462,10 +623,10 @@
 }
 
 .clipStage[data-editing="true"] .clipTools {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  padding: 20px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 16px;
+  background: var(--card);
 }
 
 .clipStage[data-editing="true"] [data-clip-tools-heading] {
@@ -521,10 +682,15 @@
 
 .clipPreviewCard {
   min-width: 0;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   border-radius: 14px;
-  background: var(--background);
+  background: transparent;
+}
+
+.clipPreviewCard[data-clip-empty="true"] {
+  border: 1px dashed color-mix(in srgb, var(--foreground) 16%, transparent);
+  background: color-mix(in srgb, var(--foreground) 2%, transparent);
 }
 
 .clipPreviewCard > section {
@@ -1309,5 +1475,256 @@
 @media (min-width: 900px) {
   .previewEditorColumns {
     grid-template-columns: minmax(260px, 0.4fr) minmax(0, 0.6fr);
+  }
+}
+
+/* UGC-UI-20261209-STEP2-EDITOR-LAYOUT (option A): Hook Step 2 overview is one combined
+   Hook → Demo preview beside a content-sized panel (clip rows, audio, Schedule video).
+   Clip cards keep their mounted video elements (they record size, duration and trim
+   defaults) and are restyled as rows; the full-focus clip editor is unchanged. */
+.step2PreviewSlot[hidden] {
+  display: none;
+}
+
+.step2Preview {
+  --step2-preview-height: clamp(300px, 62dvh, 560px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.step2Preview > header {
+  width: min(100%, calc(var(--step2-preview-height) * 9 / 16));
+}
+
+/* Doubled class: beats the shared preview's own `height: 100%` regardless of load order. */
+.step2Preview .step2Sequence.step2Sequence {
+  width: min(100%, calc(var(--step2-preview-height) * 9 / 16));
+  height: var(--step2-preview-height);
+}
+
+.step2Preview .step2Sequence > div:first-child {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.step2PreviewEmpty {
+  display: flex;
+  width: 100%;
+  height: 180px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px dashed color-mix(in srgb, var(--foreground) 16%, transparent);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.hookEditWorkspace[data-editing="false"] {
+  align-content: start;
+  row-gap: 0;
+}
+
+.hookEditWorkspace[data-editing="false"] > .clipStage:not([hidden]) {
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: var(--card);
+}
+
+.hookEditWorkspace[data-editing="false"] > .hookInspectorCol {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 0 0 16px 16px;
+}
+
+.hookEditWorkspace[data-editing="false"] > .hookInspectorCol > .hookInspectorHeader {
+  padding: 14px 16px 0;
+  border-bottom: 0;
+}
+
+.hookEditWorkspace[data-editing="false"] > .hookInspectorCol > .hookInspectorHeader > p {
+  display: none;
+}
+
+.hookEditWorkspace[data-editing="false"] > .hookInspectorCol .demoControls {
+  margin-top: 0;
+  padding: 8px 16px 4px;
+}
+
+.hookEditWorkspace[data-editing="false"] > .hookInspectorCol > .hookInspectorFooter {
+  padding: 12px 16px 16px;
+  border-top: 0;
+}
+
+.hookEditWorkspace[data-editing="false"] > .hookInspectorCol > .hookInspectorFooter > div > div,
+.hookEditWorkspace[data-editing="false"] > .hookInspectorCol > .hookInspectorFooter button:last-child {
+  width: 100%;
+}
+
+.hookEditWorkspace[data-editing="false"] > .step2PreviewSlot {
+  margin-bottom: 16px;
+}
+
+/* Clip rows */
+.clipEditorBody[data-editing="false"] .clipPreviewCard .clipCardActions button,
+.clipEditorBody[data-editing="false"] .emptyClipActions button {
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 12px;
+  font-size: 12px;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviews {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard {
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-areas: "media head actions" "media title actions";
+  align-items: center;
+  justify-items: start;
+  column-gap: 12px;
+  row-gap: 2px;
+  height: auto;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section > .clipPreviewHeading {
+  grid-area: head;
+  width: auto;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section > [data-clip-media] {
+  grid-area: media;
+  width: 40px;
+  max-width: 40px;
+  border-radius: 6px;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section > [role="group"][aria-label="Clip preview playback"] {
+  display: none;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section > p[title] {
+  grid-area: title;
+  text-align: left;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section > p:not([title]),
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section > .emptyClip {
+  grid-column: 1 / -1;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard > section > .clipCardActions {
+  grid-area: actions;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+
+.clipEditorBody[data-editing="false"] .clipPreviewCard[data-clip-empty="true"] {
+  display: block;
+}
+
+.clipEditorBody[data-editing="false"] .emptyClip {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
+  gap: 4px 12px;
+  min-height: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.clipEditorBody[data-editing="false"] .emptyClip .emptyClipTitle {
+  justify-content: flex-start;
+}
+
+.clipEditorBody[data-editing="false"] .emptyClip .emptyClipActions {
+  width: auto;
+  max-width: 240px;
+}
+
+.clipEditorBody[data-editing="false"] .emptyClip > [role="alert"] {
+  grid-column: 1 / -1;
+}
+
+@container clip-editor (max-width: 419px) {
+  .clipEditorBody[data-editing="false"] .clipPreviewCard > section,
+  .clipEditorBody[data-editing="false"] .emptyClip {
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-areas: "media head" "media title" "actions actions";
+  }
+
+  .clipEditorBody[data-editing="false"] .emptyClip .emptyClipActions {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: none;
+  }
+
+  .clipEditorBody[data-editing="false"] .clipPreviewCard > section > .clipCardActions {
+    justify-content: flex-start;
+  }
+}
+
+/* Wide: preview left, panel right, the pair centred. */
+@container studio-workflow (min-width: 960px) {
+  .hookEditWorkspace[data-editing="false"] {
+    grid-template-columns: auto minmax(360px, 500px);
+    grid-template-areas: "preview clips" "preview inspector" "preview rest";
+    grid-template-rows: auto auto 1fr;
+    justify-content: center;
+    align-items: start;
+    column-gap: 28px;
+  }
+
+  .hookEditWorkspace[data-editing="false"] > .step2PreviewSlot {
+    grid-area: preview;
+    width: calc(clamp(320px, 100dvh - 250px, 720px) * 9 / 16);
+    margin-bottom: 0;
+  }
+
+  .hookEditWorkspace[data-editing="false"] > .clipStage {
+    grid-area: clips;
+  }
+
+  .hookEditWorkspace[data-editing="false"] > .hookInspectorCol {
+    grid-area: inspector;
+  }
+
+  .hookEditWorkspace[data-editing="false"] .step2Preview {
+    --step2-preview-height: clamp(320px, 100dvh - 250px, 720px);
+  }
+
+  .hookEditWorkspace[data-editing="false"] .step2PreviewEmpty {
+    height: var(--step2-preview-height);
+  }
+}
+
+/* Touch screens keep the 40px targets from UGC-UI-20261209-EXPLORE-USABILITY-SIX (3). */
+@media (pointer: coarse) {
+  .clipEditorBody[data-editing="false"] .clipPreviewCard .clipCardActions button,
+  .clipEditorBody[data-editing="false"] .emptyClipActions button {
+    height: 40px;
+    min-height: 40px;
   }
 }

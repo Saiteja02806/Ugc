@@ -33,7 +33,7 @@
 textarea.field { resize: vertical; }
 .field:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .field:disabled { opacity: .6; }
-.sourceField { min-height: 84px; max-height: 160px; padding: 10px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 25%, transparent) transparent; }
+.sourceField { min-height: 128px; max-height: 240px; padding: 12px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 25%, transparent) transparent; }
 .remixFooter { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; gap: 8px 12px; }
 .context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .remixFooter .context { min-width: 0; flex: 1 1 180px; }
@@ -63,5 +63,7 @@ textarea.field { resize: vertical; }
 .generate.generate:hover, .overviewGenerate.overviewGenerate:hover { background: #dedbd7; color: #101014; }
 .context a { color: #f5f3f0; }
 
-.context a { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 6px 12px; border-radius: 10px; background: #f5f3f0; color: #101014; text-decoration: none; }
-.context a:hover { background: #dedbd7; }
+/* UGC-UI-20261209-STEP2-POLISH-TOP5: Review is a settings link, not the primary action.
+   A filled white pill here outranked the adjacent Generate remix button. */
+.context a { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 6px 4px; border-radius: 8px; background: transparent; color: var(--foreground); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--foreground) 35%, transparent); text-underline-offset: 3px; }
+.context a:hover { color: var(--foreground-strong); text-decoration-color: currentColor; }

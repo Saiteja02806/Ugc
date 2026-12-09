@@ -54,6 +54,7 @@ export function AiStudioComposer({
   prompt,
   secondaryActions,
   showPromptHint = true,
+  generateHint = null,
   settings,
   unifiedMaxWidthClassName,
   portalTarget,
@@ -99,6 +100,8 @@ export function AiStudioComposer({
   prompt: string;
   secondaryActions?: ReactNode;
   showPromptHint?: boolean;
+  /** Visible reason under a disabled Generate button (classic workflow layout). */
+  generateHint?: string | null;
   settings: ReactNode;
   unifiedMaxWidthClassName?: string;
   portalTarget?: HTMLElement | null;
@@ -182,7 +185,9 @@ export function AiStudioComposer({
   }
 
   if (layout === "workflow" && workflowDesign === "classic") {
+    const visibleGenerateHint = (generateDisabled || promptTooLong) && !isGenerating ? generateHint : null;
     const actions = <div className="space-y-2">
+      {visibleGenerateHint && !selectionOnly ? <p data-workflow-generate-hint aria-hidden="true" className="m-0 text-xs leading-4 text-muted">{visibleGenerateHint}</p> : null}
       <div hidden={selectionOnly}><Button variant="ghost" type="submit" form={formId} aria-label={generateLabel} aria-describedby={workflowFeedback ? workflowFeedbackId : undefined} disabled={generateDisabled || promptTooLong} className={`${creation.primaryAction} ${generateClass}`}>{isGenerating ? <><BlocksSpinner className="size-4" aria-hidden="true" />Generating…</> : generateLabel}</Button></div>
     </div>;
     const content = <form id={formId} data-layout="workflow" data-workflow-design="classic" noValidate onSubmit={onSubmit} className={creation.composer}>

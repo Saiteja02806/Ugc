@@ -29,7 +29,7 @@ export function useTalkingHeadReference({ ownerId, enabled, session, updateSessi
     queryKey: ["talking-head-references", ownerId],
     enabled: Boolean(ownerId && enabled),
     queryFn: ({ signal }) => fetchTalkingHeadReferences(signal, ownerId ?? undefined),
-    staleTime: 30 * 60_000,
+    staleTime: 2 * 60_000,
     gcTime: 60 * 60_000,
   });
   const hasStaleFreeTalkingHeadCache = Boolean(

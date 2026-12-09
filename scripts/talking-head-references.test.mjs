@@ -56,7 +56,7 @@ test("retired Talking Head cards are hidden in both modes while archived saved r
   const { TalkingHeadReferences } = load("components/explore/talking-head-references.tsx", {
     react: { useState: value => [value, () => {}], useEffect: () => {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "lucide-react": { RotateCcw: "rotate" },
+    "lucide-react": { RotateCcw: "rotate" }, "./cutout-empty-state": { CutoutEmptyState: "CutoutEmptyState" },
     "@/components/generation/use-ai-studio-access": { useAIStudioAccess: () => "pro" },
     "./reference-feed-upgrade": { useFullVideoReferenceFeed: () => ({ unlimited: true }), ReferenceFeedUpgrade: "upgrade" },
     "@/lib/explore/recreate-types": recreateTypes,

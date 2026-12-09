@@ -46,7 +46,7 @@ export function TalkingHeadClipEditing({ enabled, ownerId, source, sourcePreview
   clipTitle?: string;
 }) {
   const references = useQuery({ queryKey: ["recreate-references", 4, ownerId ?? "signed-out"],
-    enabled: enabled && Boolean(ownerId) && active, staleTime: 30 * 60_000, retry: 1,
+    enabled: enabled && Boolean(ownerId) && active, staleTime: 2 * 60_000, retry: 1,
     queryFn: ({ signal }) => fetchRecreateReferences(signal, ownerId ?? undefined) });
   const availableReferences = [...(references.data ?? []), ...(remixReferences ?? [])];
   const [requested, setRequested] = useState<{ target: "opening" | "demo"; key: string } | null>(null);

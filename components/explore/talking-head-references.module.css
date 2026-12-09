@@ -51,11 +51,11 @@
 @media (max-width: 480px) { .gallery { padding: 14px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
 
 /* Inside the ExploreStudioShell right panel: responsive 2 -> 3 -> 4 column viral grid. */
-.gallery[data-layout="rail"] { padding: 0; gap: 14px; height: auto; overflow-y: visible; }
-.gallery[data-layout="rail"] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.gallery[data-layout="rail"] { padding: 0; gap: 16px; height: auto; overflow-y: visible; }
+.gallery[data-layout="rail"] .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @container studio-library (min-width: 0px) {
-  .gallery { padding: 0; gap: 14px; height: auto; overflow-y: visible; }
-  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .gallery { padding: 0; gap: 16px; height: auto; overflow-y: visible; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 }
 @container studio-library (min-width: 560px) {
   .gallery[data-layout="rail"] .grid,
@@ -85,3 +85,9 @@
 .guestAction svg { width: 18px; height: 18px; }
 .guestPrimary { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; padding: 0 16px; background: var(--foreground-strong); color: var(--background); font-size: 14px; font-weight: 600; }
 .guestFooterAction { display: flex; width: 100%; align-items: center; justify-content: center; }
+
+/* Guest Edit/Demo and Schedule inside the studio shell (UGC-UI-20261209-EXPLORE-WIDE-UI-AUDIT):
+   the public forms are sized for a narrow column, so centre them in one card. */
+.guestStepCard { width: 100%; max-width: 720px; margin-inline: auto; gap: 16px; padding: 20px; border: 1px solid color-mix(in srgb, var(--border) 82%, transparent); border-radius: 18px; background: var(--card); }
+.guestStepFooter { display: flex; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+@media (max-width: 639px) { .guestStepCard { padding: 16px; border-radius: 14px; } }

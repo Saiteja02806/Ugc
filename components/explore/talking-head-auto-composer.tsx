@@ -2331,10 +2331,10 @@ export function TalkingHeadAutoComposer({
                   data-source-audio-mode="original_sound"
                   onClick={() => onSourceAudioModeChange!("original_sound")}
                   className={cn(
-                    "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2.5 font-medium transition-colors",
+                    "inline-flex h-7 items-center justify-center gap-1 rounded-md px-2.5 transition-colors",
                     isSourceAudioMotion
-                      ? "bg-card text-foreground-strong shadow-xs"
-                      : "text-muted hover:text-foreground",
+                      ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                      : "font-medium text-muted hover:text-foreground",
                   )}
                 >
                   <span>Original sound</span>
@@ -2351,10 +2351,10 @@ export function TalkingHeadAutoComposer({
                     onSourceAudioModeChange!("custom_script");
                   }}
                   className={cn(
-                    "inline-flex h-7 items-center justify-center rounded-md px-2.5 font-medium transition-colors",
+                    "inline-flex h-7 items-center justify-center rounded-md px-2.5 transition-colors",
                     !isSourceAudioMotion
-                      ? "bg-card text-foreground-strong shadow-xs"
-                      : "text-muted hover:text-foreground",
+                      ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                      : "font-medium text-muted hover:text-foreground",
                   )}
                 >
                   Custom script
@@ -2442,10 +2442,10 @@ export function TalkingHeadAutoComposer({
                 aria-pressed={selected}
                 onClick={() => onCutoutStyleChange(opt.id)}
                 className={cn(
-                  "rounded-[8px] px-2 py-1.5 font-medium transition-colors",
+                  "rounded-[8px] px-2 py-1.5 transition-colors",
                   selected
-                    ? "bg-card text-foreground-strong shadow-xs"
-                    : "text-muted hover:text-foreground",
+                    ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                    : "font-medium text-muted hover:text-foreground",
                 )}
               >
                 {opt.label}
@@ -2458,7 +2458,7 @@ export function TalkingHeadAutoComposer({
       {/* 2. Tactile Presenter Strip (Real face portrait tiles + compact inline Voice pill) */}
       <section aria-label="Influencer and voice references" className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Presenter</span>
+          <span className="text-sm font-medium text-foreground">Presenter</span>
           {isSourceAudioMotion ? null : isSilentReactionCutout ? (
             <div
               data-cutout-silent-reaction-row
@@ -2654,10 +2654,10 @@ export function TalkingHeadAutoComposer({
                       aria-pressed={selected}
                       onClick={() => onReactionDurationSecondsChange(sec)}
                       className={cn(
-                        "rounded px-1.5 py-0.5 font-medium tabular-nums transition-colors",
+                        "rounded px-1.5 py-0.5 tabular-nums transition-colors",
                         selected
-                          ? "bg-card text-foreground-strong shadow-xs"
-                          : "text-muted hover:text-foreground",
+                          ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                          : "font-medium text-muted hover:text-foreground",
                       )}
                     >
                       {sec}s
@@ -2878,7 +2878,7 @@ export function TalkingHeadAutoComposer({
       ) : (
       <div className={cn(creation.instructionsField, "gap-1.5")} data-talking-head-blueprint-generator>
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor={activeTextareaId} className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+          <label htmlFor={activeTextareaId} className="text-sm font-medium text-foreground">
             Script
           </label>
           {isCutoutWorkflow && onTargetDurationChange ? (
@@ -2896,10 +2896,10 @@ export function TalkingHeadAutoComposer({
                 title="Automatically matches your uploaded demo duration (10–30s)"
                 onClick={() => onTargetDurationChange(null)}
                 className={cn(
-                  "rounded px-1.5 py-0.5 font-medium transition-colors",
+                  "rounded px-1.5 py-0.5 transition-colors",
                   targetDurationPreference === null
-                    ? "bg-card text-foreground-strong shadow-xs"
-                    : "text-muted hover:text-foreground",
+                    ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                    : "font-medium text-muted hover:text-foreground",
                 )}
               >
                 Auto
@@ -3094,10 +3094,10 @@ export function TalkingHeadAutoComposer({
                       onActiveScriptPartChange?.(tab.id);
                     }}
                     className={cn(
-                      "inline-flex min-w-[82px] items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors",
+                      "inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium tabular-nums transition-colors",
                       idx > 0 && !selected && "border-l border-border/40",
                       selected
-                        ? "bg-foreground-strong text-background shadow-xs"
+                        ? "bg-foreground-strong font-semibold text-background shadow-xs"
                         : !tab.filled
                           ? "text-amber-500 hover:text-amber-400"
                           : "text-muted hover:text-foreground",
@@ -3136,10 +3136,10 @@ export function TalkingHeadAutoComposer({
                     aria-pressed={demoDurationSeconds === null}
                     onClick={() => onDemoDurationChange(null)}
                     className={cn(
-                      "rounded px-1.5 py-0.5 font-medium transition-colors",
+                      "rounded px-1.5 py-0.5 transition-colors",
                       demoDurationSeconds === null
-                        ? "bg-card text-foreground-strong shadow-xs"
-                        : "text-muted hover:text-foreground",
+                        ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                        : "font-medium text-muted hover:text-foreground",
                     )}
                   >
                     Auto
@@ -3593,7 +3593,7 @@ export function TalkingHeadAutoComposer({
           className="space-y-1.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <span className="whitespace-nowrap text-sm font-medium text-foreground">
               {activeAvatarMode === "cutout" ? "Background demo" : "App demo"}
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -3616,10 +3616,10 @@ export function TalkingHeadAutoComposer({
                       aria-pressed={demoAudioMode !== "original"}
                       onClick={() => onDemoAudioModeChange("voiceover")}
                       className={cn(
-                        "rounded px-2 py-0.5 font-medium transition-colors",
+                        "rounded px-2 py-0.5 transition-colors",
                         demoAudioMode !== "original"
-                          ? "bg-card text-foreground-strong shadow-xs"
-                          : "text-muted hover:text-foreground",
+                          ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                          : "font-medium text-muted hover:text-foreground",
                       )}
                     >
                       {isSilentReactionCutout ? "Off" : "AI voice"}
@@ -3633,10 +3633,10 @@ export function TalkingHeadAutoComposer({
                         onDemoAudioModeChange("original");
                       }}
                       className={cn(
-                        "rounded px-2 py-0.5 font-medium transition-colors",
+                        "rounded px-2 py-0.5 transition-colors",
                         demoAudioMode === "original"
-                          ? "bg-card text-foreground-strong shadow-xs"
-                          : "text-muted hover:text-foreground",
+                          ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                          : "font-medium text-muted hover:text-foreground",
                       )}
                     >
                       Use demo’s sound
@@ -3698,12 +3698,13 @@ export function TalkingHeadAutoComposer({
 
           {backgroundMedia.length === 0 ? (
             <>
-              <span data-talking-head-demo-required className="sr-only">
-                App demo media is required.
+              <span data-talking-head-demo-required className="block text-xs leading-4 text-muted">
+                Required · add at least one app demo video or screenshot.
               </span>
               <div className="inline-flex h-10 w-fit max-w-full items-center gap-2.5 rounded-[10px] border border-dashed border-border/80 bg-card-muted/35 px-3">
                 <button
                   type="button"
+                  data-cutout-demo-upload
                   disabled={disabled}
                   onClick={() => bgFileInputRef.current?.click()}
                   className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-foreground transition-colors hover:text-primary disabled:opacity-50"
@@ -4233,7 +4234,7 @@ export function TalkingHeadAutoComposer({
       <section aria-label="Video settings" className="space-y-2">
         {isCutoutWorkflow && !hideInlineCutoutPosition && onCutoutLayoutChange ? (
           <div className={cn(creation.settingField, "max-w-[360px]")} data-cutout-layout-picker>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Influencer position</span>
+            <span className="text-sm font-medium text-foreground">Influencer position</span>
             <AiStudioSettingSelect
               fieldLayout="classic"
               ariaLabel="Influencer position on screen"
@@ -4276,10 +4277,10 @@ export function TalkingHeadAutoComposer({
                       }
                     }}
                     className={cn(
-                      "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      "rounded-md px-2.5 py-1 text-xs transition-colors",
                       selected
-                        ? "bg-card text-foreground-strong shadow-xs"
-                        : "text-muted hover:text-foreground",
+                        ? "bg-foreground-strong font-semibold text-background shadow-xs"
+                        : "font-medium text-muted hover:text-foreground",
                     )}
                   >
                     {countOption === 1 ? "1 version" : "3 versions"}
@@ -4694,7 +4695,7 @@ export function TalkingHeadAutoComposer({
                         aria-pressed={selected}
                         onClick={() => onDeliveryStyleChange(selected ? "" : preset.value)}
                         className={cn(
-                          "rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition-colors",
+                          "rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
                           selected
                             ? "border-primary/60 bg-primary/10 text-primary"
                             : "border-border/70 bg-card text-muted hover:border-foreground/35 hover:text-foreground",

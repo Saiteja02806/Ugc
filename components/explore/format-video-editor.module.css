@@ -1,7 +1,16 @@
-.editorRoot { display: grid; min-width: 0; gap: 16px; align-items: start; container: clip-tools / inline-size; }
-.editorHeader { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; }
+.editorRoot { display: grid; min-width: 0; gap: 0; align-items: start; container: clip-tools / inline-size; }
+.editorRoot[data-wall-mode] { display: flex; flex-direction: column; align-items: stretch; flex: 1 1 auto; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+:global([data-wall-inspector-sheet="true"]) .editorActions { gap: 8px; }
+:global([data-wall-inspector-sheet="true"]) .editorActions .actionBar { flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; width: 100%; }
+:global([data-wall-inspector-sheet="true"]) .editorActions .actionBar button { height: 34px; min-height: 34px; padding-inline: 11px; font-size: 12px; }
+:global([data-wall-inspector-sheet="true"]) .editorActions .actionBar > button:first-child { margin-right: auto; }
+:global([data-wall-inspector-sheet="true"]) .editorActions .actionBar > .saveAction { margin-left: 0; }
+.editorHeader { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; }
+.editorRoot[data-wall-mode] .editorHeader { padding: 16px 20px 14px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
 .advancedEntry { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.editorRoot .controlGrid { display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.editorRoot[data-wall-mode] .advancedEntry { padding: 14px 20px; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.editorRoot .controlGrid { display: grid; width: 100%; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.editorRoot[data-wall-mode] .controlGrid { gap: 0; }
 .editorRoot .controlGrid > .textControlSection,
 .editorRoot .controlGrid > .utilityControlSection,
 .editorRoot .controlGrid > [data-editor-section="trim"] { grid-column: auto; grid-row: auto; min-width: 0; }
@@ -13,8 +22,10 @@
 .trimTimingFields input { width: 100%; min-width: 0; height: 34px; background: var(--card); padding: 6px 8px; }
 .trimSelection { margin: 0; color: var(--muted); font-size: 12px; }
 .trimSelection strong { margin-left: 4px; color: var(--foreground); }
-.textControlSection { min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
-.remixControlSection { min-width: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+.textControlSection { min-width: 0; padding: 14px 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); border-radius: 0; background: transparent; }
+.remixControlSection { min-width: 0; padding: 14px 0; border: 0; border-radius: 0; background: transparent; }
+.editorRoot[data-wall-mode] .textControlSection,
+.editorRoot[data-wall-mode] .remixControlSection { padding: 16px 20px; }
 .textControlSection :global(textarea[aria-label="Overlay text"]),
 .textControlSection :global(textarea[aria-label="Wall of text"]) { min-height: 96px; max-height: 180px; resize: vertical; }
 .textTiming { display: grid; width: fit-content; max-width: 100%; grid-template-columns: repeat(2, minmax(0, 104px)); gap: 10px; }
@@ -92,18 +103,32 @@
   .trimSection, .textControlSection, .remixControlSection, .stylePanel { padding: 12px; }
   .textTiming { grid-template-columns: repeat(2, minmax(0, 96px)); }
 }
-.editorRoot[data-wall-mode="text"] .controlGrid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.editorRoot[data-wall-mode="text"] .controlGrid,
+.editorRoot[data-wall-mode="text"][data-remix-priority="true"] .controlGrid,
+.editorRoot[data-wall-mode="text"][data-text-style-layout="wide"][data-remix-priority="true"] .controlGrid { grid-template-columns: minmax(0, 1fr); gap: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+.editorRoot[data-wall-mode="text"][data-wall-manual="false"] .remixControlSection { padding: 18px 20px; display: flex; flex-direction: column; flex: 1 1 auto; }
+.editorRoot[data-wall-mode="text"][data-wall-manual="false"] .remixControlSection :global([data-remix-text]),
+.editorRoot[data-wall-mode="text"][data-wall-manual="false"] .remixControlSection :global([data-remix-control]),
+.editorRoot[data-wall-mode="text"][data-wall-manual="false"] .remixControlSection :global([class*="flow"]) { display: flex; flex-direction: column; flex: 1 1 auto; }
+.editorRoot[data-wall-mode="text"][data-wall-manual="false"] .remixControlSection :global(label) { display: flex; flex-direction: column; flex: 1 1 auto; }
+.editorRoot[data-wall-mode="text"][data-wall-manual="false"] .remixControlSection :global(textarea) { flex: 1 1 auto; min-height: 156px; max-height: none; }
+.editorRoot[data-wall-mode="text"][data-wall-manual="true"] .manualTextSection :global(textarea) { min-height: 112px; }
+.editorRoot[data-wall-mode="text"] .advancedEntry { width: 100%; margin-top: auto; }
+.editorRoot[data-wall-mode] .utilityControlSection { padding: 14px 20px; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.editorRoot[data-wall-mode] .trimSection,
+.editorRoot[data-wall-mode] .stylePanel { border: 0; border-radius: 0; padding: 0; background: transparent; }
+.editorRoot[data-wall-mode] .trimSection { padding: 14px 20px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
 @container clip-tools (min-width: 720px) {
-  .editorRoot[data-wall-mode="text"][data-remix-priority="true"] .controlGrid,
-  .editorRoot[data-wall-mode="text"][data-text-style-layout="wide"][data-remix-priority="true"] .controlGrid {
+  .editorRoot[data-wall-mode="text"][data-wall-manual="true"][data-remix-priority="true"] .controlGrid,
+  .editorRoot[data-wall-mode="text"][data-wall-manual="true"][data-text-style-layout="wide"][data-remix-priority="true"] .controlGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
   }
-  .editorRoot[data-wall-mode="text"][data-remix-priority="true"] .controlGrid > .remixControlSection {
+  .editorRoot[data-wall-mode="text"][data-wall-manual="true"][data-remix-priority="true"] .controlGrid > .remixControlSection {
     grid-column: 1;
     grid-row: 1;
   }
-  .editorRoot[data-wall-mode="text"][data-remix-priority="true"] .controlGrid > .manualTextSection {
+  .editorRoot[data-wall-mode="text"][data-wall-manual="true"][data-remix-priority="true"] .controlGrid > .manualTextSection {
     grid-column: 2;
     grid-row: 1;
   }

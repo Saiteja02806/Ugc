@@ -73,7 +73,7 @@ export async function preloadExploreWorkflow({
       queryClient.prefetchQuery({
         queryKey: ["recreate-references", 4, ownerId, workflow],
         queryFn: ({ signal }) => fetchRecreateReferences(signal, ownerId, workflow),
-        staleTime: 30 * 60_000,
+        staleTime: 2 * 60_000,
         gcTime: 60 * 60_000,
         retry: false,
       }),
@@ -83,7 +83,7 @@ export async function preloadExploreWorkflow({
       queryClient.prefetchQuery({
         queryKey: ["talking-head-references", ownerId],
         queryFn: ({ signal }) => fetchTalkingHeadReferences(signal, ownerId),
-        staleTime: 30 * 60_000,
+        staleTime: 2 * 60_000,
         gcTime: 60 * 60_000,
         retry: false,
       }),

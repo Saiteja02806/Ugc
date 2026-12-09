@@ -56,7 +56,7 @@ export function SocialPlatformIcon({
   return (
     <svg
       aria-hidden="true"
-      className={cn("shrink-0 fill-[#111111]", className)}
+      className={cn("shrink-0 fill-[#111111] dark:fill-[#ededed]", className)}
       // This mark is taller than 24 units. Pad its complete bounds so its
       // lower curve is visible in both source buttons and scheduling tiles.
       viewBox="-1 -1 26 28"

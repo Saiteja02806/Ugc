@@ -26,9 +26,9 @@ async function authorized(owner: string, url: string, init?: RequestInit) {
 }
 
 /** Confirmation saves a durable render/schedule snapshot. Polling never POSTs. */
-export function PendingExploreSchedulePanel({ owner, scope, composition, draft, draftReady = true, onChange, timezone, active, onBackToEdit, onScheduled, actionsTarget }: {
+export function PendingExploreSchedulePanel({ owner, scope, composition, draft, draftReady = true, onChange, timezone, active, backLabel = "Back to Edit", onBackToEdit, onScheduled, actionsTarget }: {
   owner: string; scope: string; composition: ExploreScheduleComposition; draft: WorkflowScheduleDraft; draftReady?: boolean; onChange: (update: WorkflowScheduleDraftUpdate) => void;
-  timezone: string; active: boolean; onBackToEdit?: () => void;
+  timezone: string; active: boolean; backLabel?: string; onBackToEdit?: () => void;
   onScheduled?: () => void;
   actionsTarget?: HTMLElement | null;
 }) {
@@ -236,7 +236,7 @@ export function PendingExploreSchedulePanel({ owner, scope, composition, draft, 
     {composition.error && composition.retryLoad ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={composition.retryLoad}>Retry loading saved edits</Button> : null}
     {error ? <p role="alert" className="text-xs text-destructive">{error}{error.includes("Settings") ? <> <Link href="/settings#preferences" className="underline underline-offset-4">Open publishing defaults</Link></> : null}</p> : null}
     {ack && !error ? <p role="status" className="text-xs leading-5 text-muted">{ack} <Link href="/scheduling" className={styles.schedulingLink}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link></p> : null}
-    <div className={styles.actionRow}>{onBackToEdit ? <Button type="button" variant="outline" className={styles.backButton} disabled={busy} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />Back to Edit</Button> : <span />}
+    <div className={styles.actionRow}>{onBackToEdit ? <Button type="button" variant="outline" className={styles.backButton} disabled={busy} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />{backLabel}</Button> : <span />}
       <div className={styles.reviewAction}><div className={`${styles.actionHelp} ${styles.confirmation}`}><p role="status">{busy ? progress : actionHelp}</p>{confirmed ? <Link href="/scheduling" className={`${styles.schedulingLink} ${styles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link> : null}</div>
       <Button type="button" size="lg" className={styles.reviewButton} disabled={!restored || busy || !!composition.error || !composition.draft || !unresolved && !targets.length} onClick={() => void schedule()}>{busy ? "Scheduling…" : !confirmed && unresolved ? "Try again" : (draft.publishMode === "now" || !draft.publishMode && !draft.date && !draft.time) ? "Post now" : "Schedule post"}<ArrowRight size={16} aria-hidden="true" /></Button></div></div>
   </div>;

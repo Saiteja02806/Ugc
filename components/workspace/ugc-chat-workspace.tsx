@@ -1522,6 +1522,20 @@ export function ImageGenerationStudioPanel({
           Boolean(workflow && !recreateView?.referenceImageUrl && !recreateView?.referenceImageAssetId && !instructionReferences.length))) ||
           isGenerating || improvingPrompt || composerDraft.busy || Boolean(composerDraft.error) || missingScreenshot || recoveringJobs
         }
+        generateHint={workflow && !pendingSubmission ? (
+          // UGC-UI-20261209-EXPLORE-USABILITY-SIX (2): say why Generate is off, in the same order as generateDisabled.
+          recreateView?.preview ? "Local preview · generation is turned off here."
+          : generationLocked || hasInsufficientCredits ? composerMessage
+          : referenceUploadPending || selectingImage ? "Waiting for your images to finish uploading…"
+          : referenceUploadError ? "An image didn't upload. Remove it or try again."
+          : tooManySlides ? "Select up to 10 slides per version."
+          : tooManyReferences ? `Use up to ${MAX_IMAGE_REFERENCE_CONTEXT} reference images in total.`
+          : !prompt.trim() ? "Describe the slides you want to create."
+          : !recreateView?.referenceImageUrl && !recreateView?.referenceImageAssetId && !instructionReferences.length ? "Choose a slideshow reference or add an image."
+          : missingScreenshot ? "Your instructions mention a screenshot. Attach it to continue."
+          : composerDraft.error ? "Your draft couldn't be restored. Refresh the page to try again."
+          : null
+        ) : null}
         generateLabel={pendingSubmission ? "Recover saved request" : slideshowSlideCount ? `Generate ${outputCount} slide${outputCount === 1 ? "" : "s"}` : "Generate image"}
         generationLocked={generationLocked && !pendingSubmission}
         promptAttachmentControl={workflowFormat === "slideshow" ?

@@ -17,7 +17,7 @@ process.env.GCP_STORAGE_BUCKET ||= "ugcsaas-media";
 process.env.GCP_STORAGE_PUBLIC_BASE_URL ||= "https://storage.googleapis.com/ugcsaas-media";
 
 const jsx = (type, props) => ({ type, props });
-const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree === "object" ? [tree, ...nodes(tree.props?.children)] : [];
+const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree === "object" ? [tree, ...nodes(tree.props?.children), ...nodes(tree.props?.library), ...nodes(tree.props?.viralContent), ...nodes(tree.props?.footer)] : [];
 function load(file, imports, extra = {}) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, { exports, Response, require: key => { assert.ok(key in imports, key); return imports[key]; }, ...extra });
@@ -226,7 +226,8 @@ function galleryFixture(workflow, queryOverrides = {}) {
     "react/jsx-runtime": { jsx, jsxs: jsx }, "next/link": { __esModule: true, default: "Link" }, "lucide-react": { RotateCcw: "RotateCcw" },
     "@base-ui/react/tabs": { Tabs: { Root: "TabsRoot", Panel: "TabsPanel" } },
     "./public-workflow-sections": Object.fromEntries(["PublicCreateSection", "PublicEditSection", "PublicScheduleSection"].map(name => [name, name])),
-    "./workflow-section-navigation": { WorkflowSectionNavigation: "WorkflowSectionNavigation" },
+    "./explore-studio-shell": { ExploreStudioShell: "ExploreStudioShell", WorkflowStepCard: "WorkflowStepCard" },
+    "./explore-library-rail": { ExploreLibraryRail: "ExploreLibraryRail" },
     "@tanstack/react-query": { useQuery: value => { options = value; return { data: queryOverrides.data ?? [], isPending: false, isError: false, refetch: () => retry++, ...queryOverrides }; } },
     "./recreate-workspace": Object.fromEntries(["ReferenceCard", "ReferencePreviewDialog", "ReferenceGridSkeleton", "LoadError", "FilterMenu"].map(name => [name, name])),
     "@/lib/explore/recreate-types": types, "@/lib/explore/video-reference-feed": feed, "@/lib/explore/public-reference-preview": publicFeed,
@@ -289,32 +290,38 @@ test("guest taste stays separate from the signed-in ten-plus-upgrade feed", () =
   }
 });
 
-test("every public workflow shows its own section navigation and matching sign-in panels", () => {
+test("every public workflow uses the signed-in studio frame with matching sign-in sections", () => {
+  // UGC-UI-20261209-EXPLORE-WIDE-UI-AUDIT: guests get the same studio shell as signed-in users,
+  // but every section is still a guest-safe public section and every action goes to sign-in.
   for (const workflow of publicFeed.PUBLIC_REFERENCE_WORKFLOWS) {
     for (const state of [{}, { isPending: true }, { isError: true }]) {
       const tree = galleryFixture(workflow, state).render();
-      const sidebar = nodes(tree).find(node => node.type === "aside");
-      assert.ok(sidebar);
-      assert.equal(tree.props.defaultValue, "create");
-      const navigation = nodes(sidebar).find(node => node.type === "WorkflowSectionNavigation");
-      const editValue = workflow === "hook" ? "demo" : "edit";
-      const editLabel = { hook: "Demo", talking_head: "Demo", wall_text: "Edit", slideshow: "Edit slides" }[workflow];
-      assert.equal(navigation.props.editLabel, editLabel);
-      assert.equal(navigation.props.editValue, editValue);
-      assert.equal(navigation.props.presentation, "panel");
-      assert.equal(navigation.props.hideSchedule, undefined);
-      const panels = nodes(sidebar).filter(node => node.type === "TabsPanel");
-      assert.deepEqual(Array.from(panels, panel => panel.props.value), ["create", editValue, "schedule"]);
-      // Each panel keeps its section inside the shared control-content wrapper, with a pinned sign-in footer.
+      assert.equal(tree.type, "ExploreStudioShell");
+      assert.equal(tree.props.activeFormat, workflow);
+      assert.equal(tree.props.activeStepId, "step-create");
+      const stepTwo = { hook: "Demo & Edit", talking_head: "Demo", wall_text: "Edit", slideshow: "Edit" }[workflow];
+      assert.deepEqual(Array.from(tree.props.steps, step => step.label), ["Compose", stepTwo], "same step names as the signed-in studio");
+      assert.equal(tree.props.hasLibraryDrawer, false, "guests have no personal library drawer");
+      assert.equal(typeof tree.props.onToggleScheduleSidebar, "function");
+      const rail = tree.props.library;
+      assert.equal(rail.type, "ExploreLibraryRail");
+      assert.equal(rail.props.ownerId, null, "the rail never loads private media for guests");
+      assert.equal(rail.props.hidePhotosTab && rail.props.hideVideosTab && rail.props.hideAudioTab, true);
+      assert.equal(rail.props.resultsContent, undefined);
+      const region = nodes(tree).find(node => node.props?.["data-guest-workflow"] !== undefined);
+      assert.ok(region);
+      const cards = nodes(region).filter(node => node.type === "WorkflowStepCard");
+      // All three sections stay mounted; only the active one is open.
+      assert.deepEqual(cards.map(card => card.props.id), ["step-create", "step-edit", "step-schedule"]);
+      assert.deepEqual(cards.map(card => card.props.open), [true, false, false]);
       const expectedSections = ["PublicCreateSection", "PublicEditSection", "PublicScheduleSection"];
-      assert.deepEqual(panels.map((panel, index) => nodes(panel).find(node => node.type === expectedSections[index])?.type), expectedSections);
-      assert.ok(panels.every(panel => nodes(panel).every(node => node.props?.workflow === undefined || node.props.workflow === workflow)));
-      for (const panel of panels) {
-        assert.equal(panel.props.keepMounted, true);
-        const footer = nodes(panel).find(node => node.type === "footer");
-        assert.ok(footer, "panel has a pinned footer");
+      assert.deepEqual(cards.map((card, index) => nodes(card).find(node => node.type === expectedSections[index])?.type), expectedSections);
+      assert.ok(cards.every(card => nodes(card).every(node => node.props?.workflow === undefined || node.props.workflow === workflow)));
+      for (const [index, card] of cards.entries()) {
+        const footer = index === 0 ? card.props.footer : nodes(card).find(node => node.type === "footer");
+        assert.ok(footer, "each section has a sign-in footer");
         const action = nodes(footer).find(node => node.type === "Link");
-        if (workflow === "talking_head" && panel.props.value === editValue) {
+        if (workflow === "talking_head" && index === 1) {
           assert.equal(action, undefined);
           assert.ok(nodes(footer).some(node => node.type === "button" && node.props.disabled));
         } else assert.equal(action.props.href, "/sign-in");

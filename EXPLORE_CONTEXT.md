@@ -1,5 +1,44 @@
 # Explore context and UI decision record
 
+
+## Talking Head desktop Step 2 is a right-panel tab (UGC-UI-20261209-TH-EDIT-TAB-AND-MORE, 2026-12-09)
+
+- Desktop (≥1024px) Talking Head: no step pills; Compose stays on the left; the right panel tabs are Viral library, Edit and schedule, More (Your videos, My photos, Saved clips). The Step 2 card is portaled into the Edit pane — one card, never duplicated, state kept.
+- Phones and Cutout keep the step layout. Hook, Text on screen and Slideshow are unchanged until the user approves rolling this out.
+
+## 2026-12-09 — Step 2 editor layout for Hook and Talking Head (`UGC-UI-20261209-STEP2-EDITOR-LAYOUT`, option A, local)
+
+- User decision (after rejecting the tall "Audio & mix" inspector and a bottom audio bar): Hook and Talking Head Step 2 overview = **one final-video preview** beside a **content-sized panel**: clip rows (thumbnail, name, duration, Edit / Change / Remove, or Upload when empty), then audio (Hook "Audio"; Talking Head "Audio & pop-ups": Background music, Music options, Media pop-ups), then **Schedule video** at the bottom. Supersedes the 2026-12-09 POLISH-TOP5 Talking Head placement (desktop inspector footer + phone title slot) and the "Hook inspector intentionally full-height" note.
+- Hook: `format-demo-section.tsx` portals the same `WorkflowSequencePreview` (Hook → Demo segments, reference/background music, disabled reason, warning) into `format-workspace.tsx` `data-step2-preview-slot`; it is active only on the overview, never while a clip editor is open. The clip cards stay mounted (their `<video>` records natural size, duration and trim defaults) and are restyled as rows in `format-workspace.module.css`; the full-focus clip editor is unchanged.
+- Talking Head: `WorkflowEditWorkspace` renders the editor layout only when given `editorPanel`; its preview is the existing `WorkflowScheduleWorkspace editingPreview` (clips, music, pop-ups, captions), now always shown in that slot. Cutout keeps the segment cards beside its Schedule card, and the old Combined preview rule (only with extras) stays there.
+- Wide (Hook: `@container studio-workflow` ≥960px; Talking Head: `@container edit-workspace` ≥880px): preview left, panel right, pair centred. Narrower: preview above the panel. Empty preview is 180px tall on one column. Row buttons are 32px with a mouse, 40px on touch screens.
+- Recurring mistake: do not fill empty space by stretching boxes or moving it into another band; size panels to their content.
+
+## 2026-12-09 — Studio-wide button text and short-laptop Compose (UGC-UI-20261209-EXPLORE-WIDE-UI-AUDIT)
+
+- The `font: revert-layer` fix for the unlayered global `button { font: inherit }` now covers the whole Explore studio shell (`:where(.shell) button:not(input)`), not just Edit/Schedule. Button text sizes come from each button's own utilities; do not reintroduce per-pane scoping.
+- On docked desktop with viewport height ≤800px, Compose chrome is tightened (gaps, 40px preview thumbnail, 72px presenter tiles, ~105px reference tiles, 128px textarea minimum) so the main writing box stays visible above the sticky Generate footer on 14-inch laptops. Taller screens and mobile are unchanged.
+- Hook / Text on screen "Your videos" active-clip card: preview (up to 440px) beside title and actions; Edit in Step 2 is natural width, not a full-width bar.
+- Signed-out guests on the four public routes use the same `ExploreStudioShell` frame as signed-in users (supersedes the November guest tab layout in `UGC-UI-20261113-GUEST-*`). Guest safety is unchanged: the boundary still mounts only `PublicReferenceGallery`, sections are the public ones, the rail gets `ownerId={null}` with only the Viral tab, the shell hides its Library button (`hasLibraryDrawer={false}`), card taste and Sign in gate are unchanged. Step 2 uses the signed-in names (Demo & Edit / Demo / Edit / Edit). Guest Edit/Demo and Schedule are shown in a centred 720px card.
+- Cutout empty reference list (unlocked, nothing to show) uses `components/explore/cutout-empty-state.tsx`: cover video, "How Cutout works" steps and an "Upload your app demo" button that returns to Compose and focuses `[data-cutout-demo-upload]`; it never opens the file picker itself. The free-user Cutout lock panel is separate and unchanged.
+
+## 2026-12-09 Step 2 polish: control text size, schedule-entry style, Talking Head Schedule placement, Text on screen footer, Compose labels (`UGC-UI-20261209-STEP2-POLISH-TOP5`, local)
+
+- User request ("fix top 5") after a UI quality review of the Option A Step 2 screens.
+- **Button text size:** `app/globals.css` has an unlayered `button { font: inherit }` that beats Tailwind's layered `text-*` utilities. Inside Edit/Schedule phase panes buttons use `font: revert-layer` at (0,0,2) specificity, so their own utilities apply and component module rules still win. Do not raise that selector's specificity, and do not change the global rule without an app-wide visual review.
+- **Button roles:** white `neutral` = the screen's step forward into scheduling (Schedule video, Save & review post on Hook, Talking Head, Text on screen and now Slideshows). Blue `default` = commit actions (Generate video, Post now / Schedule post). Business-context "Review" is a text link, never a filled pill next to Generate remix.
+- **Talking Head Schedule video:** desktop shows it at the foot of the Audio & pop-ups inspector (as Hook does); below lg it stays beside the Your videos title. One helper owns guards, handler and label.
+- **Hook inspector height:** intentionally full-height (half-height cards rule). Its empty middle is a known trade-off and needs a user decision before it changes.
+- **Text on screen footer:** "Add your text on screen before saving." appears only after a save attempt. Back to Compose · Save edits · one white forward action ("Save & review post" until saved, then "Schedule video").
+- **Labels:** returns to step 1 say "Back to Compose" everywhere.
+- Local verification only (see clear.md). Hosted deploy and signed-in live check NOT VERIFIED.
+
+## 2026-12-09 Step 2 Option A (Calm Dark Canvas + Single Inspector) & Cutout Platform Icons (`UGC-UI-20261209-OPTION-A-STEP2-SINGLE-INSPECTOR-AND-CUTOUT-ICONS`)
+
+- Explicit user approval (`option-a-step2-slideshows.png`, `option-a-step2-talking-head.png`, `option-a-step2-cutout.png`) + explicit fix for Instagram/TikTok/YouTube icons on Cutout (`2. Edit & Schedule`):
+  - **Calm Dark Canvas + Single Inspector across all 5 Step 2 screens (`explore-studio-shell.module.css`, `hook-workflow-preview.tsx`, `workflow-creation.module.css`, `format-workspace.tsx`, `format-workspace.module.css`, `slideshow-editor.module.css`, `format-video-editor.module.css`, `workflow-schedule-review.module.css`):** Scoped calm dark studio palette (`#0d0e11` canvas, `#141519` single inspector surface, `#0f1013` sunken inputs, `#262830` low-contrast hairlines) onto `:global(.dark) .shell[data-desktop-docked="false"]` while preserving Step 1 and Light Mode; removed outer wrapper boxes around Step 2 previews and empty dashed media slots; unified Slideshows (`Edit slide N`), Talking Head (`Audio & pop-ups`), Hook video (`Audio & mix` right Inspector sheet replacing the bottom bar), Text on screen (`Edit text`), and Cutout (`2. Edit & Schedule`) into single hairline-divided `#141519` Inspector sheets while keeping the reusable `ExploreScheduleSidebar` and 24-hour time picker intact.
+  - **Platform icons on Cutout & dark surfaces (`components/social/platform-icon.tsx`, `workflow-schedule-review.module.css`):** Added `dark:fill-[#ededed]` on the TikTok SVG fallback and crisp sunken `Publish to` pills so Instagram, TikTok, and YouTube icons (`17×17px`) render clearly across Cutout and all workflows.
+
 ## 2026-12-08 Unified Living 9:16 Stage + Tactile Ingredients Redesign Across All 5 Explore Workflows (`UGC-UX-20261208-LIVING-STAGE-STUDIO`)
 
 - Explicit user product decision (`"do it"` after reviewing interactive concept + 5 workflow mockups): replace the cluttered permanent 2-column split screen, stacked accordion containers, and stretchy full-width grey input bars across all 5 Explore creation workflows (`Cutout explainer`, `Talking Head + Demo`, `Hook video`, `Text on screen`, `Slideshows`) with a unified **"Living 9:16 Stage + Tactile Ingredients"** studio while keeping **Build AI Influencer (`/explore/build-character`) 100% untouched** (zero SQL migrations, zero worker edits, zero API edits, zero MCP builds, zero deploys).

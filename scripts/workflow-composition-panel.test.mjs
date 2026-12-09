@@ -390,7 +390,16 @@ test("permanent layout is limited to workflows 1 and 3, with narrow in-flow cont
     const workspace = read(`components/explore/${kind}-workflow-preview.tsx`);
     const header = workspace.slice(workspace.indexOf("<header"), workspace.indexOf("</header>"));
     assert.doesNotMatch(header, /Attach audio|Attached demo|Popover/);
-    assert.doesNotMatch(workspace, /wideLayout|useSyncExternalStore|demoOpen|<Dialog/);
+    assert.doesNotMatch(workspace, /wideLayout|demoOpen|<Dialog/);
+    // UGC-UI-20261209-TH-EDIT-TAB-AND-MORE (user-approved exception): Talking Head reads one breakpoint to show
+    // Step 2 as the desktop right-panel tab. It is the only viewport read and it never resizes the workflow.
+    const viewportReads = workspace.match(/useSyncExternalStore\(/g) ?? [];
+    if (kind === "hook") {
+      assert.equal(viewportReads.length, 1);
+      assert.match(workspace, /useSyncExternalStore\(subscribeDesktopViewport, readDesktopViewport, readServerDesktopViewport\)/);
+    } else {
+      assert.equal(viewportReads.length, 0);
+    }
     assert.match(workspace, /<WorkflowCompositionPanel/);
   }
   assert.doesNotMatch(read("components/explore/recreate-workspace.tsx"), /workflow-creation|WorkflowCompositionPanel/);

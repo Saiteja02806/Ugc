@@ -255,6 +255,9 @@ export async function listUnifiedExploreReferenceRows(options?: {
         .limit(1000);
 
       if (error || !Array.isArray(data)) {
+        if (error) {
+          console.error("[unified-references-db] Failed to load explore_references:", error.message);
+        }
         return cachedRows ?? [];
       }
 
@@ -265,7 +268,11 @@ export async function listUnifiedExploreReferenceRows(options?: {
       cachedRows = rows;
       cachedAt = Date.now();
       return rows;
-    } catch {
+    } catch (err) {
+      console.error(
+        "[unified-references-db] Unexpected exception loading explore_references:",
+        err instanceof Error ? err.message : String(err),
+      );
       return cachedRows ?? [];
     } finally {
       if (inFlightRowsPromise === loadPromise) {

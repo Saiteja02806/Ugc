@@ -26,7 +26,7 @@
   align-items: center;
   gap: 12px;
   min-height: 56px;
-  padding: 8px 20px;
+  padding: 8px 24px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   background: var(--background);
 }
@@ -36,6 +36,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .topBarCenter {
@@ -218,6 +219,42 @@
 }
 
 .drawerTrigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.scheduleTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.scheduleTrigger:hover {
+  background: var(--card-muted);
+  border-color: color-mix(in srgb, var(--foreground) 25%, var(--border));
+  color: var(--foreground-strong);
+}
+
+.scheduleTrigger[aria-expanded="true"] {
+  background: var(--foreground-strong);
+  border-color: var(--foreground-strong);
+  color: var(--background);
+  font-weight: 600;
+}
+
+.scheduleTrigger:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -407,6 +444,18 @@
   display: none;
 }
 
+/* UGC-UI-20261209-STEP2-POLISH-TOP5: app/globals.css declares an unlayered
+   `button { font: inherit }`, which outranks Tailwind's layered text-* utilities,
+   so `text-xs` / `text-sm` / size="sm" buttons rendered at the parent's 16px.
+   Across the Explore studio (top bar, Compose, Edit, Schedule and the library
+   card), roll buttons back to the layered cascade so their own text-size
+   utilities apply. Specificity is held at (0,0,2) so it only beats the global
+   `button` rule; every component module rule still wins.
+   UGC-UI-20261209-EXPLORE-WIDE-UI-AUDIT widened this from Edit/Schedule to the shell. */
+:where(.shell) button:not(input) {
+  font: revert-layer;
+}
+
 .phaseBody {
   display: flex;
   flex-direction: column;
@@ -577,13 +626,48 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 14px 16px 28px;
+  padding: 16px 18px 28px;
+}
+
+/* UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: desktop Talking Head Step 2 lives in the right panel as a tab. */
+.libraryScroll[hidden] {
+  display: none;
+}
+
+.libraryEditPane {
+  display: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 14px 16px 18px;
+}
+
+.libraryEditPane[data-active="true"] {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The pane scrolls on short laptops: keep the preview and the Schedule button in view. */
+.libraryEditPane [data-step2-final-preview] {
+  position: sticky;
+  top: 0;
+}
+
+.libraryEditPane [data-inspector-schedule-footer] {
+  position: sticky;
+  bottom: -18px;
+  z-index: 2;
+  padding-bottom: 22px;
+  background: var(--card);
 }
 
 .libraryGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 
 @container studio-library (min-width: 560px) {
@@ -646,6 +730,39 @@
   text-overflow: ellipsis;
 }
 
+/* Option A Calm Dark Canvas + Single Inspector palette on Step 2 / Step 3 */
+:global(.dark) .shell[data-desktop-docked="false"] {
+  --background: #0d0e11;
+  --card: #141519;
+  --card-muted: #0f1013;
+  --border: #262830;
+}
+
+/* Clean transparent canvas wrapper when Step 2 / Step 3 is full-width (eliminates nested card soup). */
+.shell[data-desktop-docked="false"] .composerCard {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+  max-width: 1280px;
+}
+
+/* Match 2-column combined Edit & Schedule card heights cleanly across Cutout, Text on screen & Slideshows. */
+[data-cutout-combined-edit-schedule="true"] > .phasePane[data-open="true"],
+[data-combined-edit-schedule="true"] > .phasePane[data-open="true"] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+[data-cutout-combined-edit-schedule="true"] > .phasePane[data-open="true"] > .phaseBody,
+[data-combined-edit-schedule="true"] > .phasePane[data-open="true"] > .phaseBody {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
 /* Desktop Option A 2-Column Obsidian Studio (Left Composer Card + Right Viral Library Card) */
 @media (min-width: 1024px) {
   .shell[data-desktop-docked="true"] .topBarRight .drawerTrigger {
@@ -655,7 +772,7 @@
   .shell[data-desktop-docked="true"] .body {
     display: grid;
     grid-template-columns: 444px minmax(0, 1fr);
-    gap: 16px;
+    gap: 18px;
     padding: 14px 20px 16px;
     align-items: stretch;
     overflow: hidden;
@@ -672,25 +789,102 @@
   }
 
   .shell[data-desktop-docked="true"] .workflowScroll {
-    padding: 12px 14px 16px;
-  }
-
-  .shell[data-desktop-docked="true"] .studioGrid {
-    gap: 12px;
-  }
-
-  .shell[data-desktop-docked="true"] .ingredientsColumn,
-  .shell[data-desktop-docked="true"] .phaseBody {
-    gap: 12px;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px 0;
   }
 
   .shell[data-desktop-docked="true"] .composerCard {
+    flex: 1 0 auto;
+    min-height: 100%;
     border: 0;
     border-radius: 0;
     background: transparent;
     padding: 0;
     box-shadow: none;
     max-width: none;
+  }
+
+  .shell[data-desktop-docked="true"] .studioGrid {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  .shell[data-desktop-docked="true"] .ingredientsColumn {
+    flex: 1 0 auto;
+    gap: 12px;
+  }
+
+  .shell[data-desktop-docked="true"] .ingredientsColumn > [data-workflow-steps-stack],
+  .shell[data-desktop-docked="true"] .phasePane[data-open="true"],
+  .shell[data-desktop-docked="true"] .phaseBody {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    gap: 12px;
+  }
+
+  /* Stretch the writing / instructions box to consume spare card height cleanly across all 5 workflows */
+  .shell[data-desktop-docked="true"] .phaseBody section[aria-label="Hook composer"],
+  .shell[data-desktop-docked="true"] .phaseBody section[aria-label="Phone video composer"],
+  .shell[data-desktop-docked="true"] .phaseBody [data-talking-head-auto-composer],
+  .shell[data-desktop-docked="true"] .phaseBody [data-talking-head-auto-composer] > div:has(> [data-talking-head-blueprint-generator], > [data-cutout-silent-reaction-composer]),
+  .shell[data-desktop-docked="true"] .phaseBody [data-talking-head-blueprint-generator],
+  .shell[data-desktop-docked="true"] .phaseBody [data-cutout-silent-reaction-composer],
+  .shell[data-desktop-docked="true"] .phaseBody form[data-layout="workflow"] {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+  }
+
+  .shell[data-desktop-docked="true"] .phaseBody [data-prompt-editor],
+  .shell[data-desktop-docked="true"] .phaseBody [data-talking-head-blueprint-generator] > div:has(> textarea),
+  .shell[data-desktop-docked="true"] .phaseBody [data-cutout-silent-reaction-composer] > div:has(> textarea) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+  }
+
+  .shell[data-desktop-docked="true"] .phaseBody section[aria-label="Hook composer"] > div:has([data-prompt-editor]),
+  .shell[data-desktop-docked="true"] .phaseBody form[data-layout="workflow"] > div:has([data-prompt-editor]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+  }
+
+  .shell[data-desktop-docked="true"] .phaseBody textarea[name="hookInstructions"],
+  .shell[data-desktop-docked="true"] .phaseBody textarea[name^="talkingHead"],
+  .shell[data-desktop-docked="true"] .phaseBody form[data-layout="workflow"] textarea {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 152px;
+    max-height: 300px;
+  }
+
+  /* Pin the Generate CTA cleanly to the bottom of the Left Obsidian Card with zero empty gap below */
+  .shell[data-desktop-docked="true"] .phaseFooter {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    margin-inline: -16px;
+    padding: 12px 16px 14px;
+    background: var(--card);
+    border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+    justify-content: stretch;
+  }
+
+  .shell[data-desktop-docked="true"] .phaseFooter [data-studio-cta="true"],
+  .shell[data-desktop-docked="true"] .phaseFooter [data-workflow-upgrade-cta],
+  .shell[data-desktop-docked="true"] .phaseFooter [data-step-action-slot] > div,
+  .shell[data-desktop-docked="true"] .phaseFooter [data-step-action-slot] button[type="submit"],
+  .shell[data-desktop-docked="true"] .phaseFooter [data-step-action-slot] [data-workflow-generate-action] {
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
   }
 
   .shell[data-desktop-docked="true"] .drawerBackdrop,
@@ -758,7 +952,7 @@
   }
 
   .shell[data-desktop-docked="false"] .workflowScroll {
-    padding: 20px 24px 32px;
+    padding: 16px 24px 24px;
   }
 }
 
@@ -781,7 +975,8 @@
     padding: 14px 14px 28px;
   }
 
-  .drawerTrigger {
+  .drawerTrigger,
+  .scheduleTrigger {
     height: 36px;
     padding: 0 10px;
   }
@@ -797,4 +992,228 @@
 .shell[data-full-focus="true"] .studioGrid {
   grid-template-columns: minmax(0, 1fr);
   max-width: 1380px;
+}
+
+/* UGC-UI-20261209-EXPLORE-WIDE-UI-AUDIT: on short desktop viewports (14-inch laptops,
+   1280×720 / 1366×768) the docked Compose card spent ~400px on chrome before the main
+   writing box, which then sat under the sticky Generate footer. Tighten the chrome only;
+   order, controls and the full-height card are unchanged. */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .shell[data-desktop-docked="true"] .workflowScroll {
+    padding-top: 10px;
+  }
+
+  .shell[data-desktop-docked="true"] .studioGrid,
+  .shell[data-desktop-docked="true"] .ingredientsColumn,
+  .shell[data-desktop-docked="true"] .ingredientsColumn > [data-workflow-steps-stack],
+  .shell[data-desktop-docked="true"] .phasePane[data-open="true"],
+  .shell[data-desktop-docked="true"] .phaseBody {
+    gap: 8px;
+  }
+
+  .shell[data-desktop-docked="true"] .dockedStageBar {
+    padding: 6px 8px;
+  }
+
+  .shell[data-desktop-docked="true"] .dockedStageMain {
+    gap: 4px;
+  }
+
+  /* Live preview thumbnail: 64px → 40px tall (same 9:16 / 3:4 shape). */
+  .shell[data-desktop-docked="true"] .dockedStageBar [data-stage-variant="compact"] > div:first-child {
+    height: 40px;
+    width: 24px;
+  }
+
+  .shell[data-desktop-docked="true"] .dockedStageBar [data-explore-stage="slideshow"][data-stage-variant="compact"] > div:first-child {
+    height: 40px;
+    width: 30px;
+  }
+
+  /* Reference tiles (Choose image / video / audio): 128px → ~105px squares, still above
+     the picker's 104px minimum. */
+  .shell[data-desktop-docked="true"] [data-workflow-reference-grid] {
+    max-width: 336px;
+  }
+
+  /* Hook / Text on screen use the classic two-tile grid fixed at 128px columns. */
+  .shell[data-desktop-docked="true"] .phaseBody [class*="classicReferences"] [data-workflow-reference-grid]:not([data-reference-columns="3"], :has([data-starting-frame])) {
+    grid-template-columns: repeat(2, minmax(0, 104px));
+  }
+
+  /* Presenter tiles: 86px → 72px tall; widths and contents unchanged. */
+  .shell[data-desktop-docked="true"] [data-presenter-strip] > * {
+    height: 72px;
+  }
+
+  .shell[data-desktop-docked="true"] .phaseBody textarea[name="hookInstructions"],
+  .shell[data-desktop-docked="true"] .phaseBody textarea[name^="talkingHead"],
+  .shell[data-desktop-docked="true"] .phaseBody form[data-layout="workflow"] textarea {
+    min-height: 128px;
+  }
+
+  .shell[data-desktop-docked="true"] .phaseFooter {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
+
+/* UGC-UI-20261209-EXPLORE-USABILITY-SIX (1): keep the step bar reachable on narrow screens.
+   Tablet (768–859px): no app header, so the step bar pins under the 56px studio title bar.
+   Phone (<768px): the app's own 64px header is pinned, which hid the studio title bar and
+   step bar; the title bar now scrolls away and only the step bar pins below the app header.
+   Step jumps land below whatever is pinned. */
+@media (min-width: 768px) and (max-width: 859px) {
+  .mobilePhaseBar {
+    position: sticky;
+    top: 56px;
+    z-index: 19;
+  }
+
+  .phasePane {
+    scroll-margin-top: 124px;
+  }
+}
+
+@media (max-width: 767px) {
+  .topBar {
+    position: relative;
+  }
+
+  .mobilePhaseBar {
+    position: sticky;
+    top: 64px;
+    z-index: 19;
+  }
+
+  .phasePane {
+    scroll-margin-top: 128px;
+  }
+}
+
+/* UGC-UI-20261209-EXPLORE-USABILITY-SIX (3): Talking Head / Cutout Compose packs 17–24px chips
+   and text links (duration, versions, tone, Upload / Creative Assets, presenter position).
+   On touch screens give every in-flow control at least a 40px tap height. Absolutely placed
+   buttons (inside the script box) and switches keep their size. Mouse layouts are unchanged. */
+@media (pointer: coarse) {
+  .shell [data-talking-head-auto-composer] button:not([role="switch"], [class~="absolute"], [data-studio-cta]),
+  .shell [data-stage-cutout-position] > button,
+  .shell [data-stage-scene-toggle] > button {
+    min-height: 40px;
+  }
+
+  .shell [data-talking-head-auto-composer] [class~="absolute"]:is(button) {
+    min-height: 32px;
+  }
+
+  .shell [data-talking-head-auto-composer] :has(> [data-cutout-demo-upload]) {
+    height: auto;
+  }
+
+  .shell [data-talking-head-auto-composer] button[role="switch"][class~="h-6"] {
+    min-height: 36px;
+  }
+
+  .shell [data-compact-video-source] button {
+    min-height: 40px;
+    padding-inline: 6px;
+  }
+}
+
+/* UGC-UI-20261209-EXPLORE-USABILITY-SIX (5): below the desktop docked layout the Compose
+   Generate button sat at the end of a long form (off-screen on phones for Cutout, Text on
+   screen and Slideshows). Keep the Compose footer pinned to the bottom of the screen while
+   Compose is open, the way the docked desktop card already does. Other steps are unchanged. */
+@media (max-width: 1023px) {
+  /* The shell grows with its content here, so this box never scrolls; its overflow only made
+     it the sticky footer's scroll container instead of the page. */
+  .workflowScroll {
+    overflow: visible;
+  }
+
+  .phasePane[id="step-create"][data-open="true"] .phaseFooter {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin-inline: -14px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--card);
+    border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+    box-shadow: 0 -8px 18px rgb(0 0 0 / 22%);
+  }
+}
+
+/* UGC-UI-20261209-EXPLORE-USABILITY-SIX (6): on phones the labelled Viral / Library / Schedule
+   buttons squeezed the workflow title to "Talking…" / "Text o…". Show them as 40px icon
+   buttons; the label stays in the accessible name (visually hidden, not removed). */
+@media (max-width: 559px) {
+  .drawerTrigger,
+  .scheduleTrigger {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .drawerTrigger > span,
+  .scheduleTrigger > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .drawerTrigger svg,
+  .scheduleTrigger svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* UGC-UI-20261209-STEP2-BOTTOM-GAP: on desktop the Step 2 (Demo / Edit) layout stopped at its
+   content height, leaving ~180px of empty page under the cards. Like the docked Compose card,
+   let the open step fill the workflow area so cards reach the bottom; taller content still
+   scrolls. Compose (docked) and phone/tablet layouts are unchanged. */
+@media (min-width: 1024px) and (min-height: 521px) {
+  .shell[data-desktop-docked="false"] .workflowScroll {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .shell[data-desktop-docked="false"] .composerCard,
+  .shell[data-desktop-docked="false"] .studioGrid,
+  .shell[data-desktop-docked="false"] .ingredientsColumn,
+  .shell[data-desktop-docked="false"] .ingredientsColumn > [data-workflow-steps-stack],
+  .shell[data-desktop-docked="false"] .phasePane[data-open="true"],
+  .shell[data-desktop-docked="false"] .phasePane[data-open="true"] > .phaseBody {
+    flex: 1 0 auto;
+  }
+
+  /* The grid keeps align-items: start for any stage column; only the steps column stretches. */
+  .shell[data-desktop-docked="false"] .ingredientsColumn {
+    align-self: stretch;
+  }
+
+  /* Cutout's stack is its own side-by-side Edit + Schedule grid: it may grow, never re-flow. */
+  .shell[data-desktop-docked="false"] .ingredientsColumn,
+  .shell[data-desktop-docked="false"] .ingredientsColumn > [data-workflow-steps-stack]:not([data-cutout-combined-edit-schedule]),
+  .shell[data-desktop-docked="false"] .phasePane[data-open="true"],
+  .shell[data-desktop-docked="false"] .phasePane[data-open="true"] > .phaseBody {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .shell[data-desktop-docked="false"] .phasePane[data-open="true"] > .phaseBody > :not(.phaseFooter) {
+    flex: 1 0 auto;
+  }
+
+  /* Use the reclaimed height for bigger 9:16 previews instead of taller empty boxes.
+     Talking Head / Cutout hook + demo boxes (was 100dvh - 380px, max 540px). */
+  .shell[data-desktop-docked="false"] [data-workflow-sequence][data-kind="hook"] {
+    --segment-preview-height: clamp(280px, 100dvh - 270px, 820px);
+  }
+
 }

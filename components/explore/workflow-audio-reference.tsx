@@ -45,7 +45,7 @@ export function WorkflowAudioReference({ audioLabel, audio, ownerId, tile = fals
       </PopoverTrigger>
     ) : (
       <PopoverTrigger render={<Button type="button" variant="outline" className={cn(creation.referenceButton, reference.action)} aria-busy={audio.loading} data-state={audio.loading ? "loading" : audio.asset ? "selected" : audio.error ? "error" : "empty"} aria-label={`Select audio, ${audioName}${audio.asset ? ` selected: ${audio.asset.name}` : " optional"}`} title={audio.asset?.name ?? "Choose an optional audio reference"} />}>
-        {!audio.asset ? <>{tile ? <AudioLines aria-hidden="true" /> : null}<span className={creation.referenceLabel}>{tile ? "Select audio" : "Choose audio"}</span></> : null}<Plus className={reference.add} aria-hidden="true" />
+        {!audio.asset ? <>{tile ? <AudioLines aria-hidden="true" /> : null}<span className={creation.referenceLabel}>Choose audio</span></> : null}<Plus className={reference.add} aria-hidden="true" />
       </PopoverTrigger>
     )}
     <PopoverContent side="right" align="start" className={cn(studio.floating, creation.floating)}>

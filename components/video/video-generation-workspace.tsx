@@ -1959,6 +1959,16 @@ export function VideoGenerationStudioPanel({
           referenceFilesPending)) ||
           isGenerating || recoveringJobs
         }
+        generateHint={workflow && !pendingSubmission ? (
+          // UGC-UI-20261209-EXPLORE-USABILITY-SIX (2): say why Generate is off, in the same order as generateDisabled.
+          recreateView?.preview ? "Local preview · generation is turned off here."
+          : !isAIStudioVideoModelAvailable(model) ? "This model isn't available right now. Choose another model."
+          : generationLocked || hasInsufficientCredits ? composerMessage
+          : !isMotionControl && !combinedPrompt.trim() ? "Describe the video you want to create."
+          : getAIStudioPromptLengthError(isMotionControl ? prompt : combinedPrompt, promptMaxLength)
+            ?? (creatorReferenceUploadPending || referenceFilesPending ? "Waiting for your images to finish uploading…"
+          : generationReferenceError ?? automaticTextProblem ?? null)
+        ) : null}
         generateLabel={pendingSubmission ? "Recover saved request" : "Generate video"}
         generateTone={workflowFormat === "hook" || workflowFormat === "wall_text" ? "blue" : undefined}
         generationLocked={generationLocked && !pendingSubmission}

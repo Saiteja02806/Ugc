@@ -32,8 +32,8 @@
 }
 
 .videoWorkspace.videoWorkspace .controls form textarea {
-  min-height: 150px;
-  height: 168px;
+  min-height: 152px;
+  height: auto;
   background: var(--background);
 }
 

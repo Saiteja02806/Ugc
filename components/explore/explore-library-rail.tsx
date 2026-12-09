@@ -2,11 +2,12 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Film, Flame, Headphones, ImageIcon, Pause, Play, Plus, RefreshCw, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Film, Flame, Headphones, ImageIcon, MoreHorizontal, Pause, Play, Plus, RefreshCw, Scissors, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import scrollbars from "@/components/ui/quiet-scrollbar.module.css";
 import { fetchInfluencerPhotoLibrary } from "@/lib/characters/photo-library-client";
 import { mergeCharacterHistoryPages } from "@/lib/characters/history";
@@ -23,6 +24,15 @@ import { cn } from "@/lib/utils";
 import styles from "@/components/explore/explore-studio-shell.module.css";
 
 export type ExploreLibraryTabId = "viral" | "results" | "photos" | "videos" | "audio";
+
+/** UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: an in-panel workspace tab (desktop Talking Head Step 2). */
+export type ExploreLibraryEditTab = {
+  label: string;
+  active: boolean;
+  onSelect: () => void;
+  /** Receives the always-mounted pane element the workflow portals its Step 2 card into. */
+  attachPane: (element: HTMLDivElement | null) => void;
+};
 
 export function ExploreLibraryRail({
   ownerId,
@@ -49,6 +59,8 @@ export function ExploreLibraryRail({
   hideVideosTab = false,
   hideAudioTab = false,
   drawerMode = "all",
+  editTab,
+  collapseSecondaryTabs = false,
 }: {
   ownerId: string | null;
   localPreview?: boolean;
@@ -75,12 +87,16 @@ export function ExploreLibraryRail({
   hideAudioTab?: boolean;
   /** When "viral", shows only viral inspiration (no personal tabs); when "library", shows only user assets/generations (no Viral tab). */
   drawerMode?: "viral" | "library" | "all";
+  editTab?: ExploreLibraryEditTab;
+  /** Moves Your videos, My photos, Saved clips and Audio into a "More" menu beside the primary tabs. */
+  collapseSecondaryTabs?: boolean;
 }) {
   const initialTab: ExploreLibraryTabId =
     defaultTab ?? (viralContent ? "viral" : resultsContent ? "results" : "photos");
   const [uncontrolledTab, setUncontrolledTab] = useState<ExploreLibraryTabId>(initialTab);
   const [videoFilter, setVideoFilter] = useState<"all" | "generated" | "demos">("all");
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
 
   const tab = controlledTab ?? uncontrolledTab;
@@ -274,6 +290,14 @@ export function ExploreLibraryRail({
       : []),
   ];
 
+  // UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: Viral stays a visible tab; personal sections collapse under "More".
+  const editActive = Boolean(editTab?.active);
+  const attachEditPane = editTab?.attachPane;
+  const editPaneLabel = editTab?.label;
+  const primaryTabs = collapseSecondaryTabs ? tabs.filter((item) => item.id === "viral") : tabs;
+  const moreTabs = collapseSecondaryTabs ? tabs.filter((item) => item.id !== "viral") : [];
+  const activeMoreTab = editActive ? undefined : moreTabs.find((item) => item.id === effectiveTab);
+
   const handleRefresh = () => {
     if (effectiveTab === "photos") {
       void influencersQuery.refetch();
@@ -291,13 +315,14 @@ export function ExploreLibraryRail({
       {drawerMode !== "viral" ? (
         <div className={styles.libraryHeader}>
           <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
             <div role="tablist" aria-label="Library sections" className={styles.libraryTabs}>
-              {tabs.map((item) => (
+              {primaryTabs.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   role="tab"
-                  aria-selected={effectiveTab === item.id}
+                  aria-selected={!editActive && effectiveTab === item.id}
                   onClick={() => setTab(item.id)}
                   className={styles.libraryTab}
                 >
@@ -308,10 +333,64 @@ export function ExploreLibraryRail({
                   ) : null}
                 </button>
               ))}
+              {editTab ? (
+                <button
+                  type="button"
+                  role="tab"
+                  data-library-edit-tab
+                  aria-selected={editActive}
+                  onClick={editTab.onSelect}
+                  className={styles.libraryTab}
+                >
+                  <Scissors className="size-3.5" aria-hidden="true" />
+                  <span>{editTab.label}</span>
+                </button>
+              ) : null}
+            </div>
+            {moreTabs.length > 0 ? (
+              <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+                <PopoverTrigger
+                  render={
+                    <button
+                      type="button"
+                      data-library-more
+                      aria-pressed={Boolean(activeMoreTab)}
+                      aria-label={activeMoreTab ? `${activeMoreTab.label}, more library sections` : "More library sections"}
+                      className={styles.libraryTab}
+                    />
+                  }
+                >
+                  {activeMoreTab ? activeMoreTab.icon : <MoreHorizontal className="size-3.5" aria-hidden="true" />}
+                  <span>{activeMoreTab ? activeMoreTab.label : "More"}</span>
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-52 gap-0.5 p-1.5" data-library-more-menu>
+                  {moreTabs.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={activeMoreTab?.id === item.id}
+                      onClick={() => {
+                        setTab(item.id);
+                        setMoreOpen(false);
+                      }}
+                      className="flex min-h-10 items-center gap-2 rounded-md px-2.5 text-left text-sm hover:bg-card-muted focus-visible:outline-2 focus-visible:outline-(--focus)"
+                    >
+                      {item.icon}
+                      <span className="flex-1">{item.label}</span>
+                      {typeof item.count === "number" && item.count > 0 ? (
+                        <span className={styles.libraryTabCount}>{item.count}</span>
+                      ) : null}
+                      {activeMoreTab?.id === item.id ? <Check className="size-4 text-primary" aria-hidden="true" /> : null}
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+            ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {headerExtra}
-              {effectiveTab === "photos" || effectiveTab === "videos" || effectiveTab === "audio" ? (
+              {editActive ? null : headerExtra}
+              {!editActive && (effectiveTab === "photos" || effectiveTab === "videos" || effectiveTab === "audio") ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -328,7 +407,17 @@ export function ExploreLibraryRail({
         </div>
       ) : null}
 
-      <div className={cn(scrollbars.surface, styles.libraryScroll)}>
+      {editTab ? (
+        <div
+          ref={attachEditPane}
+          role="tabpanel"
+          aria-label={editPaneLabel}
+          data-library-edit-pane
+          data-active={editActive ? "true" : "false"}
+          className={cn(scrollbars.surface, styles.libraryEditPane)}
+        />
+      ) : null}
+      <div className={cn(scrollbars.surface, styles.libraryScroll)} data-library-scroll hidden={editActive || undefined}>
         {viralContent ? <div hidden={effectiveTab !== "viral"}>{viralContent}</div> : null}
         {resultsContent ? <div hidden={effectiveTab !== "results"}>{resultsContent}</div> : null}
 
@@ -431,10 +520,10 @@ export function ExploreLibraryRail({
                     aria-pressed={videoFilter === f}
                     onClick={() => setVideoFilter(f)}
                     className={cn(
-                      "h-7 rounded-full border px-2.5 text-[11px] font-medium transition-colors",
+                      "h-7 rounded-full border px-2.5 text-[11px] transition-colors",
                       videoFilter === f
-                        ? "border-foreground/30 bg-card-muted text-foreground-strong"
-                        : "border-border/70 bg-card text-muted hover:text-foreground",
+                        ? "border-foreground-strong bg-foreground-strong font-semibold text-background shadow-xs"
+                        : "border-border/70 bg-card font-medium text-muted hover:text-foreground",
                     )}
                   >
                     {f === "all" ? "All" : f === "generated" ? "Generated" : "Demos"}

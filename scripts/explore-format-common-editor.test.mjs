@@ -260,7 +260,7 @@ for (const format of ["hook", "wall_text"]) test(`${format}: Save edits saves th
     onDirty() {}, onSaved() {}, onContinue() { throw new Error("The clip editor cannot advance a workflow stage"); } });
   const focusedButtons = nodes(focused).filter(node => node.type === "Button");
   assert.equal(focusedButtons.some(node => ["Prepare final video", "Refresh preparation status", "Continue to Demo"].includes(node.props.children)), false);
-  assert.equal(focusedButtons.find(node => node.props.onClick === back).props.children.at(-1), format === "wall_text" ? "Back to Create" : "Back to videos");
+  assert.equal(focusedButtons.find(node => node.props.onClick === back).props.children.at(-1), format === "wall_text" ? "Back to Compose" : "Back to videos");
   focusedButtons.find(node => node.props.onClick === back).props.onClick();
   assert.equal(backCalls, 1); assert.equal(renderCalls, 1, "Returning to videos does not render or advance a stage");
 });

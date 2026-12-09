@@ -283,8 +283,11 @@ test("Schedule video is a white primary action on the videos overviews of Hook, 
   const editor = read("format-video-editor.tsx");
   assert.match(editor, /variant=\{format === "wall_text" \? "neutral" : "outline"\}/, "Text on screen's schedule CTA is white; Hook/Talking Head keep their outline return affordance");
   const preview = read("hook-workflow-preview.tsx");
-  assert.match(preview, /scheduleAction=\{<Button type="button" variant="neutral" className="h-11 px-5 font-semibold shadow-sm hover:shadow transition-shadow" disabled=\{!generationEnabled \|\| \(!clips\.source && !finish\.output\) \|\| finish\.edit\.busy \|\| finish\.edit\.processing\}/);
-  assert.match(preview, /\}>\{finish\.edit\.busy \|\| finish\.edit\.processing \? "Preparing video…" : "Schedule video"\}<\/Button>\}\s+openingPreview=\{clips\.openingPreview\}/);
+  // UGC-UI-20261209-STEP2-POLISH-TOP5: one guarded white button. UGC-UI-20261209-STEP2-EDITOR-LAYOUT:
+  // Talking Head renders it once at the bottom of the clip panel on every size; Cutout keeps its title slot (hidden).
+  assert.match(preview, /const renderTalkingHeadScheduleButton = \(sizing: string\) => \(\s*<Button type="button" variant="neutral" className=\{cn\(sizing, "font-semibold shadow-sm hover:shadow transition-shadow"\)\} disabled=\{!generationEnabled \|\| \(!clips\.source && !finish\.output\) \|\| finish\.edit\.busy \|\| finish\.edit\.processing\} onClick=\{triggerPrepareAndSchedule\}>\{finish\.edit\.busy \|\| finish\.edit\.processing \? "Preparing video…" : "Schedule video"\}<\/Button>/);
+  assert.match(preview, /if \(!isCutoutWorkflow\) return editWorkspace\(\{[\s\S]*?data-inspector-schedule-footer className="border-t border-border\/60 px-5 py-4">\{renderTalkingHeadScheduleButton\("h-11 w-full"\)\}/);
+  assert.equal((preview.match(/renderTalkingHeadScheduleButton\("h-11 w-full"\)/g) ?? []).length, 1);
   const { WorkflowEditWorkspace } = load(workspace, {
     react: { useState(initial) { return [initial, () => {}]; }, useEffect() {}, useMemo: fn => fn },
     "@/components/explore/hook-workflow-media-controls": { RemoveMediaButton: "remove-media", WorkflowFilePicker: "file-picker", WorkflowMediaPlayer: "player" },

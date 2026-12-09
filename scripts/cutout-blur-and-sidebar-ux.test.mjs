@@ -140,7 +140,7 @@ test("Track 1: TalkingHeadReferences shows a clean Pro lock panel (zero blurred 
   feed.recordLockedReferenceFeeds(ownerId, { talking_head: true, cutout: true });
   const { TalkingHeadReferences } = load("components/explore/talking-head-references.tsx", {
     react: { useState: (v) => [v, () => {}], useEffect: () => {} },
-    "lucide-react": { RotateCcw: "rotate" },
+    "lucide-react": { RotateCcw: "rotate" }, "./cutout-empty-state": { CutoutEmptyState: "CutoutEmptyState" },
     "@/components/generation/use-ai-studio-access": { useAIStudioAccess: () => "pro" },
     "./reference-feed-upgrade": {
       useFullVideoReferenceFeed: () => feedAccess,

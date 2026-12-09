@@ -41,10 +41,10 @@
 .sourceSection { display: flex; min-width: 0; flex: none; flex-direction: column; gap: 8px; margin-bottom: 10px; }
 .sourceModes { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 4px; padding: 3px; border-radius: 10px; background: var(--card-muted); }
 .sourceModes > button { min-width: 0; min-height: 30px; height: auto; padding: 4px 4px; font-size: 12px; white-space: normal; border-radius: 8px; }
-.sourceModes > button[aria-pressed="true"] { background: var(--card); color: var(--foreground-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent); }
+.sourceModes > button[aria-pressed="true"] { background: var(--foreground-strong); color: var(--background); font-weight: 600; box-shadow: none; }
 .sourceSection[data-source-presentation="focused"] .sourceModes { width: fit-content; max-width: 100%; grid-template-columns: repeat(2, minmax(96px, auto)); padding: 3px; border: 1px solid var(--border); border-radius: 12px; background: transparent; }
 .sourceSection[data-source-presentation="focused"] .sourceModes > button { min-height: 36px; padding-inline: 12px; font-size: 13px; border-radius: 10px; }
-.sourceSection[data-source-presentation="focused"] .sourceModes > button[aria-pressed="true"] { color: var(--foreground-strong); background: var(--card); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 18%, transparent); }
+.sourceSection[data-source-presentation="focused"] .sourceModes > button[aria-pressed="true"] { color: var(--background); background: var(--foreground-strong); font-weight: 600; box-shadow: none; }
 .existingSources { display: flex; flex-wrap: wrap; gap: 8px; }
 .existingSources > button { min-height: 36px; font-size: 12px; padding-inline: 12px; border-radius: 10px; }
 .existingSources > button[aria-pressed="true"] { background: var(--card-muted); color: var(--foreground-strong); }
@@ -264,7 +264,7 @@
 .editorialHero { color: #85d0e8; font-size: 22px; line-height: 24px; font-weight: 900; }
 
 .main { display: flex; min-width: 0; min-height: 460px; flex-direction: column; align-self: start; border: 1px solid color-mix(in srgb, var(--border) 45%, transparent); border-radius: 12px; background: var(--card); }
-.editWorkspace { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 24px; padding: 24px; }
+.editWorkspace { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 20px; padding: 8px 4px; container: edit-workspace / inline-size; }
 .editWorkspace > div:first-child .sectionHelp { margin-top: 6px; }
 .sequenceGrid { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); align-items: stretch; gap: 12px; }
 .sequenceGrid[data-demo-selected="false"]:not([data-kind="hook"]) { grid-template-columns: minmax(0, 1fr); }
@@ -282,7 +282,11 @@
 .sequenceGrid[data-kind="hook"] .segmentMedia > .demoPlayer { max-height: 100%; }
 .segmentActions > button { width: auto; max-width: 100%; min-height: 34px; height: auto; white-space: normal; padding: 6px 10px; border-radius: 10px; font-size: 12px; }
 .segment > .segmentActions { margin-top: auto; padding-top: 4px; }
-.segment:has([data-workflow-empty-segment]) { border-style: dashed; }
+.segment:has([data-workflow-empty-segment]) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
 .captionPosition { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-top: 12px; }
 .captionPositionChoices { display: inline-flex; flex: none; max-width: 100%; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
 .captionPositionChoices > button { min-width: 52px; min-height: 32px; height: auto; padding: 5px 9px; border-radius: 10px; font-size: 12px; }
@@ -292,7 +296,7 @@
 .segmentEmpty { display: flex; min-height: 220px; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px 0; text-align: center; }
 .segmentEmpty p { max-width: 240px; margin: 0; font-size: 13px; line-height: 22px; color: var(--muted); }
 .sequenceGrid[data-kind="hook"] { justify-content: center; grid-template-columns: minmax(0, 480px) 20px minmax(0, 480px); }
-.sequenceGrid[data-kind="hook"] .segmentEmpty { width: min(100%, calc(var(--segment-preview-height) * 9 / 16)); height: 100%; aspect-ratio: 9 / 16; min-height: 0; flex: none; margin-inline: auto; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-muted); }
+.sequenceGrid[data-kind="hook"] .segmentEmpty { width: min(100%, calc(var(--segment-preview-height) * 9 / 16)); height: auto; max-height: 100%; aspect-ratio: 9 / 16; min-height: 220px; flex: none; margin-inline: auto; padding: 16px; border: 1px dashed color-mix(in srgb, var(--foreground) 16%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--foreground) 2%, transparent); }
 .sequenceArrow { width: 20px; height: 20px; align-self: center; color: var(--muted); }
 .demoPlayer { aspect-ratio: auto; width: auto; height: auto; max-width: 100%; max-height: min(60dvh, 620px); align-self: center; border-radius: 6px; background: transparent; }
 .audioSummary { display: flex; min-width: 0; align-items: center; gap: 12px; padding: 16px; border-radius: 12px; background: var(--card); }
@@ -300,8 +304,13 @@
 .captionPreview { min-width: 0; padding: 12px 16px; }
 .captionPreview p { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 24px; color: var(--muted); }
 @keyframes section-reveal { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@container edit-workspace (max-width: 560px) {
+  .sequenceGrid,
+  .sequenceGrid[data-kind="hook"] { grid-template-columns: minmax(0, 1fr); }
+  .sequenceArrow { justify-self: center; transform: rotate(90deg); }
+}
 @media (max-width: 639px) {
-  .editWorkspace { padding: 20px 16px; }
+  .editWorkspace { padding: 8px 0; }
   .sequenceGrid { grid-template-columns: minmax(0, 1fr); }
   .sequenceGrid[data-kind="hook"] { grid-template-columns: minmax(0, 420px); }
   .sequenceArrow { justify-self: center; transform: rotate(90deg); }
@@ -379,13 +388,326 @@
   .sectionTab, .settingField > button, .referenceButton, .editUploadButton, .subtitleChoice, .platformButton, .libraryShortcut { transition: none; }
 }
 
-.connectedAccounts { display: grid; min-width: 0; gap: 6px; }
-.connectedAccount { display: flex; width: 100%; min-width: 0; min-height: 44px; height: auto; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; text-align: left; white-space: normal; }
+.connectedAccounts {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+  max-height: 196px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+.connectedAccount {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  height: auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+  white-space: normal;
+}
+.connectedAccount :global([data-slot="avatar"]) { flex-shrink: 0; }
 .connectedAccount[aria-pressed="true"] { border-color: var(--foreground); background: var(--card-muted); }
-.connectedAccountLabel { min-width: 0; overflow-wrap: anywhere; }
+.connectedAccountLabel { min-width: 0; overflow: hidden; }
 
 .whiteGenerate.whiteGenerate { background: #f5f3f0; color: #101014; }
+
+/* Option A Single Inspector Sheet: flatten inner rounded sub-boxes into clean hairline-divided sections. */
+:global([data-inspector-sheet="true"]) .composition { gap: 0; }
+:global([data-inspector-sheet="true"]) .editMediaGrid { padding: 16px 20px; border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+:global([data-inspector-sheet="true"]) .editGroup { padding: 16px 20px; }
+:global([data-inspector-sheet="true"]) .editGroup + .editGroup { border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+:global([data-inspector-sheet="true"]) .demoSoundDetails { border: 0; border-radius: 0; padding: 0; background: transparent; }
 .whiteGenerate.whiteGenerate:hover { background: #dedbd7; color: #101014; }
 
 .blueGenerate.blueGenerate { background: var(--primary); color: var(--primary-foreground); }
 .blueGenerate.blueGenerate:hover { background: color-mix(in srgb, var(--primary) 88%, black); color: var(--primary-foreground); }
+
+/* UGC-UI-20261209-STEP2-EDITOR-LAYOUT (option A, Talking Head Step 2): one final preview beside a
+   content-sized panel — clip rows, then audio / pop-ups and Schedule. Cutout keeps the segment cards. */
+.editorLayout {
+  min-width: 0;
+  flex: 1;
+  container: edit-workspace / inline-size;
+}
+
+.editorGrid {
+  --editor-preview-height: clamp(300px, 62dvh, 560px);
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+}
+
+.editorPreview {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+}
+
+.editorPreview > section {
+  width: 100%;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.editorPreview > section > div:first-of-type .sectionTitle {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.editorPreview > section > div:first-of-type .sectionHelp,
+.editorPreview > section > p[role="status"] {
+  display: none;
+}
+
+/* Doubled class beats the shared preview's own height regardless of stylesheet order. */
+.editorPreview [data-sequence-preview][data-sequence-preview] {
+  height: var(--editor-preview-height);
+}
+
+.editorPreview [data-sequence-preview] > div:first-child {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.editorPreviewEmpty {
+  display: flex;
+  width: 100%;
+  height: 180px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  border: 1px dashed color-mix(in srgb, var(--foreground) 16%, transparent);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.editorPanel {
+  container: clip-panel / inline-size;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 16px;
+  background: var(--card);
+}
+
+.editorClips {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+.editorTitle {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.clipRows {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.clipRow {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 40px minmax(120px, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border-radius: 12px;
+}
+
+.clipRow[data-clip-empty="true"] {
+  border-style: dashed;
+}
+
+.clipRowThumb {
+  display: flex;
+  width: 40px;
+  aspect-ratio: 9 / 16;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.clipRowThumb > video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.clipRowCopy {
+  min-width: 0;
+}
+
+.clipRowCopy > h3 {
+  display: flex;
+  white-space: nowrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.clipRowCopy > h3 > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.clipRowCopy > p {
+  overflow: hidden;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clipRowActions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.clipRowActions :global(button) {
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 12px;
+  font-size: 12px;
+}
+
+.clipRowActions :global(.lucide-pencil) {
+  display: none;
+}
+
+.clipRowActions > [role="group"] {
+  width: auto;
+}
+
+@container clip-panel (max-width: 419px) {
+  .clipRow {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+
+  .clipRowActions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@container edit-workspace (min-width: 880px) {
+  .editorGrid {
+    --editor-preview-height: clamp(320px, 100dvh - 260px, 720px);
+    grid-template-columns: max(280px, calc((var(--editor-preview-height) - 90px) * 9 / 16)) minmax(360px, 500px);
+    justify-content: center;
+    align-items: start;
+    column-gap: 28px;
+  }
+
+  .editorPreviewEmpty {
+    height: var(--editor-preview-height);
+  }
+}
+
+/* UGC-UI-20261209-TH-EDIT-TAB-AND-MORE: inside the desktop right-panel "Edit and schedule" tab the
+   preview sits beside the clip panel from 600px, sized to the pane height, and Schedule stays in view. */
+@container edit-workspace (min-width: 600px) {
+  /* Fix 1 (edit-tab review): fill the pane height, start-aligned with the tabs, no centred floating group. */
+  [data-library-edit-pane] .editorGrid {
+    --editor-preview-height: clamp(300px, 100dvh - 226px, 880px);
+    grid-template-columns: max(220px, calc((var(--editor-preview-height) - 56px) * 9 / 16)) minmax(340px, 720px);
+    justify-content: start;
+    align-items: stretch;
+    column-gap: 24px;
+  }
+
+  [data-library-edit-pane] .editorPreview {
+    align-self: start;
+  }
+
+  /* The shared schedule preview caps itself at 480px; the pane sizes it instead. */
+  [data-library-edit-pane] .editorPreview [data-sequence-preview][data-sequence-preview] {
+    max-height: none;
+  }
+
+  /* The shared player also caps the frame at 620px tall; in the pane it may use the whole stage. */
+  [data-library-edit-pane] .editorPreview [data-sequence-player] {
+    width: min(100cqw, calc(100cqh * var(--sequence-aspect)));
+  }
+
+  /* Let the panel body grow so Schedule sits at the bottom, level with the preview. */
+  [data-library-edit-pane] .editorPanel > div:has(> [data-inspector-schedule-footer]) {
+    flex: 1 1 auto;
+  }
+
+  /* The clip card already names the content; dropping the "Combined preview" label lines the video up with it. */
+  [data-library-edit-pane] .editorPreview > section > div:first-of-type {
+    display: none;
+  }
+
+  [data-library-edit-pane] .editorPreviewEmpty {
+    height: var(--editor-preview-height);
+  }
+}
+
+/* 14-inch panes: a slightly narrower preview keeps each clip row's actions on one line. */
+@container edit-workspace (min-width: 600px) and (max-width: 819px) {
+  [data-library-edit-pane] .editorGrid {
+    grid-template-columns: max(210px, calc((var(--editor-preview-height) - 100px) * 9 / 16)) minmax(340px, 720px);
+    column-gap: 16px;
+  }
+}
+
+[data-library-edit-pane] .editorPanel {
+  overflow: clip;
+}
+
+/* Pinning (sticky) for the pane lives in explore-studio-shell.module.css; workflow styles stay in normal flow. */
+[data-library-edit-pane] .editorPanel [data-inspector-schedule-footer] {
+  margin-top: auto;
+}
+
+/* Touch screens keep the 40px targets from UGC-UI-20261209-EXPLORE-USABILITY-SIX (3). */
+@media (pointer: coarse) {
+  .clipRowActions :global(button) {
+    height: 40px;
+    min-height: 40px;
+  }
+}

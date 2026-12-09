@@ -32,7 +32,7 @@ export { fetchRecreateReferences } from "@/lib/explore/reference-catalog-client"
 import { imagePickerThumbnailUrl } from "@/lib/media/image-picker";
 import { cn } from "@/lib/utils";
 import { getReferenceSource, referenceSourceLabel } from "@/lib/explore/reference-source-link";
-import { applyProductFitFeedOrder, filterReferenceViews, formatReferenceViews, FREE_VIDEO_REFERENCE_LIMIT, getCachedDetectedProductFit, getForYourAppLabel, isReferenceFeedLocked, referenceViewCount, sortReferenceViews, subscribeDetectedProductFit, videoReferencePreview, type DetectedProductFit, type ExploreFeedFocus, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
+import { applyProductFitFeedOrder, filterReferenceViews, formatReferenceViews, FREE_VIDEO_REFERENCE_LIMIT, getCachedDetectedProductFit, getForYourAppLabel, isReferenceFeedLocked, prioritizeNewReferences, referenceViewCount, sortReferenceViews, subscribeDetectedProductFit, videoReferencePreview, type DetectedProductFit, type ExploreFeedFocus, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
 import { ReferenceFeedUpgrade, useFullVideoReferenceFeed } from "./reference-feed-upgrade";
 
 const GALLERY_GRID = layout.galleryGrid;
@@ -55,7 +55,7 @@ export function RecreateWorkspace({ previewReferences, initialGenerationMode = "
     queryKey: ["recreate-references", 4, user?.uid ?? "signed-out"],
     refetchOnWindowFocus: false,
     retry: 1,
-    staleTime: 30 * 60 * 1_000,
+    staleTime: 2 * 60 * 1_000,
   });
   const [format, setFormat] = useState<RecreateFormat>("slideshow");
   const hasStaleFreeReferenceCache = Boolean(
@@ -84,7 +84,11 @@ export function RecreateWorkspace({ previewReferences, initialGenerationMode = "
     const ordered = orderReferenceGallery(matching, format);
     const viewOrdered = format === "hook" ? sortReferenceViews(filterReferenceViews(ordered, viewFilter), viewSort) : ordered;
     const fitOrdered = applyProductFitFeedOrder(viewOrdered, { detectedProductFit, focus: "all" });
-    return videoReferencePreview(fitOrdered, feedAccess.unlimited, format, { preserveOrder: true });
+    const prioritized =
+      format === "hook" && viewSort === "highest" && viewFilter === "all"
+        ? prioritizeNewReferences(fitOrdered)
+        : fitOrdered;
+    return videoReferencePreview(prioritized, feedAccess.unlimited, format, { preserveOrder: true });
   }, [format, references, selectedCategories, feedAccess.unlimited, viewFilter, viewSort, detectedProductFit]);
   const loading = !localPreview && (authLoading || referencesQuery.isFetching && !referencesQuery.data);
   const ready = localPreview || referencesQuery.isSuccess;
@@ -219,7 +223,7 @@ export function ProductFitFocusToggle({
         className={cn(
           "h-7 rounded-full px-2.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50",
           focus === "all"
-            ? "bg-card text-foreground-strong shadow-sm"
+            ? "bg-foreground-strong text-background font-semibold shadow-sm"
             : "text-muted hover:text-foreground",
         )}
       >
@@ -233,7 +237,7 @@ export function ProductFitFocusToggle({
         className={cn(
           "h-7 rounded-full px-2.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50",
           focus === "for_your_app"
-            ? "bg-card text-foreground-strong shadow-sm"
+            ? "bg-foreground-strong text-background font-semibold shadow-sm"
             : "text-muted hover:text-foreground",
         )}
       >
@@ -288,7 +292,7 @@ export function FilterMenu({ activeCategories, categories, disabled, onClear, on
   </Popover>;
 }
 
-export function ReferenceCard({ isSelected, onPreview, onRecreate, reference, compact = false, hideCaption = false, overlayActions = false, canOpenSource = false, paidSourceVerified = false, hideRecreate = false, guestSignInHref, preloadStartingFrame = true, formatBadge }: { isSelected: boolean; onPreview: () => void; onRecreate: () => void; reference: RecreateReference; compact?: boolean; hideCaption?: boolean; showActionLabel?: boolean; overlayActions?: boolean; canOpenSource?: boolean; paidSourceVerified?: boolean; hideRecreate?: boolean; guestSignInHref?: string; preloadStartingFrame?: boolean; formatBadge?: string }) {
+export function ReferenceCard({ isSelected, onPreview, onRecreate, reference, compact = false, hideCaption = false, overlayActions = false, canOpenSource = false, paidSourceVerified = false, hideRecreate = false, guestSignInHref, preloadStartingFrame = true, formatBadge, priority = false }: { isSelected: boolean; onPreview: () => void; onRecreate: () => void; reference: RecreateReference; compact?: boolean; hideCaption?: boolean; showActionLabel?: boolean; overlayActions?: boolean; canOpenSource?: boolean; paidSourceVerified?: boolean; hideRecreate?: boolean; guestSignInHref?: string; preloadStartingFrame?: boolean; formatBadge?: string; priority?: boolean }) {
   const preloadFrame = useStartingFramePreload();
   const warmFrame = () => { if (preloadStartingFrame) preloadFrame(reference); };
   const source = getReferenceSource(reference);
@@ -299,7 +303,7 @@ export function ReferenceCard({ isSelected, onPreview, onRecreate, reference, co
   const viewDescription = viewCount === undefined ? `${viewLabel} views` : `${reference.viewsApproximate ? "Approximately " : ""}${viewCount.toLocaleString("en")} source-post views${reference.viewsSource === "user-reported" ? " · User-reported" : ""}${reference.viewsRetrievedAt ? ` · Retrieved ${new Date(reference.viewsRetrievedAt).toLocaleDateString("en", { timeZone: "UTC" })}` : ""}`;
   return <article data-reference-id={reference.id} className="group min-w-0">
     <div className={cn(studio.mediaFrame, "relative overflow-hidden bg-card-muted ring-offset-background hover:shadow-card", isSelected && "ring-2 ring-primary ring-offset-2")}>
-      <ReferenceMedia reference={reference} onPreview={onPreview} />
+      <ReferenceMedia reference={reference} onPreview={onPreview} priority={priority} />
       {formatBadge ? <span data-reference-format-badge data-reference-new={reference.isNew || undefined} className={studio.referenceFormatBadge} title={reference.isNew ? `New · ${formatBadge}` : formatBadge}>{reference.isNew ? <span aria-hidden="true" className={studio.referenceNewDot} /> : null}<span className={studio.referenceFormatBadgeText}>{formatBadge}</span></span> : reference.isNew ? <span data-reference-new className={studio.referenceNewBadge}><span aria-hidden="true" className={studio.referenceNewDot} />New</span> : null}
       {viewLabel ? <span data-reference-views className={studio.referenceViewsBadge} title={viewDescription} aria-label={viewDescription}><EyeIcon className={studio.referenceViewsIcon} /><span>{viewLabel}</span></span> : null}
       {overlay && source ? <ReferenceSourceAction source={source} label={`${sourceLabel}: ${reference.title}`} canOpen={canOpenSource} paidSourceVerified={paidSourceVerified} guestSignInHref={guestSignInHref} overlay /> : null}
@@ -344,7 +348,7 @@ function EyeIcon({ className }: { className?: string }) {
   return <svg className={className} width="13" height="11" viewBox="0 0 24 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M 2 7 C 5.5 1.5 18.5 1.5 22 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /><circle cx="12" cy="13.5" r="3.6" fill="currentColor" /></svg>;
 }
 
-function ReferenceMedia({ reference, onPreview }: { reference: RecreateReference; onPreview: () => void }) {
+function ReferenceMedia({ reference, onPreview, priority = false }: { reference: RecreateReference; onPreview: () => void; priority?: boolean }) {
   const [useOriginal, setUseOriginal] = useState(false);
   const [interested, setInterested] = useState(false);
   const { url: previewUrl, fallbackUrl } = referencePlayback(reference);
@@ -352,11 +356,12 @@ function ReferenceMedia({ reference, onPreview }: { reference: RecreateReference
   const videoRef = useCoverPlayback(preview.url ?? null, "button");
   const [failed, setFailed] = useState(false);
   const playable = Boolean(reference.videoUrl);
+  const imageThumbSrc = imagePickerThumbnailUrl(reference.posterUrl, 640) ?? reference.posterUrl;
 
   // A native video poster avoids a separate image that browser visual-search
   // overlays can turn into an external action. The button owns all card clicks.
   return <button type="button" aria-label={`Preview ${reference.title}`} title={`Preview ${reference.title}`} onClick={onPreview} onPointerEnter={event => { if (event.pointerType !== "touch" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) setInterested(true); }} onPointerLeave={() => setInterested(false)} onFocus={() => { if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) setInterested(true); }} onBlur={() => setInterested(false)} className={cn("relative block w-full overflow-hidden bg-card-muted text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus", reference.format === "slideshow" ? "aspect-[4/5]" : "aspect-[9/16]")}>
-    {playable ? <video ref={videoRef} data-reference-preview-video aria-hidden="true" className="pointer-events-none absolute inset-0 size-full object-cover" muted loop playsInline preload="none" poster={reference.posterUrl} onPlaying={() => setFailed(false)} onError={() => { if (!useOriginal && fallbackUrl && fallbackUrl !== previewUrl) setUseOriginal(true); else setFailed(true); }} /> : <img alt="" draggable={false} src={imagePickerThumbnailUrl(reference.posterUrl, 640) ?? reference.posterUrl} width={reference.slides[0]?.width ?? 720} height={reference.slides[0]?.height ?? 1280} className="pointer-events-none absolute inset-0 size-full object-cover" loading="lazy" onError={() => setFailed(true)} />}
+    {playable ? <video ref={videoRef} data-reference-preview-video aria-hidden="true" className="pointer-events-none absolute inset-0 size-full object-cover" muted loop playsInline preload="none" poster={reference.posterUrl} onPlaying={() => setFailed(false)} onError={() => { if (!useOriginal && fallbackUrl && fallbackUrl !== previewUrl) setUseOriginal(true); else setFailed(true); }} /> : <img alt="" draggable={false} src={imageThumbSrc} width={reference.slides[0]?.width ?? 720} height={reference.slides[0]?.height ?? 1280} className="pointer-events-none absolute inset-0 size-full object-cover" loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} decoding="async" onError={() => setFailed(true)} />}
     <div className="pointer-events-none absolute inset-0 bg-linear-to-t from-black/35 via-transparent to-transparent" />
     {failed || preview.failed ? <span className="absolute inset-0 flex items-center justify-center bg-card-muted/90 px-3 text-center text-xs text-muted">Preview unavailable</span> : preview.loading ? <span role="status" className="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-black/60 px-2 py-1 text-xs text-white">Loading preview…</span> : null}
     {reference.format === "slideshow" ? <span className="pointer-events-none absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm"><Layers3 className="size-3" aria-hidden="true" />{reference.slides.length}</span> : null}

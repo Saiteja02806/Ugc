@@ -68,7 +68,7 @@ test("a settled slideshow can enter Schedule without invoking video preparation"
     [
       ["expanded", false],
       ["step", "schedule"],
-      ["stepOpen", { create: false, edit: false, schedule: true }],
+      ["stepOpen", { create: false, edit: true, schedule: true }],
       ["pane", "controls"],
     ],
   );

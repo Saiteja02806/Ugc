@@ -25,7 +25,9 @@ import { WorkflowCaptionEditor, type WorkflowCaptions } from "./workflow-caption
 const SUBTITLE_STYLES = SUBTITLE_STYLE_REGISTRY;
 
 /** Editing is separate from creation and scheduling; attachment ownership stays above. */
-export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSourceActions, demoAudioPlayback, onDemoAudioPlaybackChange, connected = false, options, onOptionsChange, ownerId, demoFramingEnabled = false, demoFraming = null, onDemoFramingChange, outputAspect = 9 / 16, editingBusy = false, demoFramingError = null, onDemoControlsOpen, captions, demoInPreview = false, backgroundMusic, demoSourceTiles = false, onChooseSavedDemo, demoSoundDetails = false, backgroundAudioSources, imageOverlaysSection, singleClipMode = false, alreadyHasBurnedCaptions = false, hideDemoUploadCard = false, hideSubtitles = false }: {
+export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSourceActions, demoAudioPlayback, onDemoAudioPlaybackChange, connected = false, options, onOptionsChange, ownerId, demoFramingEnabled = false, demoFraming = null, onDemoFramingChange, outputAspect = 9 / 16, editingBusy = false, demoFramingError = null, onDemoControlsOpen, captions, demoInPreview = false, backgroundMusic, demoSourceTiles = false, onChooseSavedDemo, demoSoundDetails = false, backgroundAudioSources, imageOverlaysSection, singleClipMode = false, alreadyHasBurnedCaptions = false, compactMusicWhenOff = false, hideDemoUploadCard = false, hideSubtitles = false }: {
+  /** UGC-UI-20261209-TH-EDIT-TAB-AND-MORE fix 4: while music is off, hide its description and Music options. */
+  compactMusicWhenOff?: boolean;
   videoLabel: "Hook" | "Phone video" | "Talking head";
   demo: WorkflowAttachment;
   demoAudio: WorkflowAttachment;
@@ -195,12 +197,12 @@ export function WorkflowCompositionPanel({ videoLabel, demo, demoAudio, demoSour
       <details open className={creation.demoSoundDetails}>
         <summary onClick={event => { if (event.target instanceof Element && event.target.closest("button")) { event.preventDefault(); return; } event.preventDefault(); const details = event.currentTarget.parentElement; if (details && "open" in details) details.open = true; }}>Background music <FinishingSwitch label="Background music" checked={Boolean(connected && options?.backgroundMusic)} disabled={!connected || !options || !onOptionsChange || editingBusy || Boolean(backgroundMusic?.attachment.loading)} describedBy={unavailableId} onToggle={connected && options && onOptionsChange ? () => onOptionsChange({ ...options, backgroundMusic: !options.backgroundMusic }) : undefined} /></summary>
         {backgroundMusic ? <div className="mt-3 space-y-3">
-        <p className="text-xs text-muted">{backgroundScope === "demo" ? "Plays during the demo only. The opening stays without added music." : "Plays across your video. Turn on to use the default track, or choose your own music."}</p>
+        {compactMusicWhenOff && !(connected && options?.backgroundMusic) ? null : <p className="text-xs text-muted">{backgroundScope === "demo" ? "Plays during the demo only. The opening stays without added music." : "Plays across your video. Turn on to use the default track, or choose your own music."}</p>}
         <div className="flex flex-wrap gap-2">
           <WorkflowFilePicker attachment={backgroundMusic.attachment} kind="audio" label="Upload background music" buttonLabel={backgroundMusic.source ? "Replace music" : "Upload music"} icon={<Upload className="size-4" aria-hidden="true" />} disabled={!connected || editingBusy} />
           <WorkflowBackgroundAudioPicker ownerId={ownerId ?? null} attachment={backgroundMusic.attachment} onChoose={backgroundMusic.choose} disabled={editingBusy} localPreview={!connected} sources={backgroundAudioSources} />
         </div>
-        {options && onOptionsChange ? <details className={sections.optionalGroup} aria-label="Background music options">
+        {options && onOptionsChange && !(compactMusicWhenOff && !(connected && options.backgroundMusic)) ? <details className={sections.optionalGroup} aria-label="Background music options">
           <summary>Music options <span className={sections.groupSummary}>{backgroundScope === "demo" ? "Demo only" : "Whole video"} · {`${backgroundVolume}%`}</span></summary>
           <div className="flex flex-col gap-3">
             <div>

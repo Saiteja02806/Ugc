@@ -19,10 +19,13 @@ export async function fetchTalkingHeadReferences(signal?: AbortSignal, ownerId?:
   }, signal);
 }
 
+const LOCAL_TALKING_HEAD_VIDEO_RE = /^\/explore\/talking-head-references\/v1\/[a-z0-9-]+\.mp4$/;
+const TRUSTED_GCS_EXPLORE_VIDEO_RE = /^https:\/\/storage\.googleapis\.com\/ugcsaas-media\/explore\/library\/v1\/[a-z0-9-]+\/(?:video|preview)\.mp4$/;
+
 export async function loadTalkingHeadReferenceFile(reference: TalkingHeadReference, signal?: AbortSignal) {
   return withReadDeadline(async bounded => {
     const path = reference.videoUrl;
-    if (!path || !/^\/explore\/talking-head-references\/v1\/[a-z0-9-]+\.mp4$/.test(path)) throw new Error("This reference is unavailable. Choose another example.");
+    if (!path || (!LOCAL_TALKING_HEAD_VIDEO_RE.test(path) && !TRUSTED_GCS_EXPLORE_VIDEO_RE.test(path))) throw new Error("This reference is unavailable. Choose another example.");
     const response = await fetch(path, { signal: bounded, redirect: "error" });
     if (!response.ok) throw new Error("The reference video could not load. Try again; your previous reference is kept.");
     const blob = await response.blob();

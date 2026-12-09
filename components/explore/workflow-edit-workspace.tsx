@@ -23,7 +23,7 @@ import schedulePreview from "@/components/explore/talking-head-schedule-preview.
 import type { SubtitleTranscript } from "@/worker/src/subtitles/contracts";
 
 /** Shows only user-selected demo media, never a stock or pretend generated video. */
-export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, sourcePreview, onChangeSource, sourceActions, demoSourceActions, finishedVideo, demoFraming, demoPreview, openingPreview, demoSegmentPreview, rawComposition = false, onAddDemo, onEditSource, onEditDemo, editingBusy = false, sequenceStrip, compositionPreview, scheduleAction, singleClipMode = false, singleClipLabel }: {
+export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, sourcePreview, onChangeSource, sourceActions, demoSourceActions, finishedVideo, demoFraming, demoPreview, openingPreview, demoSegmentPreview, rawComposition = false, onAddDemo, onEditSource, onEditDemo, editingBusy = false, sequenceStrip, compositionPreview, scheduleAction, hideScheduleAction = false, singleClipMode = false, singleClipLabel, finalPreview, editorPanel }: {
   kind: "hook" | "phone";
   demo: WorkflowAttachment;
   demoAudio: WorkflowAttachment;
@@ -46,10 +46,16 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
   compositionPreview?: ReactNode;
   /** Primary Schedule entry offered directly on the videos overview; the caller owns its guards. */
   scheduleAction?: ReactNode;
+  /** Hide the top Schedule jump button when Schedule is shown side-by-side on the same screen (Cutout). */
+  hideScheduleAction?: boolean;
   /** True for Cutout explainer or already-stitched Talking Head + Demo videos: renders one clean video card instead of Hook -> Demo. */
   singleClipMode?: boolean;
   /** Label shown on the single video card when singleClipMode is true (e.g. "Cutout video" or "Your video"). */
   singleClipLabel?: string;
+  /** UGC-UI-20261209-STEP2-EDITOR-LAYOUT: the one combined preview shown beside the clip list. */
+  finalPreview?: ReactNode;
+  /** Opts into the editor layout (preview + clip list); this is the audio, pop-ups and Schedule panel under the clips. */
+  editorPanel?: ReactNode;
 }) {
   const hasDemo = Boolean(demo.asset || demoPreview);
   const singleClip = Boolean(singleClipMode && !hasDemo);
@@ -63,6 +69,55 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
   const outputWidth = editedOpening?.segment.width ?? generatedVideo?.width ?? undefined;
   const outputHeight = editedOpening?.segment.height ?? generatedVideo?.height ?? undefined;
   if (finishedVideo && kind !== "hook") return <section aria-label="Saved finished video" className={creation.editWorkspace}><h2 className={creation.sectionTitle}>Your finished video</h2><WorkflowMediaPlayer asset={{ name: finishedVideo.title, url: finishedVideo.url, duration: finishedVideo.durationSeconds, width: finishedVideo.width, height: finishedVideo.height }} kind="video" label="Finished video preview" /><p className="text-xs text-muted">Saved to your Library. Review the rendered subtitles and audio before scheduling.</p>{onEditSource || onEditDemo ? <div className={creation.segmentActions}>{onEditSource ? <Button type="button" variant="outline" aria-label={sourceEditLabel} disabled={editingBusy} onClick={onEditSource}><Pencil className="size-3.5" aria-hidden="true" />{sourceEditLabel}</Button> : null}{onEditDemo ? <Button type="button" variant="outline" aria-label="Edit demo video" disabled={editingBusy} onClick={onEditDemo}><Pencil className="size-3.5" aria-hidden="true" />Edit demo video</Button> : null}</div> : null}</section>;
+  if (editorPanel !== undefined) {
+    // UGC-UI-20261209-STEP2-EDITOR-LAYOUT (option A): one final preview beside compact clip rows,
+    // then audio / pop-ups and Schedule. Same labels, handlers and guards as the segment cards below.
+    const openingUrl = editedOpening?.segment.url ?? sourcePreview?.url ?? generatedVideo?.url ?? null;
+    const openingSeconds = editedOpening?.segment.durationSeconds ?? sourcePreview?.duration ?? generatedVideo?.durationSeconds ?? null;
+    const demoUrl = demoPreview?.url ?? demo.asset?.url ?? null;
+    const demoSeconds = editedDemo?.durationSeconds ?? demoPreview?.duration ?? demo.asset?.duration ?? null;
+    const clock = (seconds: number | null | undefined) => seconds && seconds > 0 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : null;
+    const thumb = (url: string | null) => <span className={creation.clipRowThumb} aria-hidden="true">{url ? <video src={url.includes("#") ? url : `${url}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} /> : <Video className="size-4 text-muted" />}</span>;
+    const showDemoRow = hasDemo || (kind === "hook" && !singleClip);
+    return <section aria-label="Video editing workspace" data-step2-layout="editor" className={creation.editorLayout}><div className={creation.editorGrid}>
+      <div data-step2-final-preview className={creation.editorPreview}>{finalPreview ?? <div data-workflow-empty-post className={creation.editorPreviewEmpty}><Video className="size-5 text-muted" aria-hidden="true" /><p>Your final video appears here once you add your {videoLabel.toLowerCase()}.</p></div>}</div>
+      <div className={creation.editorPanel}>
+        <div className={creation.editorClips}>
+          <div>
+            <h2 className={creation.editorTitle}>{singleClip ? (singleClipLabel ?? "Your clip") : "Clips"}</h2>
+            <p className={creation.sectionHelp}>{singleClip ? "Edit your video, then add optional music or pop-ups." : `${videoLabel} plays first${showDemoRow ? ", then your optional demo" : ""}.`}</p>
+          </div>
+          <div data-workflow-sequence data-layout="rows" data-demo-selected={hasDemo} data-single-clip={singleClip || undefined} data-kind={kind} className={creation.clipRows}>
+            <section aria-label={`${videoLabel} segment`} data-clip-row="opening" data-clip-empty={!hasOpening} className={creation.clipRow}>
+              {thumb(openingUrl)}
+              <div className={creation.clipRowCopy}>
+                <h3>{videoLabel}{hasOpening && clock(openingSeconds) ? <span>{clock(openingSeconds)}</span> : null}</h3>
+                <p title={generatedVideo?.title ?? sourcePreview?.name}>{hasOpening ? generatedVideo?.title ?? sourcePreview?.name : `Upload, choose or generate your ${videoLabel.toLowerCase()}.`}</p>
+              </div>
+              <div className={creation.clipRowActions}>{hasOpening ? <>{onEditSource ? <Button type="button" variant="outline" size="sm" disabled={editingBusy} onClick={onEditSource}><Pencil className="size-3.5" aria-hidden="true" />{sourceEditLabel}</Button> : null}{sourceActions ?? (onChangeSource ? <Button type="button" variant="outline" size="sm" aria-label={singleClip ? `Change ${videoLabel.toLowerCase()}` : kind === "hook" ? "Change hook video" : "Change phone video"} disabled={editingBusy} onClick={onChangeSource}>Change</Button> : null)}</>
+                : sourceActions ?? (onChangeSource ? <Button type="button" variant="outline" size="sm" disabled={editingBusy} onClick={onChangeSource}>Add {videoLabel.toLowerCase()}</Button> : null)}</div>
+            </section>
+            {showDemoRow ? <section aria-label="Demo segment" data-clip-row="demo" data-clip-empty={!hasDemo} className={creation.clipRow}>
+              {thumb(hasDemo ? demoUrl : null)}
+              <div className={creation.clipRowCopy}>
+                <h3>Demo video{hasDemo && clock(demoSeconds) ? <span>{clock(demoSeconds)}</span> : !hasDemo ? <span>Optional</span> : null}</h3>
+                <p title={demo.asset?.name ?? demoPreview?.name}>{hasDemo ? demo.asset?.name ?? demoPreview?.name : "Show your product or app after the hook."}</p>
+              </div>
+              <div className={creation.clipRowActions}>{hasDemo ? <>{onEditDemo ? <Button type="button" variant="outline" size="sm" disabled={editingBusy} onClick={onEditDemo}><Pencil className="size-3.5" aria-hidden="true" />Edit demo video</Button> : null}{demoSourceActions ?? <WorkflowFilePicker attachment={demo} kind="video" label="Replace demo video" buttonLabel="Change" disabled={editingBusy} />}{demo.asset && !editingBusy ? <RemoveMediaButton label="demo" onClick={demo.remove} /> : null}</>
+                : demoSourceActions ?? <WorkflowFilePicker attachment={demo} kind="video" label="Upload demo video" disabled={editingBusy} />}</div>
+              {demo.error ? <p role="alert" className="col-span-full text-sm text-destructive">{demo.error}</p> : null}
+            </section> : null}
+          </div>
+          {hasDemo && demoAudio.asset ? <section aria-label="Demo audio summary" className={creation.audioSummary}>
+            <AudioLines className="size-4 shrink-0 text-muted" aria-hidden="true" />
+            <div className="min-w-0"><h3 className="text-sm font-medium">Saved demo voiceover</h3><p className="mt-1 truncate text-xs text-muted" title={demoAudio.asset.name}>{demoAudio.asset.name}</p></div>
+          </section> : null}
+          {sequenceStrip}
+        </div>
+        {editorPanel}
+      </div>
+    </div></section>;
+  }
   return <section aria-label="Video editing workspace" className={creation.editWorkspace}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1">
@@ -70,7 +125,7 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
         <p className={creation.sectionHelp}>{singleClip ? "Review your video, add optional music or pop-ups, then schedule when ready." : kind === "hook" ? "Your hook plays first. Add a demo after it, or continue with just the hook." : hasDemo ? `${videoLabel} first, then Demo.` : "Publish this video on its own, or add an optional demo."}</p>
         {kind !== "hook" && !hasDemo && onAddDemo ? <Button type="button" variant="outline" className="mt-3" disabled={editingBusy} onClick={onAddDemo}>Add optional demo</Button> : null}
       </div>
-      {scheduleAction ? <div className="shrink-0">{scheduleAction}</div> : null}
+      {scheduleAction && !hideScheduleAction ? <div className="shrink-0">{scheduleAction}</div> : null}
     </div>
     <div data-workflow-sequence data-demo-selected={hasDemo} data-single-clip={singleClip || undefined} data-kind={kind} className={creation.sequenceGrid} style={singleClip ? { gridTemplateColumns: "minmax(0, 480px)" } : undefined}>
       <section aria-label={`${videoLabel} segment`} className={creation.segment}>
@@ -107,7 +162,7 @@ export function WorkflowEditWorkspace({ kind, demo, demoAudio, generatedVideo, s
     </section> : null}
     {sequenceStrip}
     {compositionPreview}
-    <p className="text-xs leading-5 text-muted">{singleClip ? finishedVideo ? "Your final video is ready. Open Schedule to review it, or edit your video to make changes." : "Edit your video or adjust audio and pop-ups, then choose Schedule video to prepare and schedule." : kind === "hook" ? finishedVideo ? "Your final video is ready. Open Schedule to review it, or edit a clip to make changes." : "Edit each clip separately, then choose Schedule video to prepare and schedule your video." : "Editing preview. Save your clip edits, then prepare the final video to review the complete audio mix."}</p>
+    <p className="text-xs leading-5 text-muted">{singleClip ? finishedVideo ? (hideScheduleAction ? "Your final video is ready to schedule on the right, or edit your video to make changes." : "Your final video is ready. Open Schedule to review it, or edit your video to make changes.") : (hideScheduleAction ? "Edit your video or adjust audio and pop-ups, then schedule it directly on the right." : "Edit your video or adjust audio and pop-ups, then choose Schedule video to prepare and schedule.") : kind === "hook" ? finishedVideo ? "Your final video is ready. Open Schedule to review it, or edit a clip to make changes." : "Edit each clip separately, then choose Schedule video to prepare and schedule your video." : "Editing preview. Save your clip edits, then prepare the final video to review the complete audio mix."}</p>
   </section>;
 }
 
@@ -264,13 +319,13 @@ export function WorkflowScheduleWorkspace({ draft, finishedVideo, source, source
     if (video.videoWidth >= 64 && video.videoHeight >= 64 && Number.isFinite(video.duration) && video.duration > 0) setSizes(previous => ({ ...previous, [url]: { width: video.videoWidth, height: video.videoHeight, duration: video.duration } }));
   }
   const platform = workflowSelectedPlatforms(draft).map(value => SCHEDULE_PLATFORMS.find(option => option.value === value)?.label).filter(Boolean).join(" + ");
-  return <section aria-label={editingPreview ? "Combined editing preview" : captionReview ? "Caption video preview" : "Post preview"} className={captionReview ? "flex h-full min-h-0 flex-col gap-3" : `${creation.editWorkspace} ${segments.length ? schedulePreview.workspace : ""}`}>
+  return <section aria-label={editingPreview ? "Combined editing preview" : captionReview ? "Caption video preview" : "Post preview"} className={captionReview ? "flex h-full min-h-0 flex-col gap-3" : editingPreview ? "flex min-w-0 flex-col gap-3 border-t border-border/60 pt-5" : `${creation.editWorkspace} ${segments.length ? schedulePreview.workspace : ""}`}>
     {sourceUrl && !openingPreview && (!source?.width || !source?.height) ? <video key={`source:${sourceUrl}`} src={sourceUrl} preload="metadata" hidden aria-hidden="true" onLoadedMetadata={event => readSize(sourceUrl, event.currentTarget)} onError={() => setSizeErrors(previous => ({ ...previous, [sourceUrl]: true }))} /> : null}
     {demoUrl && !demoPreview && (!demoSource?.width || !demoSource?.height) ? <video key={`demo:${demoUrl}`} src={demoUrl} preload="metadata" hidden aria-hidden="true" onLoadedMetadata={event => readSize(demoUrl, event.currentTarget)} onError={() => setSizeErrors(previous => ({ ...previous, [demoUrl]: true }))} /> : null}
     <div><h2 className={creation.sectionTitle}>{editingPreview ? "Combined preview" : captionReview ? "Video preview" : showFinished ? "Prepared publishing video" : segments.length ? "Editing preview" : "Post preview"}</h2><p className={creation.sectionHelp}>{editingPreview ? "Your current clips, audio and subtitles. Changes appear here as you edit." : captionReview ? `${openingLabel}${secondary ? " → Demo" : ""}` : platform || "Choose a platform in Schedule."}</p></div>
     {onChangeSource ? <Button type="button" variant="ghost" className="self-end" onClick={onChangeSource}>Change video</Button> : null}
     {showFinished ? <WorkflowMediaPlayer asset={{ name: finishedVideo!.title, url: finishedVideo!.url, duration: finishedVideo!.durationSeconds, width: finishedVideo!.width, height: finishedVideo!.height }} kind="video" label="Scheduled finished video preview" /> : segments.length ? <>
-      <WorkflowSequencePreview segments={segments} backgroundAudio={backgroundAudio} active={active} className={schedulePreview.sequence} playbackDisabledReason={disabledReason} playbackWarning={previewWarning ?? (!preparedOpening ? openingPreview?.warning : null) ?? (!preparedDemo ? demoPreview?.warning : null)} onPlaybackStart={() => setWatched(sequenceKey)} showDescription={false}
+      <WorkflowSequencePreview segments={segments} backgroundAudio={backgroundAudio} active={active} className={captionReview ? "min-h-0 flex-1" : schedulePreview.sequence} playbackDisabledReason={disabledReason} playbackWarning={previewWarning ?? (!preparedOpening ? openingPreview?.warning : null) ?? (!preparedDemo ? demoPreview?.warning : null)} onPlaybackStart={() => setWatched(sequenceKey)} showDescription={false}
         imageOverlays={resolvedImageOverlays.length ? resolvedImageOverlays : undefined}
         selectedImageOverlayIndex={selectedImageOverlayIndex}
         onSelectImageOverlay={onSelectImageOverlay}

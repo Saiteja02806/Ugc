@@ -152,8 +152,8 @@ export function WorkflowImageAssetPicker({
               role="tab"
               aria-selected={activeTab === "image"}
               onClick={() => setMediaTab("image")}
-              className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeTab === "image" ? "bg-card text-foreground-strong shadow-xs" : "text-muted hover:text-foreground"
+              className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-md text-xs transition-colors ${
+                activeTab === "image" ? "bg-foreground-strong font-semibold text-background shadow-xs" : "font-medium text-muted hover:text-foreground"
               }`}
             >
               <ImageIcon className="size-3.5" aria-hidden="true" />
@@ -164,8 +164,8 @@ export function WorkflowImageAssetPicker({
               role="tab"
               aria-selected={activeTab === "video"}
               onClick={() => setMediaTab("video")}
-              className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors ${
-                activeTab === "video" ? "bg-card text-foreground-strong shadow-xs" : "text-muted hover:text-foreground"
+              className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-md text-xs transition-colors ${
+                activeTab === "video" ? "bg-foreground-strong font-semibold text-background shadow-xs" : "font-medium text-muted hover:text-foreground"
               }`}
             >
               <Film className="size-3.5" aria-hidden="true" />

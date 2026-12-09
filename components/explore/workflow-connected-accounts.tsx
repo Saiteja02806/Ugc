@@ -76,9 +76,10 @@ function ConnectedAccounts({ ownerId, platforms, selectedIds, onSelect }: {
             title={blocked ?? workflowAccountLabel(account)} className={creation.connectedAccount}
             onClick={() => { handledPlatforms.current.add(account.platform); onSelect(account.platform, account.id); }}>
             <SocialAccountAvatar connection={account} />
-            <span className={creation.connectedAccountLabel} style={{ flex: 1 }}>{workflowAccountLabel(account)}
-              <span className="block text-xs font-normal text-muted">{platformLabel}</span>
-              {blocked && <span className="block text-xs font-normal text-muted">{blocked}</span>}
+            <span className={creation.connectedAccountLabel} style={{ flex: 1 }}>
+              <span className="block truncate font-medium text-foreground-strong">{workflowAccountLabel(account)}</span>
+              <span className="block truncate text-xs font-normal text-muted">{platformLabel}</span>
+              {blocked && <span className="block truncate text-[11px] font-normal text-muted">{blocked}</span>}
             </span>
             {selected && <Check className="size-4 shrink-0" aria-hidden="true" />}
           </Button>;

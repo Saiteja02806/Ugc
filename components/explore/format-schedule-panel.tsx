@@ -25,11 +25,12 @@ import reviewStyles from "@/components/explore/workflow-schedule-review.module.c
 import { PendingExploreSchedulePanel } from "@/components/explore/pending-schedule-panel";
 import type { ExploreScheduleComposition } from "@/lib/explore/pending-schedule-client";
 
-export function FormatSchedulePanel({ output, localPreview, imageOnly, active, format, pendingSource = false, preparing = false, draftScopeId, onBackToEdit, pendingComposition, actionsTarget }: {
+export function FormatSchedulePanel({ output, localPreview, imageOnly, active, format, pendingSource = false, preparing = false, draftScopeId, backLabel = "Back to Edit", onBackToEdit, pendingComposition, actionsTarget }: {
   output: { id: string; kind: "media_asset" | "library_item"; url: string; title: string } | null; localPreview: boolean; imageOnly: boolean; active: boolean;
   format: "hook" | "wall_text" | "slideshow";
   pendingSource?: boolean;
   preparing?: boolean; draftScopeId?: string;
+  backLabel?: string;
   onBackToEdit?: () => void;
   pendingComposition?: ExploreScheduleComposition | null;
   actionsTarget?: HTMLElement | null;
@@ -212,7 +213,7 @@ export function FormatSchedulePanel({ output, localPreview, imageOnly, active, f
     {error ? <p role="alert" className="text-xs leading-5 text-destructive">{error}{error.includes("Settings") ? <> <Link href="/settings#preferences" className="underline underline-offset-4">Open publishing defaults</Link></> : null}</p> : null}
     {message && !receipt?.scheduleId ? <p role="status" className="text-xs leading-5 text-muted">{message}{ackScheduled ? <>  <Link href="/scheduling" className={`${reviewStyles.schedulingLink} ${reviewStyles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link></> : null}</p> : null}
     <div className={reviewStyles.actionRow}>
-      {onBackToEdit ? <Button type="button" variant="outline" disabled={busy} className={reviewStyles.backButton} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />Back to Edit</Button> : <span />}
+      {onBackToEdit ? <Button type="button" variant="outline" disabled={busy} className={reviewStyles.backButton} onClick={onBackToEdit}><ArrowLeft size={16} aria-hidden="true" />{backLabel}</Button> : <span />}
       <div className={reviewStyles.reviewAction}>
         <div className={`${reviewStyles.actionHelp} ${reviewStyles.confirmation}`}><p role="status">{receipt?.scheduleId ? message ?? "Post scheduled" : actionHelp}</p>{receipt?.scheduleId ? <Link href="/scheduling" className={`${reviewStyles.schedulingLink} ${reviewStyles.compactSchedulingLink}`}>View in Scheduling<ArrowRight size={14} aria-hidden="true" /></Link> : null}</div>
         <Button type="button" size="lg" className={reviewStyles.reviewButton} disabled={localPreview || pendingSource || !output || busy || (!receipt || Boolean(receipt.scheduleId)) && !targets.length} onClick={() => void schedule()}>{busy ? "Scheduling…" : receipt && !receipt.scheduleId && !receipt.timeRejected ? "Try again" : (draft.publishMode === "now" || !draft.publishMode && !draft.date && !draft.time) ? "Post now" : "Schedule post"}<ArrowRight size={16} aria-hidden="true" /></Button>
@@ -220,7 +221,7 @@ export function FormatSchedulePanel({ output, localPreview, imageOnly, active, f
     </div>
   </div>;
   const draftReady = storedDraft.key === draftKey;
-  if (pendingComposition && user && !localPreview && !imageOnly) return <PendingExploreSchedulePanel key={`${format}:${draftScopeId}`} owner={user.uid} scope={`${format}:${draftScopeId ?? "workflow"}`} composition={pendingComposition} draft={draft} draftReady={draftReady} onChange={setDraft} timezone={timezone} active={active} onBackToEdit={onBackToEdit} actionsTarget={actionsTarget} />;
+  if (pendingComposition && user && !localPreview && !imageOnly) return <PendingExploreSchedulePanel key={`${format}:${draftScopeId}`} owner={user.uid} scope={`${format}:${draftScopeId ?? "workflow"}`} composition={pendingComposition} draft={draft} draftReady={draftReady} onChange={setDraft} timezone={timezone} active={active} backLabel={backLabel} onBackToEdit={onBackToEdit} actionsTarget={actionsTarget} />;
   return <div hidden={!active} className={reviewStyles.panel}><div><WorkflowSchedulingPanel ownerId={user?.uid ?? null} captionEnabled={active && !localPreview && draftReady && receiptLoadedKey === key} captionDefaultEnabled={active && !localPreview && draftReady && receiptLoadedKey === key && !receipt && !error && !busy} captionScope={draftKey ?? "format"} draft={draft} onChange={setDraft} imageOnly={imageOnly} timezone={timezone} presentation="review" footer={actions} footerTarget={active ? actionsTarget : null} accountsControl={<WorkflowConnectedAccounts enabled={!localPreview} active={active} ownerId={user?.uid ?? null} platforms={platforms} selectedIds={workflowSelectedAccountIds(draft)} onSelect={(platform, id) => setDraft(current => selectWorkflowAccount(current, platform, id))} />} /></div>
     <section aria-label="Schedule summary" className={reviewStyles.summary}>
       <h3 className="sr-only">Schedule summary</h3>

@@ -103,7 +103,7 @@ test("actual Talking Head handlers filter, sort, and prioritize mobile_app BEFOR
   const sample = Array.from({ length: 22 }, (_, index) => item(index, index === 21 ? undefined : index * 100));
   const loaded = load("components/explore/talking-head-references.tsx", {
     react: { useEffect() {}, useState(value) { const index = cursor++; if (!(index in states)) states[index] = value; return [states[index], value => { states[index] = typeof value === "function" ? value(states[index]) : value; }]; } },
-    "react/jsx-runtime": { jsx, jsxs: jsx }, "lucide-react": { RotateCcw: "rotate" },
+    "react/jsx-runtime": { jsx, jsxs: jsx }, "lucide-react": { RotateCcw: "rotate" }, "./cutout-empty-state": { CutoutEmptyState: "CutoutEmptyState" },
     "@/components/generation/use-ai-studio-access": { useAIStudioAccess: () => "pro" },
     "./reference-feed-upgrade": { useFullVideoReferenceFeed: () => ({ unlimited }), ReferenceFeedUpgrade: "upgrade" },
     "./recreate-workspace": { FilterMenu: "filter", ProductFitFocusToggle: "fit-toggle", ReferenceCard: "card", ReferencePreviewDialog: "preview", ReferenceGridSkeleton: "loading", LoadError: "error" },

@@ -1,26 +1,27 @@
-.inspector { display: grid; min-width: 0; gap: 16px; }
-.inspectorHeading, .previewHeading { display: flex; flex: none; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 16px; min-width: 0; }
+.inspector { display: grid; min-width: 0; gap: 0; border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 16px; background: var(--card); overflow: hidden; }
+.inspectorHeading, .previewHeading { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.inspectorHeading { padding: 16px 20px 14px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
 .previewHeading { align-items: center; }
-.inspectorHeading h2, .previewHeading h2 { font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -.02em; }
+.inspectorHeading h2, .previewHeading h2 { font-size: 16px; line-height: 24px; font-weight: 600; letter-spacing: -.02em; }
 .inspectorHeading p, .previewHeading p { margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 18px; }
-.inspectorHeading > span { padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 999px; background: var(--card); color: var(--foreground); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.inspectorContent, .textTools { display: grid; min-width: 0; gap: 16px; align-items: start; }
-.inspectorContent > :global([data-remix-text]) { display: grid; gap: 16px; min-width: 0; }
-.inspector .inspectorContent :global([data-remix-control]) { padding: 16px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 14px; background: var(--card); }
-.textCopyCard { display: grid; min-width: 0; gap: 12px; padding: 16px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 14px; background: var(--card); }
+.inspectorHeading > span { padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 999px; background: var(--card-muted); color: var(--foreground); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.inspectorContent, .textTools { display: grid; min-width: 0; gap: 0; align-items: start; }
+.inspectorContent > :global([data-remix-text]) { display: grid; gap: 0; min-width: 0; }
+.inspector .inspectorContent :global([data-remix-control]) { padding: 14px 20px; border: 0; border-radius: 0; background: transparent; }
+.textCopyCard { display: grid; min-width: 0; gap: 12px; padding: 16px 20px; border: 0; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); border-radius: 0; background: transparent; }
 .cardHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cardHeader h3 { font-size: 13px; font-weight: 600; color: var(--foreground); }
 .cardHeader span { font-size: 11px; color: var(--muted); }
-.secondaryCards { display: grid; min-width: 0; gap: 12px; }
-.disclosure { padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 14px; background: var(--card); }
-.disclosure > summary { display: flex; min-height: 32px; align-items: center; gap: 12px; padding-block: 2px; color: var(--foreground); font-size: 13px; font-weight: 600; cursor: pointer; list-style: none; }
+.secondaryCards { display: grid; min-width: 0; gap: 0; }
+.disclosure { padding: 14px 20px; border: 0; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); border-radius: 0; background: transparent; }
+.disclosure > summary { display: flex; min-height: 30px; align-items: center; gap: 12px; padding-block: 2px; color: var(--foreground); font-size: 13px; font-weight: 600; cursor: pointer; list-style: none; }
 .disclosure > summary::-webkit-details-marker { display: none; }
 .disclosure > summary > span { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 400; }
 .disclosure > summary::after { content: ""; width: 6px; height: 6px; flex: none; border-right: 1px solid var(--muted); border-bottom: 1px solid var(--muted); transform: rotate(45deg); }
 .disclosure[open] > summary::after { transform: rotate(225deg); }
 .disclosure > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
 .disclosure .settings { padding-block: 12px 4px; }
-.textAppearanceCard { padding: 16px; }
+.textAppearanceCard { padding: 14px 20px; }
 .textFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .textFooter p, .imageActions p, .emptyInspector p { color: var(--muted); font-size: 12px; line-height: 20px; }
 .textFooter button { padding-inline: 0; font-size: 12px; }
@@ -32,14 +33,6 @@
 .emptyGuideItem strong { font-size: 13px; font-weight: 600; color: var(--foreground); }
 .emptyGuideItem span { font-size: 12px; line-height: 18px; color: var(--muted); }
 @container slideshow-inspector (min-width: 620px) {
-  .inspectorContent { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 16px; align-items: start; }
-  .inspectorContent > :global([data-remix-text]),
-  .inspectorContent > :global([data-remix-text]) > :global([class*="manual"]),
-  .inspectorContent .textTools { display: contents; }
-  .inspectorContent :global([data-remix-control]) { grid-column: 1; grid-row: 1; }
-  .inspectorContent .textCopyCard { grid-column: 1; grid-row: 2; }
-  .inspectorContent .textAppearanceCard { grid-column: 2; grid-row: 1; }
-  .inspectorContent .secondaryCards { grid-column: 2; grid-row: 2; }
   .emptyGuideGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .editorPreview { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto; width: 100%; align-self: stretch; min-width: 0; min-height: 100%; gap: 12px; }
@@ -149,3 +142,13 @@
   .arrangement p { display: none; }
 }
 @media (pointer: coarse) { .dragHandle, .deleteSlide { width: 30px; height: 30px; } .thumbnailPreview > span:last-child { height: 22px; } }
+
+/* UGC-UI-20261209-EXPLORE-USABILITY-SIX (3): on touch screens the 44×55 slide thumbnail was
+   almost entirely covered by its 30px reorder and remove buttons, so tapping a slide could hit
+   the bin. Larger touch thumbnails leave a clear tap area for selecting the slide. */
+@media (pointer: coarse) {
+  .filmstrip { gap: 8px; }
+  .thumbnail { width: 72px; height: 90px; }
+  .dragHandle, .deleteSlide { width: 28px; height: 28px; }
+  .dragHandle svg, .deleteSlide svg { width: 14px; height: 14px; }
+}

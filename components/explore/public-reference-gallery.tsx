@@ -3,10 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Tabs } from "@base-ui/react/tabs";
-import { ArrowLeft, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { ReferenceCard, ReferencePreviewDialog, ReferenceGridSkeleton, LoadError, FilterMenu } from "./recreate-workspace";
-import { WorkflowNavigationButton } from "@/components/layout/workflow-navigation";
 import { filterReferences, referenceCategories, type RecreateReference } from "@/lib/explore/recreate-types";
 import { filterReferenceViews, sortReferenceViews, type ReferenceViewSort, type ReferenceViewFilter } from "@/lib/explore/video-reference-feed";
 import { PUBLIC_GUEST_REFERENCE_LIMIT, PUBLIC_REFERENCE_LIMIT, type PublicReferenceWorkflow } from "@/lib/explore/public-reference-preview";
@@ -14,12 +12,12 @@ import { getTalkingHeadReferenceFormatBadge } from "@/lib/explore/workflow-recip
 import { withReadDeadline } from "@/lib/http/read-deadline";
 import { cn } from "@/lib/utils";
 import creation from "./workflow-creation.module.css";
-import sections from "./workflow-section-layout.module.css";
 import gate from "./reference-feed-upgrade.module.css";
 import styles from "./talking-head-references.module.css";
 import studio from "./workflow-studio.module.css";
 import { PublicCreateSection, PublicEditSection, PublicScheduleSection } from "./public-workflow-sections";
-import { WorkflowSectionNavigation } from "./workflow-section-navigation";
+import { ExploreStudioShell, WorkflowStepCard } from "./explore-studio-shell";
+import { ExploreLibraryRail } from "./explore-library-rail";
 
 const titles: Record<PublicReferenceWorkflow, string> = { hook: "Hook video", talking_head: "Talking Head + Demo", wall_text: "Text on screen", slideshow: "Slideshows" };
 export async function fetchPublicReferencePreview(workflow: PublicReferenceWorkflow, signal: AbortSignal): Promise<RecreateReference[]> {
@@ -39,6 +37,7 @@ export function PublicReferenceGallery({ workflow }: { workflow: PublicReference
   const [sort, setSort] = useState<ReferenceViewSort>("highest");
   const [filter, setFilter] = useState<ReferenceViewFilter>("all");
   const [gridNode, setGridNode] = useState<HTMLDivElement | null>(null);
+  const [activeStep, setActiveStep] = useState<string>("step-create");
   // The taste is one line of the gallery: however many cards the current viewport fits.
   const [perLine, setPerLine] = useState(PUBLIC_GUEST_REFERENCE_LIMIT);
   useEffect(() => {
@@ -80,8 +79,12 @@ export function PublicReferenceGallery({ workflow }: { workflow: PublicReference
     </section> : null}
     <ReferencePreviewDialog key={preview?.id ?? "empty"} open={Boolean(preview)} reference={preview} onOpenChange={open => { if (!open) setPreview(null); }} guestSignInHref="/sign-in" />
   </section>;
-  const editValue = workflow === "hook" ? "demo" : "edit";
-  const editLabel = workflow === "hook" || workflow === "talking_head" ? "Demo" : workflow === "slideshow" ? "Edit slides" : "Edit";
+  // Step 2 uses the same label as the signed-in studio for each workflow.
+  const editLabel = workflow === "hook" ? "Demo & Edit" : workflow === "talking_head" ? "Demo" : "Edit";
+  const steps = [
+    { id: "step-create", number: 1, label: "Compose" },
+    { id: "step-edit", number: 2, label: editLabel },
+  ] as const;
   const footers = {
     create: <Link href="/sign-in" className={cn(creation.primaryAction, creation.blueGenerate, styles.guestFooterAction)}>{workflow === "slideshow" ? "Sign in to generate images" : "Sign in to generate video"}</Link>,
     edit: workflow === "talking_head"
@@ -89,29 +92,41 @@ export function PublicReferenceGallery({ workflow }: { workflow: PublicReference
       : <Link href="/sign-in" className={cn(creation.primaryAction, styles.guestPrimary)}>{workflow === "slideshow" ? "Sign in to add slides" : workflow === "wall_text" ? "Sign in to choose a video" : "Sign in to save your video"}</Link>,
     schedule: <Link href="/sign-in" className={cn(creation.primaryAction, styles.guestPrimary)}>Sign in to schedule</Link>,
   };
+  const sections = [
+    { id: "step-create", key: "create", number: 1, title: "Compose", body: <PublicCreateSection workflow={workflow} />, footer: footers.create },
+    { id: "step-edit", key: "edit", number: 2, title: editLabel, body: <PublicEditSection workflow={workflow} />, footer: footers.edit },
+    { id: "step-schedule", key: "schedule", number: 3, title: "Schedule", body: <PublicScheduleSection workflow={workflow} />, footer: footers.schedule },
+  ] as const;
 
-  return <Tabs.Root defaultValue="create" className={styles.guestWorkspace}>
-    <header className={cn(creation.header, sections.header, "flex shrink-0 items-center gap-3 px-4 py-3 sm:px-6 lg:px-8")}>
-      <WorkflowNavigationButton />
-      <Link prefetch={false} href="/explore" aria-label="Back to Explore" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-card-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><ArrowLeft className="size-4" aria-hidden="true" /></Link>
-      <span className="hidden text-sm text-muted sm:block">Explore <span className="ml-2" aria-hidden="true">/</span></span>
-      <div className="min-w-0"><h1 className="text-base font-semibold tracking-tight text-foreground-strong sm:text-lg">{titles[workflow]}</h1></div>
-    </header>
-    <aside aria-label={`${titles[workflow]} workflow`} data-guest-workflow className={cn(creation.controls, "min-w-0")}>
-      <WorkflowSectionNavigation presentation="panel" editValue={editValue} editLabel={editLabel} />
-      <Tabs.Panel value="create" keepMounted className={styles.guestPanel}>
-        <div className={creation.controlContent}><PublicCreateSection workflow={workflow} /></div>
-        <footer className={creation.actionFooter}>{footers.create}</footer>
-      </Tabs.Panel>
-      <Tabs.Panel value={editValue} keepMounted className={styles.guestPanel}>
-        <div className={creation.controlContent}><PublicEditSection workflow={workflow} /></div>
-        <footer className={creation.actionFooter}>{footers.edit}</footer>
-      </Tabs.Panel>
-      <Tabs.Panel value="schedule" keepMounted className={styles.guestPanel}>
-        <div className={creation.controlContent}><PublicScheduleSection workflow={workflow} /></div>
-        <footer className={creation.actionFooter}>{footers.schedule}</footer>
-      </Tabs.Panel>
-    </aside>
-    {gallery}
-  </Tabs.Root>;
+  // Same studio frame as signed-in users (UGC-UI-20261209-EXPLORE-WIDE-UI-AUDIT). The shell is
+  // presentational only; every section below is still a guest-safe public section.
+  return <ExploreStudioShell
+    activeFormat={workflow}
+    pageTitle={titles[workflow]}
+    steps={steps}
+    activeStepId={activeStep}
+    onJumpToStep={setActiveStep}
+    library={<ExploreLibraryRail ownerId={null} viralContent={gallery} viralLabel="Viral library" hidePhotosTab hideVideosTab hideAudioTab />}
+    libraryLabel="Viral library"
+    activeDrawerSection="viral"
+    hasLibraryDrawer={false}
+    scheduleSidebarOpen={activeStep === "step-schedule"}
+    onToggleScheduleSidebar={() => setActiveStep(current => current === "step-schedule" ? "step-create" : "step-schedule")}
+    data-workspace-root="guest"
+  >
+    <div role="region" aria-label={`${titles[workflow]} workflow`} data-guest-workflow data-workflow-steps-stack className="flex min-w-0 flex-col gap-3.5">
+      {sections.map(section => section.key === "create"
+        // Compose keeps the shell's pinned footer, like the signed-in Generate button.
+        ? <WorkflowStepCard key={section.key} id={section.id} stepNumber={section.number} title={section.title} open={activeStep === section.id} active={activeStep === section.id} onOpenChange={() => undefined} footer={section.footer}>
+          <div data-guest-section={section.key} className={styles.guestPanel}>{section.body}</div>
+        </WorkflowStepCard>
+        // Edit/Demo and Schedule are sidebar-sized guest forms: keep them in one readable card.
+        : <WorkflowStepCard key={section.key} id={section.id} stepNumber={section.number} title={section.title} open={activeStep === section.id} active={activeStep === section.id} onOpenChange={() => undefined}>
+          <div data-guest-section={section.key} className={cn(styles.guestPanel, styles.guestStepCard)}>
+            {section.body}
+            <footer className={styles.guestStepFooter}>{section.footer}</footer>
+          </div>
+        </WorkflowStepCard>)}
+    </div>
+  </ExploreStudioShell>;
 }

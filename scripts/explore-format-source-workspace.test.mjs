@@ -33,7 +33,13 @@ function studioShellOf(tree) { return nodes(tree).find(n => n.props?.["data-stud
 function drawerOpenOf(tree) { return studioShellOf(tree)?.props?.["data-rail-open"] === "true"; }
 function stepCard(tree, id) { return nodes(tree).find(n => n.props?.["data-step-card"] === id); }
 function jumpStep(tree, stage) {
-  const stepId = stage === "create" ? "step-create" : stage === "schedule" ? "step-schedule" : "step-edit";
+  if (stage === "schedule") {
+    const trigger = nodes(tree).find(n => n.props?.["data-open-schedule-sidebar"] !== undefined);
+    assert.ok(trigger, "Expected Schedule sidebar trigger button");
+    trigger.props.onClick();
+    return;
+  }
+  const stepId = stage === "create" ? "step-create" : "step-edit";
   const button = nodes(tree).find(n => n.props?.["data-step-jump"] === stepId);
   assert.ok(button, `Expected step jump button for ${stepId}`);
   button.props.onClick();
@@ -1047,16 +1053,14 @@ test("wall_text: enabled background scheduling captures its clip and does not ex
   const clip = { sourceId: video.id, editing: { version: 1, format: "wall_text", trimStartMs: 0, trimEndMs: 8000,
     originalVolume: .5, musicVolume: .2, text: null }, busy: false, error: null };
   nodes(h.render()).find(n => n.type === "FormatVideoEditor").props.onClipStateChange(clip);
+  jumpStep(h.render(), "edit");
   jumpStep(h.render(), "schedule");
   const tree = h.render();
   assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.prepareRequest, 0);
   const composition = nodes(tree).find(n => n.type === "FormatSchedulePanel").props.pendingComposition;
   assert.equal(composition.error, null);
   assert.equal((await composition.resolve()).editing.originalVolume, .5);
-  const pendingPreview = nodes(tree).find(n => n.type === "WallSchedulePreview");
-  assert.ok(pendingPreview, "Pending Wall schedules use the live-preview path, not export-first guidance");
-  assert.equal(pendingPreview.props.error, null);
-  assert.equal(pendingPreview.props.preview, null, "A preview from another source must not be reused");
+  assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.active, true, "Wall live preview stays active behind the Schedule sidebar");
   nodes(tree).find(n => n.type === "FormatVideoEditor").props.onClipStateChange({ ...clip, editing: { ...clip.editing, originalVolume: .8 } });
   h.render();
   await assert.rejects(composition.resolve(), /changed/);
@@ -1102,17 +1106,18 @@ test("wall_text: empty Edit shows setup empty state without permitting a pending
   assert.equal(nodes(tree).some(n => n.type === "FormatVideoEditor"), false);
 });
 
-test("Wall Schedule recovery sends a missing source to Upload and an existing clip back to its edits", () => {
+test("Wall Schedule sidebar closes cleanly back to Edit while preserving any loaded clip", () => {
   for (const selected of [null, video]) {
     const h = harness("wall_text", "", { selected });
     h.render(); if (selected) h.accept(selected, "assets");
     jumpStep(h.render(), "schedule");
-    const button = nodes(h.render()).find(n => n.type === "Button" && text(n) === (selected ? "Back to Edit" : "Add video"));
-    assert.ok(button); button.props.onClick();
+    const panel = nodes(h.render()).find(n => n.type === "FormatSchedulePanel");
+    assert.equal(panel.props.active, true);
+    panel.props.onBackToEdit();
     const tree = h.render();
-    assert.equal(stageOf(tree), selected ? "edit" : "create");
-    if (!selected) assert.equal(h.source.mode, "upload");
-    else assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, video.id);
+    assert.equal(stageOf(tree), "edit");
+    if (selected) assert.equal(nodes(tree).find(n => n.type === "FormatVideoEditor").props.video.id, video.id);
+    else assert.equal(nodes(tree).some(n => n.type === "FormatVideoEditor"), false);
   }
 });
 test("wall_text: restoration checks owned media and retains the workflow boundary for generated results", async () => {
@@ -1157,7 +1162,7 @@ test("slideshow keeps all three steps in its scrolling studio and preserves imag
   const h = harness("slideshow", "", { selected: null });
   let tree = h.render();
   assert.equal(nodes(tree).filter(n => n.props?.["data-step-card"] !== undefined).length, 3);
-  assert.ok(nodes(tree).find(n => n.props?.["data-step-jump"] === "step-schedule"));
+  assert.ok(nodes(tree).find(n => n.props?.["data-open-schedule-sidebar"] !== undefined));
   nodes(tree).filter(n => n.type === "div" && typeof n.props?.ref === "function").forEach(n => n.props.ref({ clientWidth: 0 }));
   tree = h.render();
   nodes(tree).find(n => n.type === "FormatSlideshowEditor").props.controllerRef.current = { useImage: () => true };

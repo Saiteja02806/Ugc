@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Check, Flame, FolderOpen, Maximize2, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, Check, Flame, FolderOpen, Maximize2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { WorkflowNavigationButton } from "@/components/layout/workflow-navigation";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -91,6 +91,7 @@ export function ExploreStudioShell({
   steps,
   activeStepId,
   onJumpToStep,
+  onPrefetchStep,
   stage,
   compactStage,
   stageControls,
@@ -103,7 +104,12 @@ export function ExploreStudioShell({
   onOpenViralDrawer,
   onOpenLibraryDrawer,
   hasViralDrawer = true,
+  hasLibraryDrawer = true,
+  scheduleSidebarOpen = false,
+  onToggleScheduleSidebar,
+  onPrefetchScheduleSidebar,
   fullFocus = false,
+  dockAllSteps = false,
   mobilePane: _unusedMobilePane,
   onMobilePaneChange: _unusedOnMobilePaneChange,
   children,
@@ -119,6 +125,7 @@ export function ExploreStudioShell({
   steps?: readonly ExploreStudioStepMeta[];
   activeStepId?: string;
   onJumpToStep?: (stepId: string) => void;
+  onPrefetchStep?: (stepId: string) => void;
   /** Full 9:16 Stage preview (shown inside Expand modal in 2-column mode, or standalone when not docked). */
   stage?: ReactNode;
   /** Compact docked preview strip placed at the top of the left Obsidian Composer card in Option A 2-column mode. */
@@ -134,7 +141,14 @@ export function ExploreStudioShell({
   onOpenViralDrawer?: () => void;
   onOpenLibraryDrawer?: () => void;
   hasViralDrawer?: boolean;
+  /** Guests have no personal library: their drawer holds only the viral references. */
+  hasLibraryDrawer?: boolean;
+  scheduleSidebarOpen?: boolean;
+  onToggleScheduleSidebar?: () => void;
+  onPrefetchScheduleSidebar?: () => void;
   fullFocus?: boolean;
+  /** Keep the desktop Compose + right-panel layout on every step (Step 2 is a right-panel tab). */
+  dockAllSteps?: boolean;
   mobilePane?: "workflow" | "library";
   onMobilePaneChange?: (pane: "workflow" | "library") => void;
   children: ReactNode;
@@ -179,7 +193,7 @@ export function ExploreStudioShell({
   const desktopDocked =
     hasLibrary &&
     !fullFocus &&
-    (!activeStepId || activeStepId === "step-create" || activeStepId === "create");
+    (dockAllSteps || !activeStepId || activeStepId === "step-create" || activeStepId === "create");
   const hasCompactStage = Boolean(compactStage) && !fullFocus;
   const hasStage = Boolean(stage) && !fullFocus;
 
@@ -196,6 +210,8 @@ export function ExploreStudioShell({
               data-active={isActive ? "true" : "false"}
               data-done={step.done ? "true" : "false"}
               aria-current={isActive ? "step" : undefined}
+              onPointerEnter={() => onPrefetchStep?.(step.id)}
+              onFocus={() => onPrefetchStep?.(step.id)}
               onClick={() => handleJump(step.id)}
               className={styles.phasePill}
             >
@@ -219,6 +235,7 @@ export function ExploreStudioShell({
       data-rail-open={railOpen ? "true" : "false"}
       data-desktop-docked={desktopDocked ? "true" : "false"}
       data-full-focus={fullFocus ? "true" : "false"}
+      data-dock-all-steps={dockAllSteps ? "true" : undefined}
       data-has-stage={hasStage ? "true" : "false"}
       data-workspace-root={dataWorkspaceRoot}
       className={cn(styles.shell, className)}
@@ -282,7 +299,7 @@ export function ExploreStudioShell({
                   </span>
                 </button>
               ) : null}
-              <button
+              {hasLibraryDrawer ? <button
                 type="button"
                 data-open-library-drawer
                 aria-expanded={
@@ -300,8 +317,22 @@ export function ExploreStudioShell({
               >
                 <FolderOpen className="size-3.5 text-muted" aria-hidden="true" />
                 <span>Library</span>
-              </button>
+              </button> : null}
             </>
+          ) : null}
+          {onToggleScheduleSidebar && !fullFocus ? (
+            <button
+              type="button"
+              data-open-schedule-sidebar
+              aria-expanded={scheduleSidebarOpen}
+              onPointerEnter={() => onPrefetchScheduleSidebar?.()}
+              onFocus={() => onPrefetchScheduleSidebar?.()}
+              onClick={onToggleScheduleSidebar}
+              className={styles.scheduleTrigger}
+            >
+              <CalendarClock className="size-3.5" aria-hidden="true" />
+              <span>Schedule</span>
+            </button>
           ) : null}
           {topBarActions ? <div className={styles.topBarActions}>{topBarActions}</div> : null}
         </div>

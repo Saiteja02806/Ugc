@@ -14,6 +14,7 @@ import { freeVideoPassShowsRemainingGeneration } from "@/lib/billing/free-video-
 import { useAIStudioAccess } from "@/components/generation/use-ai-studio-access";
 import { EmptyReferences, fetchRecreateReferences, FilterMenu, LoadError, ProductFitFocusToggle, ReferenceCard, ReferenceGridSkeleton, ReferencePreviewDialog } from "@/components/explore/recreate-workspace";
 import { ExploreStudioShell, WorkflowStepCard, type ExploreStudioStepMeta } from "@/components/explore/explore-studio-shell";
+import { ExploreScheduleSidebar } from "@/components/explore/explore-schedule-sidebar";
 import { ExploreLibraryRail, type ExploreLibraryTabId } from "@/components/explore/explore-library-rail";
 import { ExploreStagePreview } from "@/components/explore/explore-stage-preview";
 import styles from "@/components/explore/format-workspace.module.css";
@@ -78,7 +79,6 @@ const ImagePanel = dynamic(() => import("@/components/workspace/ugc-chat-workspa
 const VideoPanel = dynamic(() => import("@/components/video/video-generation-workspace").then(module => module.VideoGenerationStudioPanel));
 const FormatVideoEditor = dynamic(() => import("@/components/explore/format-video-editor").then(module => module.FormatVideoEditor));
 const FormatSlideshowEditor = dynamic(() => import("@/components/explore/format-slideshow-editor").then(module => module.FormatSlideshowEditor));
-const WallSchedulePreview = dynamic(() => import("@/components/explore/wall-schedule-preview").then(module => module.WallSchedulePreview));
 const FormatDemoSection = dynamic(() => import("@/components/explore/format-demo-section").then(module => module.FormatDemoSection));
 const EMPTY: RecreateReference[] = [];
 /** Temporarily hide the "Recreate the account" menu inside Hook Video while preserving Slideshow and saved draft recovery. */
@@ -143,17 +143,21 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const [step, setStep] = useState<"create" | "edit" | "demo" | "schedule">(initialStep);
   const [stepOpen, setStepOpen] = useState<{ create: boolean; edit: boolean; schedule: boolean }>(() => ({
     create: initialStep === "create",
-    edit: initialStep === "demo" || initialStep === "edit",
+    edit: initialStep === "demo" || initialStep === "edit" || initialStep === "schedule",
     schedule: initialStep === "schedule",
   }));
   const [syncedStep, setSyncedStep] = useState(step);
   if (syncedStep !== step) {
     setSyncedStep(step);
-    setStepOpen({
-      create: step === "create",
-      edit: step === "demo" || step === "edit",
-      schedule: step === "schedule",
-    });
+    setStepOpen(prev => (
+      step === "schedule"
+        ? { create: prev.create && !prev.edit, edit: prev.edit || !prev.create, schedule: true }
+        : {
+            create: step === "create",
+            edit: step === "demo" || step === "edit",
+            schedule: false,
+          }
+    ));
   }
   const [editTarget, setEditTarget] = useState<"opening" | "demo">(contentDemoId ? "demo" : "opening");
   const [editExpanded, setEditExpanded] = useState(Boolean(contentDemoId));
@@ -179,6 +183,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const [clipActionsTarget, setClipActionsTarget] = useState<HTMLDivElement | null>(null);
   const [overviewScheduleTarget, setOverviewScheduleTarget] = useState<HTMLDivElement | null>(null);
   const [demoControlsTarget, setDemoControlsTarget] = useState<HTMLDivElement | null>(null);
+  const [editSequenceTarget, setEditSequenceTarget] = useState<HTMLDivElement | null>(null);
   const [demoActionsTarget, setDemoActionsTarget] = useState<HTMLDivElement | null>(null);
   const [demoResultsTarget, setDemoResultsTarget] = useState<HTMLDivElement | null>(null);
   const [scheduleResultsTarget, setScheduleResultsTarget] = useState<HTMLDivElement | null>(null);
@@ -336,7 +341,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const referencesQuery = useQuery({
     enabled: !localPreview && !authLoading && Boolean(user),
     queryKey: ["recreate-references", 4, user?.uid ?? "signed-out", format],
-    queryFn: ({ signal }) => fetchRecreateReferences(signal, user?.uid, format), staleTime: 30 * 60_000, retry: 1,
+    queryFn: ({ signal }) => fetchRecreateReferences(signal, user?.uid, format), staleTime: 2 * 60_000, retry: 1,
   });
   const hasStaleFreeReferenceCache = Boolean(
     canBrowseAllReferences &&
@@ -471,7 +476,21 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     requestAnimationFrame(() => mainArea.current?.querySelector<HTMLButtonElement>(`[data-edit-clip="${editTarget}"]`)?.focus({ preventScroll: true }));
   }
   function prepareFinalVideo() { setScheduleRequest(value => value + 1); }
-  function requestSchedule() { if (!backgroundScheduling) { if (backgroundCapability.isFetching) setScheduleCapabilityPending(true); else prepareFinalVideo(); } setEditExpanded(false); setStep("schedule"); setStepOpen(prev => ({ ...prev, schedule: true })); revealOnMobile("controls"); }
+  function requestSchedule() {
+    if (!backgroundScheduling) {
+      if (backgroundCapability.isFetching) setScheduleCapabilityPending(true);
+      else prepareFinalVideo();
+    }
+    setEditExpanded(false);
+    setDrawerOpen(false);
+    setStep("schedule");
+    setStepOpen(prev => ({
+      create: prev.create && !prev.edit,
+      edit: prev.edit || !prev.create,
+      schedule: true,
+    }));
+    revealOnMobile("controls");
+  }
   function applyDemoEdits() { showClipPreviews(); }
 
   function clearVideoEdit() {
@@ -703,7 +722,20 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     },
   };
 
-  const backToEditFromSchedule = () => { setEditExpanded(false); setStep(format === "hook" ? "demo" : "edit"); setStepOpen(prev => ({ ...prev, edit: true })); revealOnMobile("controls"); };
+  const scheduleSidebarOpen = step === "schedule" || stepOpen.schedule;
+  function closeScheduleSidebar() {
+    const fallback = stepOpen.edit || !stepOpen.create ? (format === "hook" ? "demo" : "edit") : "create";
+    setEditExpanded(false);
+    setStep(fallback);
+    setStepOpen({ create: fallback === "create", edit: fallback !== "create", schedule: false });
+    revealOnMobile("controls");
+  }
+  const backToEditFromSchedule = () => {
+    setEditExpanded(false);
+    setStep(format === "hook" ? "demo" : "edit");
+    setStepOpen({ create: false, edit: true, schedule: false });
+    revealOnMobile("controls");
+  };
   const savedPostPreview = scheduleOutput ? <div role="region" aria-label={format === "slideshow" ? "Saved slideshow preview" : "Saved video preview"} tabIndex={0} className={cn(styles.savedPreview, styles.savedPreviewFit)}>
     <header className={styles.savedPreviewHeader}>
       <span aria-hidden="true" />
@@ -716,13 +748,14 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
 
   const hasSelectedVideo = Boolean(selectedVideo);
   const hasScheduleOutput = Boolean(scheduleOutput);
-  const studioSteps: ExploreStudioStepMeta[] = useMemo(() => [
-    { id: "step-create", number: 1, label: "Compose", done: Boolean(hasSelectedVideo || (format === "slideshow" && hasScheduleOutput)) },
-    { id: "step-edit", number: 2, label: format === "slideshow" ? "Edit slides" : format === "hook" ? "Demo & Edit" : "Edit Text", done: Boolean(hasScheduleOutput || demoSelected) },
-    { id: "step-schedule", number: 3, label: "Schedule", done: false },
-  ], [hasSelectedVideo, format, hasScheduleOutput, demoSelected]);
+  const studioSteps: ExploreStudioStepMeta[] = useMemo(() => (
+    [
+      { id: "step-create", number: 1, label: "Compose", done: Boolean(hasSelectedVideo || (format === "slideshow" && hasScheduleOutput)) },
+      { id: "step-edit", number: 2, label: format === "hook" ? "Demo & Edit" : "Edit", done: Boolean(hasScheduleOutput || demoSelected) },
+    ]
+  ), [hasSelectedVideo, format, hasScheduleOutput, demoSelected]);
 
-  const activeStepId = step === "create" ? "step-create" : step === "schedule" ? "step-schedule" : "step-edit";
+  const activeStepId = step === "create" || (step === "schedule" && stepOpen.create && !stepOpen.edit) ? "step-create" : "step-edit";
 
   function handleJumpToStep(stepId: string) {
     if (stepId === "step-create") {
@@ -747,9 +780,21 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
       }
       setEditExpanded(false);
       setStep("schedule");
-      setStepOpen({ create: false, edit: false, schedule: true });
+      setStepOpen(prev => ({
+        create: prev.create && !prev.edit,
+        edit: prev.edit || !prev.create,
+        schedule: true,
+      }));
       revealOnMobile("controls");
     }
+  }
+
+  function toggleScheduleSidebar() {
+    if (scheduleSidebarOpen) {
+      closeScheduleSidebar();
+      return;
+    }
+    handleJumpToStep("step-schedule");
   }
 
   function handleCreateStepOpenChange(open: boolean) {
@@ -851,7 +896,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
           </> : null}
         </div>
       </div>
-      {loading ? <ReferenceGridSkeleton /> : creatorAccounts.error ? <div role="alert" className="p-4"><p>{creatorAccounts.error}</p><Button type="button" variant="outline" onClick={creatorAccounts.retry}>Retry creator videos</Button></div> : referencesQuery.isError && !localPreview && !creatorAccounts.selectedId ? <LoadError onRetry={() => void referencesQuery.refetch()} /> : visible.length ? <div ref={observeReferenceGrid} onPointerEnter={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} onFocusCapture={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} className={cn(styles.referenceGrid, presentation.exampleGrid)}>{visible.map(item => <ReferenceCard key={item.id} reference={item} canOpenSource={localPreview ? false : accessState !== "locked"} paidSourceVerified={canBrowseAllReferences} compact showActionLabel overlayActions={format === "hook"} hideCaption={format === "wall_text"} formatBadge={format === "hook" && (isHookVocalReactionId(item.id) || item.workflowRecipe === "hook_vocal") ? "With sound" : undefined} preloadStartingFrame={!item.fromUnifiedLibrary && (format !== "hook" || Boolean(creatorAccounts.selectedId))} isSelected={reference?.id === item.id} onPreview={() => { setPreviewSlide(0); setPreviewReference(item); }} onRecreate={() => selectReference(item)} />)}</div> : <EmptyReferences format={format} hasFilters={categories.length > 0 || (format === "hook" && viewFilter !== "all") || (hasTargetedItems && Boolean(detectedProductFit) && feedFocus === "for_your_app")} onClear={() => { setCategories([]); setViewFilter("all"); setViewSort("highest"); setFeedFocus("all"); }} />}
+      {loading ? <ReferenceGridSkeleton /> : creatorAccounts.error ? <div role="alert" className="p-4"><p>{creatorAccounts.error}</p><Button type="button" variant="outline" onClick={creatorAccounts.retry}>Retry creator videos</Button></div> : referencesQuery.isError && !localPreview && !creatorAccounts.selectedId ? <LoadError onRetry={() => void referencesQuery.refetch()} /> : visible.length ? <div ref={observeReferenceGrid} onPointerEnter={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} onFocusCapture={() => { if (startingFrameEnabled && (format !== "hook" || Boolean(creatorAccounts.selectedId))) void preloadHookStartingFrameWorkspace().catch(() => undefined); }} className={cn(styles.referenceGrid, presentation.exampleGrid)}>{visible.map((item, index) => <ReferenceCard key={item.id} reference={item} priority={index < 8} canOpenSource={localPreview ? false : accessState !== "locked"} paidSourceVerified={canBrowseAllReferences} compact showActionLabel overlayActions={format === "hook"} hideCaption={format === "wall_text"} formatBadge={format === "hook" && (isHookVocalReactionId(item.id) || item.workflowRecipe === "hook_vocal") ? "With sound" : undefined} preloadStartingFrame={!item.fromUnifiedLibrary && (format !== "hook" || Boolean(creatorAccounts.selectedId))} isSelected={reference?.id === item.id} onPreview={() => { setPreviewSlide(0); setPreviewReference(item); }} onRecreate={() => selectReference(item)} />)}</div> : <EmptyReferences format={format} hasFilters={categories.length > 0 || (format === "hook" && viewFilter !== "all") || (hasTargetedItems && Boolean(detectedProductFit) && feedFocus === "for_your_app")} onClear={() => { setCategories([]); setViewFilter("all"); setViewSort("highest"); setFeedFocus("all"); }} />}
       {hasLockedReferences && !loading ? <ReferenceFeedUpgrade loading={checkingFeedAccess} failed={subscription.isError} retry={() => { void subscription.refetch(); }} /> : null}
       {canBrowseAllReferences && filtered.length > 0 ? <div ref={observeReferenceEnd} data-reference-scroll-end className="mt-6 border-t border-border pt-4"><p className="text-xs text-muted" role="status">{visible.length} of {filtered.length} references</p></div> : null}
     </section>
@@ -860,24 +905,24 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
   const resultsSection = (
     <>
       {format !== "slideshow" && selectedVideo && (localPreview || source.mode !== "generate") ? (
-        <div className="mb-3 space-y-2.5 rounded-xl border border-border/75 bg-card p-3">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-foreground-strong">{selectedVideo.title}</p>
-            <p className="text-xs text-muted">Active clip loaded in Step 2</p>
-          </div>
+        <div data-active-clip-card className="mb-3 flex flex-col gap-4 rounded-xl border border-border/75 bg-card p-4 sm:flex-row sm:items-center sm:gap-6">
           <video
             src={selectedVideo.url}
             controls
             playsInline
             preload="metadata"
-            className="mx-auto max-h-[320px] w-auto max-w-full rounded-lg bg-black/40 object-contain"
+            className="mx-auto max-h-[440px] w-auto max-w-full shrink-0 rounded-lg bg-black/40 object-contain sm:mx-0 sm:max-w-[60%]"
           />
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-foreground-strong">{selectedVideo.title}</p>
+            <p className="text-xs text-muted">Active clip loaded in Step 2</p>
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="flex-1"
               onClick={() => {
                 setStep(format === "hook" ? "demo" : "edit");
                 setStepOpen(prev => ({ ...prev, edit: true }));
@@ -899,6 +944,7 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
                 Switch to Generate
               </Button>
             ) : null}
+          </div>
           </div>
         </div>
       ) : null}
@@ -1068,19 +1114,27 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
         activeDrawerSection={libraryTab === "viral" ? "viral" : "library"}
         hasViralDrawer
         onOpenViralDrawer={() => {
+          if (scheduleSidebarOpen) closeScheduleSidebar();
           setEditExpanded(false);
           setView("references");
           setLibraryTab("viral");
         }}
         onOpenLibraryDrawer={() => {
+          if (scheduleSidebarOpen) closeScheduleSidebar();
           if (libraryTab === "viral") {
             setView("results");
             setLibraryTab("results");
           }
         }}
+        scheduleSidebarOpen={scheduleSidebarOpen}
+        onToggleScheduleSidebar={toggleScheduleSidebar}
         library={libraryRail}
         libraryLabel={libraryTab === "viral" ? "Viral library" : "Your library"}
       >
+        <div
+          data-workflow-steps-stack
+          className="flex min-w-0 flex-col gap-3.5"
+        >
         <WorkflowStepCard
           id="step-create"
           stepNumber={1}
@@ -1112,8 +1166,8 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
         <WorkflowStepCard
           id="step-edit"
           stepNumber={2}
-          title={format === "slideshow" ? "Edit slides & text" : format === "hook" ? "Demo, clips & audio" : "Edit text & clip"}
-          subtitle={format === "slideshow" ? "Arrange slides, edit on-slide text, and save" : format === "hook" ? "Attach an app demo, edit either clip, and set background audio" : "Trim your clip and customize on-screen text"}
+          title={format === "slideshow" ? "Edit slides" : format === "hook" ? "Demo, clips & audio" : "Edit video & text"}
+          subtitle={format === "slideshow" ? "Arrange slides, edit on-slide text, and style captions" : format === "hook" ? "Attach an app demo, edit either clip, and set background audio" : "Remix or customize on-screen text, trim, and adjust audio"}
           summary={format === "hook" ? (demoSelected ? "Hook + demo" : selectedVideo ? "Hook ready" : undefined) : format === "wall_text" ? (selectedVideo ? "Clip loaded" : undefined) : scheduleOutput ? "Slideshow saved" : undefined}
           done={Boolean(scheduleOutput || demoSelected)}
           open={editExpanded || stepOpen.edit}
@@ -1126,15 +1180,14 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
           }
         >
           {format === "hook" ? (
-            <>
+            <div className={styles.hookEditWorkspace} data-editing={editExpanded ? "true" : "false"} data-step2-layout="editor">
+              {/* UGC-UI-20261209-STEP2-EDITOR-LAYOUT: one combined preview beside the clip list, audio and Schedule. */}
+              <div ref={setEditSequenceTarget} data-step2-preview-slot hidden={!clipStageVisible || editExpanded} className={styles.step2PreviewSlot} />
               <section hidden={!clipStageVisible} className={cn(styles.results, styles.clipStage)} data-editing={editExpanded} aria-label="Clip previews and editor">
                 <header className={styles.clipStageHeader}>
                   <div>
                     <h2 className="text-base font-semibold">{editExpanded ? `Edit ${editTarget === "demo" ? "demo video" : "hook video"}` : "Your videos"}</h2>
                     <p className={editExpanded ? "sr-only" : "mt-1 text-xs leading-5 text-muted"}>{editExpanded ? "Changes apply to this clip only." : "Preview and edit each clip before combining them."}</p>
-                  </div>
-                  <div hidden={editExpanded} className={styles.clipStageActions}>
-                    <div ref={setOverviewScheduleTarget} className="contents [&>button]:w-auto" />
                   </div>
                   <div ref={setClipActionsTarget} hidden={!editExpanded} className={styles.clipActions} aria-label="Clip edit action" />
                 </header>
@@ -1162,13 +1215,20 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
                   </div>
                 </div>
               </section>
-              <div data-hook-demo-setup className={cn(presentation.controls, styles.hookDemoSetup)}>
-                <div ref={setDemoControlsTarget} />
-              </div>
+              <aside data-hook-demo-setup data-inspector-sheet="true" hidden={editExpanded} className={cn(presentation.controls, styles.hookDemoSetup, styles.hookInspectorCol)}>
+                <div className={styles.hookInspectorHeader}>
+                  <h3 className="text-sm font-semibold text-foreground-strong">Audio</h3>
+                  <p className="mt-0.5 text-xs text-muted">Background audio and demo sound balance</p>
+                </div>
+                <div ref={setDemoControlsTarget} className={styles.hookInspectorBody} />
+                <div hidden={!clipStageVisible} className={styles.hookInspectorFooter}>
+                  <div ref={setOverviewScheduleTarget} className="flex w-full flex-wrap items-center justify-end gap-2 [&>button]:flex-1" />
+                </div>
+              </aside>
               <div ref={setDemoResultsTarget} hidden={clipStageVisible} className={styles.results} />
-            </>
+            </div>
           ) : format === "wall_text" ? (
-            <>
+            <div className="flex min-w-0 flex-1 flex-col">
               {!selectedVideo ? (
                 <section aria-label="Text on screen edit setup" className={styles.emptyResult}>
                   <span className={styles.emptyIcon}><Film aria-hidden="true" /></span>
@@ -1176,17 +1236,19 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
                   <p role="status" className="max-w-lg text-sm leading-6 text-muted">{source.busy || restoredVideo.isFetching ? "Preparing your video…" : restoredVideo.isError ? "This saved video is unavailable. Upload or choose another video." : "Upload, choose a saved video, or generate a background. Then add your text and trim the clip."}</p>
                   <WorkflowClipSourceActions presentation="inline" label="text on screen video" disabled={generating || source.busy || restoredVideo.isFetching} onUpload={uploadOpeningHere} onChooseAssets={() => { setInlineOpeningError(null); setOpeningAssetsOpen(true); }} onGenerate={() => { setVideoMode("generate"); chooseOpeningInCreate(); }} />
                   {inlineOpeningError ? <p role="alert" className="text-sm text-destructive">{inlineOpeningError}</p> : null}
-                  <Button type="button" variant="ghost" size="sm" disabled={generating || source.busy} onClick={chooseOpeningInCreate}><ArrowLeft aria-hidden="true" />Back to Create</Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={generating || source.busy} onClick={chooseOpeningInCreate}><ArrowLeft aria-hidden="true" />Back to Compose</Button>
                 </section>
               ) : null}
               <div hidden={!selectedVideo} className={styles.wallEditLayout}>
-                <div ref={setEditActionsTarget} className={presentation.wallEditToolbar} aria-label="Text on screen edit actions" />
                 <div className={styles.wallEditBody}>
                   <div ref={setEditResultsTarget} className={styles.wallEditPreview} />
-                  <div ref={setEditControlsTarget} className={styles.editControls} />
+                  <div data-wall-inspector-sheet="true" className={styles.wallInspectorSheet}>
+                    <div ref={setEditControlsTarget} className={cn(styles.editControls, styles.wallInspectorControls)} />
+                    <div ref={setEditActionsTarget} className={cn(presentation.wallEditToolbar, styles.wallInspectorFooter)} aria-label="Text on screen edit actions" />
+                  </div>
                 </div>
               </div>
-            </>
+            </div>
           ) : (
             <div className={styles.slideshowEditLayout}>
               <div ref={setEditResultsTarget} className={cn(styles.results, styles.slideshowEditPreview)} />
@@ -1195,42 +1257,36 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
           )}
         </WorkflowStepCard>
 
-        <WorkflowStepCard
-          id="step-schedule"
-          stepNumber={3}
-          title="Schedule & publish"
-          subtitle="Accounts, caption, and 24-hour schedule"
-          open={stepOpen.schedule}
-          active={step === "schedule"}
-          onOpenChange={handleScheduleStepOpenChange}
-          footer={<div ref={setScheduleActionsTarget} hidden={step !== "schedule"} data-schedule-action-slot data-step-action-slot className={styles.stepActionSlot} />}
+        <ExploreScheduleSidebar
+          open={scheduleSidebarOpen}
+          onOpenChange={open => { if (!open) closeScheduleSidebar(); }}
+          title={format === "slideshow" ? "Schedule slideshow" : "Schedule video"}
         >
-          <div className={styles.scheduleStepBody}>
-            <div className={styles.scheduleFormCol}>
-              <FormatSchedulePanel actionsTarget={scheduleActionsTarget} key={`${format}:${selectedVideo?.id ?? "owned-slides"}`} format={format} draftScopeId={selectedVideo?.id ?? "owned-slides"} preparing={format !== "slideshow" && Boolean(selectedVideo || demoSelected || source.busy) && !scheduleOutput} pendingSource={source.busy || format === "slideshow" && (slideshowSaving || slideshowUploadBusy)} active={step === "schedule"} output={scheduleOutput} pendingComposition={backgroundScheduling && !scheduleOutput ? format === "wall_text" ? { ...wallComposition, resolve: resolveWallComposition } : pendingComposition : null} localPreview={localPreview} imageOnly={format === "slideshow"} onBackToEdit={backToEditFromSchedule} />
-            </div>
-            {format === "hook" ? (
-              <div ref={setScheduleResultsTarget} hidden={step !== "schedule"} className={styles.schedulePreviewCol} />
-            ) : (
-              <div className={styles.schedulePreviewCol}>
-                {step === "schedule" ? (
-                  format === "wall_text" && backgroundScheduling && !scheduleOutput ? (
-                    <WallSchedulePreview preview={openingPreview?.segment.id === selectedVideo?.mediaAssetId ? openingPreview : null} error={wallComposition.error} onBackToEdit={() => { setStep("edit"); setStepOpen(prev => ({ ...prev, edit: true })); revealOnMobile("controls"); }} />
-                  ) : savedPostPreview ? savedPostPreview : (
-                    <div className={styles.emptyResult}>
-                      <span className={styles.emptyIcon}>{format === "slideshow" ? <Images aria-hidden="true" /> : <Film aria-hidden="true" />}</span>
-                      <h3 className="text-base font-semibold">Your final post</h3>
-                      <p className="max-w-sm text-xs leading-5 text-muted">{format === "slideshow" ? "Save your slideshow in Edit slides." : "Save your edits in Edit."} Your finished content will appear here before you schedule it.</p>
-                      <Button type="button" variant="outline" size="sm" className="min-h-10" disabled={generating || source.busy} onClick={() => { if (format === "wall_text" && !selectedVideo) { setVideoMode("upload"); chooseOpeningInCreate(); return; } setStep("edit"); setStepOpen(prev => ({ ...prev, edit: true })); setView("results"); setEditExpanded(false); setShowGenerationResults(false); revealOnMobile("controls"); }}>
-                        {format === "slideshow" ? "Edit slides" : selectedVideo ? "Back to Edit" : "Add video"}
-                      </Button>
-                    </div>
-                  )
-                ) : null}
+          <WorkflowStepCard
+            id="step-schedule"
+            stepNumber={3}
+            title="Schedule & publish"
+            subtitle="Accounts, caption, and 24-hour schedule"
+            open={scheduleSidebarOpen}
+            active={scheduleSidebarOpen}
+            onOpenChange={handleScheduleStepOpenChange}
+          >
+            <div className={styles.scheduleSidebarBody}>
+              <div className={styles.scheduleSidebarForm}>
+                <FormatSchedulePanel actionsTarget={scheduleActionsTarget} key={`${format}:${selectedVideo?.id ?? "owned-slides"}`} format={format} draftScopeId={selectedVideo?.id ?? "owned-slides"} preparing={format !== "slideshow" && Boolean(selectedVideo || demoSelected || source.busy) && !scheduleOutput} pendingSource={source.busy || format === "slideshow" && (slideshowSaving || slideshowUploadBusy)} active={scheduleSidebarOpen} output={scheduleOutput} pendingComposition={backgroundScheduling && !scheduleOutput ? format === "wall_text" ? { ...wallComposition, resolve: resolveWallComposition } : pendingComposition : null} localPreview={localPreview} imageOnly={format === "slideshow"} backLabel="Back to Edit" onBackToEdit={backToEditFromSchedule} />
+                <div ref={setScheduleActionsTarget} hidden={!scheduleSidebarOpen} data-schedule-action-slot data-step-action-slot className={cn(styles.stepActionSlot, "pt-3")} />
               </div>
-            )}
-          </div>
-        </WorkflowStepCard>
+              {format === "hook" ? (
+                <div ref={setScheduleResultsTarget} hidden={!scheduleSidebarOpen} className={styles.scheduleSidebarPreview} />
+              ) : savedPostPreview ? (
+                <div className={styles.scheduleSidebarPreview}>
+                  {savedPostPreview}
+                </div>
+              ) : null}
+            </div>
+          </WorkflowStepCard>
+        </ExploreScheduleSidebar>
+        </div>
       </ExploreStudioShell>
     </div>
     {hookPreparation && reference?.id === hookPreparation.referenceId ? <HookStartingFrameWorkspace key={[keyframeOwnerId, hookPreparation.draftId, reference.id].join(":")} presentation="recreation" preparationFormat={format === "wall_text" ? "wall_text" : "hook"} reference={reference} ownerId={keyframeOwnerId} draftId={hookPreparation.draftId} previewRuntime={keyframePreviewRuntime} onClose={closeHookPreparation} onUseStartingFrame={useHookStartingFrame} /> : null}
@@ -1239,9 +1295,9 @@ function OwnedFormatWorkspace({ format, previewReferences, finishingEnabled = fa
     {controlsTarget && frameSelection.ready && frameSelection.error ? createPortal(<p role="alert">{frameSelection.error}</p>, controlsTarget) : null}
     </div></Suspense>
 
-    {format !== "slideshow" && selectedVideo ? <FormatVideoEditor key={`${user?.uid}:${selectedVideo.id}`} format={format} fullDurationHookText={format === "hook"} showSoundControls={format !== "hook"} prepareInSequence={format === "hook"} pairedAudioPreviewUrl={format === "hook" ? hookPairedAudioPreviewUrl : null} video={selectedVideo} remixReference={clipReference} remixReferences={references} previewText={previewText} localPreview={localPreview} active={format === "wall_text" ? (step === "edit" || stepOpen.edit) : (clipStageVisible && (!editExpanded || editTarget === "opening"))} editingActive={format === "wall_text" ? (step === "edit" || stepOpen.edit) : (editExpanded && editTarget === "opening")} onEdit={() => openClipEditor("opening")} previewActions={changeOpeningAction} controlsTarget={editControlsTarget} actionsTarget={format === "wall_text" ? editActionsTarget : clipActionsTarget} resultsTarget={editResultsTarget} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} onClipStateChange={reportOpeningClip} onPreparationChange={reportOpeningPreparation} onPreviewChange={reportOpeningPreview} backLabel={format === "wall_text" ? "Back to Create" : "Back to videos"} onBackToPreview={format === "wall_text" ? chooseOpeningInCreate : showClipPreviews} onDirty={markDirty} onSaved={acceptOpening} onContinue={format === "wall_text" ? requestSchedule : () => { setEditExpanded(false); setStep("demo"); }} continueLabel={format === "wall_text" ? "Schedule video" : "Back to videos"} textStyleLayout="wide" /> : null}
-    {format === "hook" ? <FormatDemoSection hideDemoUpload key={`demo:${user?.uid}:${format}:${contentDemoId ?? "workflow"}`} contentDemoId={contentDemoId} format={format} videoId={selectedVideo?.mediaAssetId ?? selectedVideo?.id ?? (isExploreUuid(editVideoId) ? editVideoId : null)} opening={openingOutput} openingRevision={openingRevision} finalVideo={localPreview && previewFinalVideo ? { ...previewFinalVideo, kind: "media_asset" } : scheduleOutput?.kind === "media_asset" ? { ...scheduleOutput, kind: "media_asset" } : null} active={step === "demo" || stepOpen.edit} scheduleActive={step === "schedule"} scheduleResultsTarget={scheduleResultsTarget} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} backgroundScheduling={backgroundScheduling} openingClipState={openingClipState} onPendingCompositionChange={reportPendingComposition} openingPreparation={openingPreparation} openingPreview={openingPreview?.segment.id === (selectedVideo?.mediaAssetId ?? selectedVideo?.id) ? openingPreview : null} sourcePreview={selectedVideo ? { name: selectedVideo.title, url: selectedVideo.url, duration: selectedVideo.durationSeconds } : importedPreview} editActive={clipStageVisible && editExpanded && editTarget === "demo"} editPreviewActive={clipStageVisible && (!editExpanded || editTarget === "demo")} editControlsTarget={editControlsTarget} editActionsTarget={clipActionsTarget} editResultsTarget={demoEditResultsTarget} onEdit={() => openClipEditor("demo")} onEditDone={applyDemoEdits} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} controlsTarget={demoControlsTarget} actionsTarget={demoActionsTarget} resultsTarget={demoResultsTarget} onDirty={markDemoDirty} localPreview={localPreview} onSelectionChange={reportDemoSelection} onFinalRequiredChange={setFinalPassRequired} onSaved={acceptOutput} onSkip={() => { setDemoSelected(false); setSavedOutput(openingOutput); setEditExpanded(false); setStep("schedule"); setStepOpen(prev => ({ ...prev, schedule: true })); setDrawerOpen(false); }} onContinue={requestSchedule} overviewScheduleTarget={overviewScheduleTarget} previewAssets={localPreview ? previewAssets : undefined} pairedAudioReferences={hookPairedAudioReferences} selectedPairedReferenceId={selectedPairedReferenceId} selectedVideoSoundOn={selectedVideoSoundOn} pairedAudioResolving={pairedAudioResolving} onPairedAudioPreviewUrlChange={setHookPairedAudioPreviewUrl} /> : null}
-    {format === "slideshow" ? <FormatSlideshowEditor libraryItemId={searchParams.get("slideshowId")} key={`${user?.uid}:slideshow`} reference={reference} legacyReferences={references} previewText={previewText} previewImages={localPreview && reference?.id === previewSlideshow?.referenceId ? previewSlideshow?.images : undefined} controllerRef={slideshowEditor} slideIndex={activeSlideIndex} active={step === "edit" || stepOpen.edit} previewActive={step === "edit" || stepOpen.edit || slideshowOverviewVisible} onEdit={() => { setStep("edit"); setStepOpen(prev => ({ ...prev, edit: true })); revealOnMobile("controls"); }} generationBusy={generating} controlsTarget={editControlsTarget} actionsTarget={editActionsTarget} resultsTarget={editResultsTarget} localPreview={localPreview} savingEnabled={slideshowSavingEnabled} onDirty={markDirty} onSaved={acceptOutput} onContinue={() => { setStep("schedule"); setStepOpen(prev => ({ ...prev, schedule: true })); revealOnMobile("controls"); }} onRegenerate={regenerateSlide} onBusyChange={reportSlideshowBusy} onBackToPreview={() => { setStep("create"); setStepOpen(prev => ({ ...prev, create: true, edit: false })); setView("results"); revealOnMobile("controls"); }} onGoToCreate={() => { setSlideshowRegenerationImage(null); setStep("create"); setStepOpen(prev => ({ ...prev, create: true, edit: false })); revealOnMobile("controls"); }} /> : null}
+    {format !== "slideshow" && selectedVideo ? <FormatVideoEditor key={`${user?.uid}:${selectedVideo.id}`} format={format} fullDurationHookText={format === "hook"} showSoundControls={format !== "hook"} prepareInSequence={format === "hook"} pairedAudioPreviewUrl={format === "hook" ? hookPairedAudioPreviewUrl : null} video={selectedVideo} remixReference={clipReference} remixReferences={references} previewText={previewText} localPreview={localPreview} active={format === "wall_text" ? (step === "edit" || stepOpen.edit) : (clipStageVisible && (!editExpanded || editTarget === "opening"))} editingActive={format === "wall_text" ? (step === "edit" || stepOpen.edit) : (editExpanded && editTarget === "opening")} onEdit={() => openClipEditor("opening")} previewActions={changeOpeningAction} controlsTarget={editControlsTarget} actionsTarget={format === "wall_text" ? editActionsTarget : clipActionsTarget} resultsTarget={editResultsTarget} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} onClipStateChange={reportOpeningClip} onPreparationChange={reportOpeningPreparation} onPreviewChange={reportOpeningPreview} backLabel={format === "wall_text" ? "Back to Compose" : "Back to videos"} onBackToPreview={format === "wall_text" ? chooseOpeningInCreate : showClipPreviews} onDirty={markDirty} onSaved={acceptOpening} onContinue={format === "wall_text" ? requestSchedule : () => { setEditExpanded(false); setStep("demo"); }} continueLabel={format === "wall_text" ? "Schedule video" : "Back to videos"} textStyleLayout="wide" /> : null}
+    {format === "hook" ? <FormatDemoSection hideDemoUpload key={`demo:${user?.uid}:${format}:${contentDemoId ?? "workflow"}`} contentDemoId={contentDemoId} format={format} videoId={selectedVideo?.mediaAssetId ?? selectedVideo?.id ?? (isExploreUuid(editVideoId) ? editVideoId : null)} opening={openingOutput} openingRevision={openingRevision} finalVideo={localPreview && previewFinalVideo ? { ...previewFinalVideo, kind: "media_asset" } : scheduleOutput?.kind === "media_asset" ? { ...scheduleOutput, kind: "media_asset" } : null} active={step === "demo" || stepOpen.edit} scheduleActive={step === "schedule"} scheduleResultsTarget={scheduleResultsTarget} prepareRequest={backgroundScheduling ? 0 : scheduleRequest} backgroundScheduling={backgroundScheduling} openingClipState={openingClipState} onPendingCompositionChange={reportPendingComposition} openingPreparation={openingPreparation} openingPreview={openingPreview?.segment.id === (selectedVideo?.mediaAssetId ?? selectedVideo?.id) ? openingPreview : null} sourcePreview={selectedVideo ? { name: selectedVideo.title, url: selectedVideo.url, duration: selectedVideo.durationSeconds } : importedPreview} editActive={clipStageVisible && editExpanded && editTarget === "demo"} editPreviewActive={clipStageVisible && (!editExpanded || editTarget === "demo")} editControlsTarget={editControlsTarget} editActionsTarget={clipActionsTarget} editSequenceTarget={editSequenceTarget} editResultsTarget={demoEditResultsTarget} onEdit={() => openClipEditor("demo")} onEditDone={applyDemoEdits} enabled={finishingEnabled && !localPreview} pendingSource={source.busy} controlsTarget={demoControlsTarget} actionsTarget={demoActionsTarget} resultsTarget={demoResultsTarget} onDirty={markDemoDirty} localPreview={localPreview} onSelectionChange={reportDemoSelection} onFinalRequiredChange={setFinalPassRequired} onSaved={acceptOutput} onSkip={() => { setDemoSelected(false); setSavedOutput(openingOutput); setEditExpanded(false); setStep("schedule"); setStepOpen(prev => ({ create: prev.create && !prev.edit, edit: prev.edit || !prev.create, schedule: true })); setDrawerOpen(false); }} onContinue={requestSchedule} overviewScheduleTarget={overviewScheduleTarget} previewAssets={localPreview ? previewAssets : undefined} pairedAudioReferences={hookPairedAudioReferences} selectedPairedReferenceId={selectedPairedReferenceId} selectedVideoSoundOn={selectedVideoSoundOn} pairedAudioResolving={pairedAudioResolving} onPairedAudioPreviewUrlChange={setHookPairedAudioPreviewUrl} /> : null}
+    {format === "slideshow" ? <FormatSlideshowEditor libraryItemId={searchParams.get("slideshowId")} key={`${user?.uid}:slideshow`} reference={reference} legacyReferences={references} previewText={previewText} previewImages={localPreview && reference?.id === previewSlideshow?.referenceId ? previewSlideshow?.images : undefined} controllerRef={slideshowEditor} slideIndex={activeSlideIndex} active={step === "edit" || stepOpen.edit} previewActive={step === "edit" || stepOpen.edit || slideshowOverviewVisible} onEdit={() => { setStep("edit"); setStepOpen(prev => ({ ...prev, edit: true })); revealOnMobile("controls"); }} generationBusy={generating} controlsTarget={editControlsTarget} actionsTarget={editActionsTarget} resultsTarget={editResultsTarget} localPreview={localPreview} savingEnabled={slideshowSavingEnabled} onDirty={markDirty} onSaved={acceptOutput} onContinue={() => { setDrawerOpen(false); setStep("schedule"); setStepOpen(prev => ({ create: prev.create && !prev.edit, edit: prev.edit || !prev.create, schedule: true })); revealOnMobile("controls"); }} onRegenerate={regenerateSlide} onBusyChange={reportSlideshowBusy} onBackToPreview={() => { setStep("create"); setStepOpen(prev => ({ ...prev, create: true, edit: false })); setView("results"); revealOnMobile("controls"); }} onGoToCreate={() => { setSlideshowRegenerationImage(null); setStep("create"); setStepOpen(prev => ({ ...prev, create: true, edit: false })); revealOnMobile("controls"); }} /> : null}
     {slideshowRegenerationImage ? <Dialog open onOpenChange={open => { if (!open) { setSlideshowRegenerationImage(null); slideshowEditor.current?.startNewSlide(); } }}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(1100px,calc(100vw-2rem))] flex-col overflow-hidden sm:max-w-none">
         <header className="pr-8"><DialogTitle>Recreate slide {regenerationSlideNumber}</DialogTitle><DialogDescription>Generate a new image, then choose Replace selected slide. The rest of your slideshow stays intact.</DialogDescription></header>

@@ -62,6 +62,7 @@ const nextConfig: NextConfig = {
     // these dynamic-read assets. The installed collector normalizes its
     // app/mcp/route entry to /app/mcp; also support the documented /mcp path.
     "(?<![\\s\\S]){,/app}/mcp(?![\\s\\S])": ["./lib/explore/creator-*.json.enc"],
+    "(?<![\\s\\S]){,/app}/api/mcp(?![\\s\\S])": ["./lib/explore/creator-*.json.enc"],
     "/api/explore/slideshows/image": ["./lib/explore/creator-slideshow-media/*.enc"],
     "/api/explore/slideshows/reference-images": ["./lib/explore/creator-slideshow-media/*.enc"],
     "/api/explore/creator-slide-media/**": ["./lib/explore/creator-slideshow-media/*.enc"],
@@ -102,6 +103,7 @@ const nextConfig: NextConfig = {
     // lightweight routes. They never execute a media decoder or probe.
     "/mcp/health": ["./node_modules/ffmpeg-static/**/*", "./node_modules/ffprobe-static/**/*"],
     "/.well-known/oauth-protected-resource/mcp": ["./node_modules/ffmpeg-static/**/*", "./node_modules/ffprobe-static/**/*"],
+    "/.well-known/oauth-protected-resource/api/mcp": ["./node_modules/ffmpeg-static/**/*", "./node_modules/ffprobe-static/**/*"],
   },
   images: {
     remotePatterns: [

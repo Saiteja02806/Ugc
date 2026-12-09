@@ -10,12 +10,14 @@ import {
 test("recognizes only the MCP and OAuth routes that belong to the MCP service", () => {
   for (const pathname of [
     "/mcp",
+    "/api/mcp",
     "/mcp/health",
     "/oauth",
     "/oauth/token",
     "/.well-known/oauth-authorization-server",
     "/.well-known/oauth-protected-resource",
     "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-protected-resource/api/mcp",
   ]) {
     assert.equal(isMcpExclusivePath(pathname), true, pathname);
   }
@@ -23,6 +25,7 @@ test("recognizes only the MCP and OAuth routes that belong to the MCP service", 
   for (const pathname of [
     "/",
     "/api/jobs",
+    "/api/mcp/extra",
     "/mcpress",
     "/mcp/claude",
     "/mcp/codex",

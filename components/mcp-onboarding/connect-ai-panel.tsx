@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 
-const endpoint = "https://vidmake.io/mcp";
+// The live OAuth MCP endpoint. vidmake.io/mcp and /api/mcp 404 until the website
+// cutover env (MCP_PROTOCOL_ON_WEBSITE, MCP_PUBLIC_URL, MCP_OAUTH_ISSUER) is set;
+// then set NEXT_PUBLIC_MCP_CONNECT_URL to https://vidmake.io/api/mcp.
+const endpoint = process.env.NEXT_PUBLIC_MCP_CONNECT_URL?.trim() || "https://mcp.getugcpilot.com/mcp";
 const firstPrompt = "Use Vidmake to check my connection, plan, credits, and available generation options. Do not generate anything yet.";
 const clients = [
   {
@@ -14,7 +17,7 @@ const clients = [
       "Start a new chat if the tools have not appeared, then try the connection-check prompt below. Install the beta plugin through your trusted plugin source to add its workflow skills.",
     ],
     docs: "https://learn.chatgpt.com/docs/extend/mcp",
-    command: "codex mcp add ugc-pilot --url https://vidmake.io/mcp\ncodex mcp login ugc-pilot --scopes account:read,brand:read,assets:read,assets:write,generation:write,jobs:read,creative:write,jobs:write",
+    command: `codex mcp add ugc-pilot --url ${endpoint}\ncodex mcp login ugc-pilot --scopes account:read,brand:read,assets:read,assets:write,generation:write,jobs:read,creative:write,jobs:write\n\n# Or add this to ~/.codex/config.toml, then run the login command:\n[mcp_servers.ugc-pilot]\nurl = "${endpoint}"`,
   },
   {
     name: "ChatGPT", label: "Web and desktop",
@@ -42,7 +45,7 @@ const clients = [
       "Try the connection-check prompt below. If you use the direct command instead of the plugin, it connects the MCP without installing the bundled workflow skills.",
     ],
     docs: "https://code.claude.com/docs/en/plugins",
-    command: "claude mcp add --transport http ugc-pilot https://vidmake.io/mcp",
+    command: `claude mcp add --transport http ugc-pilot ${endpoint}`,
   },
 ];
 
